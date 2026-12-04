@@ -1,0 +1,344 @@
+import Foundation
+
+public enum DeviceBrand: String, Equatable, Sendable {
+    case nothing
+    case cmf
+}
+
+public enum RingStyle: String, Equatable, Sendable {
+    case buds
+    case headphone
+    case single
+}
+
+public enum EQCommandStyle: String, Equatable, Sendable {
+    /// Nothing devices (`0xC01F` / `0xF010`)
+    case eq
+    /// CMF devices (`0xC050` / `0xF01D`)
+    case listeningMode
+}
+
+public struct EQPreset: Equatable, Sendable, Identifiable {
+    public let id: UInt8
+    public let key: String
+    public let label: String
+
+    public init(id: UInt8, key: String, label: String) {
+        self.id = id
+        self.key = key
+        self.label = label
+    }
+}
+
+public struct EQCapabilities: Equatable, Sendable {
+    public let style: EQCommandStyle
+    public let presets: [EQPreset]
+    public let customPresetID: UInt8?
+    public let trebleHz: Float
+
+    public init(style: EQCommandStyle, presets: [EQPreset], customPresetID: UInt8?, trebleHz: Float) {
+        self.style = style
+        self.presets = presets
+        self.customPresetID = customPresetID
+        self.trebleHz = trebleHz
+    }
+}
+
+public enum DualConnectionSupport: String, Equatable, Sendable {
+    case none
+    case supported
+    /// Switching Dual Connection restarts the earbuds (e.g., CMF Buds, CMF Buds Pro 2, Ear (2)).
+    case supportedWithRestart
+}
+
+public struct DeviceCapabilities: Equatable, Sendable {
+    public let modelName: String
+    public let brand: DeviceBrand
+    public let supportsANC: Bool
+    public let supportsTransparency: Bool
+    public let ancStrengths: [ANCStrength]
+    public let supportsAdaptiveANC: Bool
+    public let bassSteps: Int
+    public let supportsInEarDetection: Bool
+    public let supportsLowLatency: Bool
+    public let ringStyle: RingStyle
+    public let eq: EQCapabilities
+    public let spatialModes: [SpatialAudioMode]
+    public let dualConnection: DualConnectionSupport
+    public let hasSmartDial: Bool
+
+    public init(
+        modelName: String,
+        brand: DeviceBrand,
+        supportsANC: Bool,
+        supportsTransparency: Bool,
+        ancStrengths: [ANCStrength],
+        supportsAdaptiveANC: Bool,
+        bassSteps: Int,
+        supportsInEarDetection: Bool,
+        supportsLowLatency: Bool = true,
+        ringStyle: RingStyle,
+        eq: EQCapabilities,
+        spatialModes: [SpatialAudioMode] = [],
+        dualConnection: DualConnectionSupport,
+        hasSmartDial: Bool = false
+    ) {
+        self.modelName = modelName
+        self.brand = brand
+        self.supportsANC = supportsANC
+        self.supportsTransparency = supportsTransparency
+        self.ancStrengths = ancStrengths
+        self.supportsAdaptiveANC = supportsAdaptiveANC
+        self.bassSteps = bassSteps
+        self.supportsInEarDetection = supportsInEarDetection
+        self.supportsLowLatency = supportsLowLatency
+        self.ringStyle = ringStyle
+        self.eq = eq
+        self.spatialModes = spatialModes
+        self.dualConnection = dualConnection
+        self.hasSmartDial = hasSmartDial
+    }
+}
+
+/// Complete registry of Nothing & CMF audio models and their hardware capabilities.
+/// Capability bitmasks & presets referenced from `ear-web` and `nothing-x-mac`.
+public enum DeviceCatalog {
+    private static let nothingPresets: [EQPreset] = [
+        EQPreset(id: 0, key: "balanced", label: "Balanced"),
+        EQPreset(id: 3, key: "moreBass", label: "More Bass"),
+        EQPreset(id: 2, key: "moreTreble", label: "More Treble"),
+        EQPreset(id: 1, key: "voice", label: "Voice")
+    ]
+
+    private static let cmfPresets: [EQPreset] = [
+        EQPreset(id: 3, key: "pop", label: "Pop"),
+        EQPreset(id: 1, key: "rock", label: "Rock"),
+        EQPreset(id: 5, key: "classical", label: "Classical"),
+        EQPreset(id: 2, key: "electronic", label: "Electronic"),
+        EQPreset(id: 4, key: "vocals", label: "Vocals")
+    ]
+
+    private static func eqProfile(_ kind: String, trebleHz: Float) -> EQCapabilities {
+        switch kind {
+        case "nothing":
+            return EQCapabilities(
+                style: .eq,
+                presets: nothingPresets + [EQPreset(id: 5, key: "custom", label: "Custom")],
+                customPresetID: 5,
+                trebleHz: trebleHz
+            )
+        case "nothingNoCustom":
+            return EQCapabilities(
+                style: .eq,
+                presets: nothingPresets,
+                customPresetID: nil,
+                trebleHz: trebleHz
+            )
+        case "headphonePro":
+            return EQCapabilities(
+                style: .eq,
+                presets: nothingPresets + [
+                    EQPreset(id: 7, key: "detail", label: "More Detail"),
+                    EQPreset(id: 5, key: "custom", label: "Custom")
+                ],
+                customPresetID: 5,
+                trebleHz: trebleHz
+            )
+        case "cmf":
+            return EQCapabilities(
+                style: .listeningMode,
+                presets: [EQPreset(id: 0, key: "dirac", label: "Dirac Opteo")]
+                    + cmfPresets
+                    + [EQPreset(id: 6, key: "custom", label: "Custom")],
+                customPresetID: 6,
+                trebleHz: trebleHz
+            )
+        case "cmfNoDirac":
+            return EQCapabilities(
+                style: .listeningMode,
+                presets: cmfPresets + [EQPreset(id: 6, key: "custom", label: "Custom")],
+                customPresetID: 6,
+                trebleHz: trebleHz
+            )
+        case "cmfDirac7":
+            return EQCapabilities(
+                style: .listeningMode,
+                presets: [EQPreset(id: 7, key: "dirac", label: "Dirac Opteo")]
+                    + cmfPresets
+                    + [EQPreset(id: 6, key: "custom", label: "Custom")],
+                customPresetID: 6,
+                trebleHz: trebleHz
+            )
+        default:
+            return eqProfile("nothing", trebleHz: trebleHz)
+        }
+    }
+
+    /// All known Nothing & CMF models, sorted longest-name-first so "CMF Buds 2 Plus" matches before "CMF Buds".
+    public static let allModels: [DeviceCapabilities] = [
+        // Nothing Over-Ear
+        DeviceCapabilities(
+            modelName: "Nothing Headphone (1) Pro", brand: .nothing,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
+            bassSteps: 0, supportsInEarDetection: true, ringStyle: .headphone,
+            eq: eqProfile("headphonePro", trebleHz: 3500), dualConnection: .supported
+        ),
+        DeviceCapabilities(
+            modelName: "Nothing Headphone (1)", brand: .nothing,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
+            bassSteps: 5, supportsInEarDetection: true, ringStyle: .headphone,
+            eq: eqProfile("nothing", trebleHz: 3500), spatialModes: [.off, .headTracked, .fixed], dualConnection: .supported
+        ),
+        DeviceCapabilities(
+            modelName: "Nothing Headphone (a)", brand: .nothing,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
+            bassSteps: 3, supportsInEarDetection: false, ringStyle: .headphone,
+            eq: eqProfile("nothing", trebleHz: 3500), spatialModes: [.off, .concert, .theatre, .game], dualConnection: .supported
+        ),
+        // Nothing TWS
+        DeviceCapabilities(
+            modelName: "Nothing Ear (open)", brand: .nothing,
+            supportsANC: false, supportsTransparency: false, ancStrengths: [], supportsAdaptiveANC: false,
+            bassSteps: 0, supportsInEarDetection: false, ringStyle: .buds,
+            eq: eqProfile("nothing", trebleHz: 3400), dualConnection: .supported
+        ),
+        DeviceCapabilities(
+            modelName: "Nothing Ear (3a)", brand: .nothing,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
+            bassSteps: 0, supportsInEarDetection: true, ringStyle: .buds,
+            eq: eqProfile("nothing", trebleHz: 3400), spatialModes: [.off, .fixed], dualConnection: .supported
+        ),
+        DeviceCapabilities(
+            modelName: "Nothing Ear (a)", brand: .nothing,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
+            bassSteps: 5, supportsInEarDetection: true, ringStyle: .buds,
+            eq: eqProfile("nothing", trebleHz: 3400), dualConnection: .supported
+        ),
+        DeviceCapabilities(
+            modelName: "Nothing Ear (3)", brand: .nothing,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
+            bassSteps: 5, supportsInEarDetection: true, ringStyle: .buds,
+            eq: eqProfile("nothing", trebleHz: 3400), spatialModes: [.off, .fixed], dualConnection: .supported
+        ),
+        DeviceCapabilities(
+            modelName: "Nothing ear (1)", brand: .nothing,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .high], supportsAdaptiveANC: false,
+            bassSteps: 0, supportsInEarDetection: true, ringStyle: .single,
+            eq: eqProfile("nothingNoCustom", trebleHz: 3400), dualConnection: .none
+        ),
+        DeviceCapabilities(
+            modelName: "Ear (Stick)", brand: .nothing,
+            supportsANC: false, supportsTransparency: false, ancStrengths: [], supportsAdaptiveANC: false,
+            bassSteps: 0, supportsInEarDetection: true, ringStyle: .buds,
+            eq: eqProfile("nothing", trebleHz: 3500), dualConnection: .none
+        ),
+        DeviceCapabilities(
+            modelName: "Nothing Ear", brand: .nothing,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
+            bassSteps: 5, supportsInEarDetection: true, ringStyle: .buds,
+            eq: eqProfile("nothing", trebleHz: 3400), dualConnection: .supported
+        ),
+        DeviceCapabilities(
+            modelName: "Ear (2)", brand: .nothing,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
+            bassSteps: 0, supportsInEarDetection: true, ringStyle: .buds,
+            eq: eqProfile("nothing", trebleHz: 3400), dualConnection: .supportedWithRestart
+        ),
+        // CMF Lineup
+        DeviceCapabilities(
+            modelName: "CMF Headphone Pro", brand: .cmf,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
+            bassSteps: 0, supportsInEarDetection: false, ringStyle: .headphone,
+            eq: eqProfile("cmfNoDirac", trebleHz: 3500), spatialModes: [.off, .concert, .theatre, .game], dualConnection: .supported
+        ),
+        DeviceCapabilities(
+            modelName: "CMF Buds 2 Plus", brand: .cmf,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
+            bassSteps: 5, supportsInEarDetection: true, ringStyle: .buds,
+            eq: eqProfile("cmfNoDirac", trebleHz: 6900), spatialModes: [.off, .fixed], dualConnection: .supported
+        ),
+        DeviceCapabilities(
+            modelName: "CMF Buds Pro 2", brand: .cmf,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
+            bassSteps: 5, supportsInEarDetection: true, ringStyle: .buds,
+            eq: eqProfile("cmf", trebleHz: 6900), spatialModes: [.off, .fixed], dualConnection: .supportedWithRestart,
+            hasSmartDial: true
+        ),
+        DeviceCapabilities(
+            modelName: "CMF Clip Pro", brand: .cmf,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
+            bassSteps: 3, supportsInEarDetection: false, ringStyle: .buds,
+            eq: eqProfile("cmfNoDirac", trebleHz: 3400), spatialModes: [.off, .fixed], dualConnection: .supported
+        ),
+        DeviceCapabilities(
+            modelName: "Neckband Pro", brand: .cmf,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
+            bassSteps: 5, supportsInEarDetection: false, ringStyle: .headphone,
+            eq: eqProfile("nothing", trebleHz: 6900), spatialModes: [.off, .fixed], dualConnection: .supportedWithRestart,
+            hasSmartDial: true
+        ),
+        DeviceCapabilities(
+            modelName: "CMF Buds 2a", brand: .cmf,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [], supportsAdaptiveANC: false,
+            bassSteps: 5, supportsInEarDetection: false, ringStyle: .buds,
+            eq: eqProfile("cmfDirac7", trebleHz: 6900), dualConnection: .supported
+        ),
+        DeviceCapabilities(
+            modelName: "CMF Buds 2", brand: .cmf,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
+            bassSteps: 5, supportsInEarDetection: true, ringStyle: .buds,
+            eq: eqProfile("cmf", trebleHz: 6900), spatialModes: [.off, .fixed], dualConnection: .supported
+        ),
+        DeviceCapabilities(
+            modelName: "CMF Buds", brand: .cmf,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [], supportsAdaptiveANC: false,
+            bassSteps: 5, supportsInEarDetection: true, ringStyle: .buds,
+            eq: eqProfile("cmf", trebleHz: 6900), dualConnection: .supportedWithRestart
+        ),
+        DeviceCapabilities(
+            modelName: "Buds Pro", brand: .cmf,
+            supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: false,
+            bassSteps: 0, supportsInEarDetection: true, ringStyle: .buds,
+            eq: eqProfile("nothing", trebleHz: 3400), dualConnection: .none
+        )
+    ].sorted { $0.modelName.count > $1.modelName.count }
+
+    /// Generic fallback for renamed or future Nothing/CMF devices.
+    public static let genericFallback = DeviceCapabilities(
+        modelName: "Nothing / CMF Audio",
+        brand: .nothing,
+        supportsANC: true,
+        supportsTransparency: true,
+        ancStrengths: [.low, .mid, .high],
+        supportsAdaptiveANC: true,
+        bassSteps: 5,
+        supportsInEarDetection: true,
+        ringStyle: .buds,
+        eq: eqProfile("nothing", trebleHz: 3400),
+        dualConnection: .supported
+    )
+
+    /// Matches a Bluetooth advertised name to its hardware capability profile.
+    public static func capabilities(forDeviceName name: String) -> DeviceCapabilities {
+        let lower = name.lowercased()
+        if let match = allModels.first(where: { lower.contains($0.modelName.lowercased()) }) {
+            return match
+        }
+        if lower.contains("cmf") {
+            return DeviceCapabilities(
+                modelName: name.isEmpty ? "CMF Audio" : name,
+                brand: .cmf,
+                supportsANC: true,
+                supportsTransparency: true,
+                ancStrengths: [.low, .mid, .high],
+                supportsAdaptiveANC: true,
+                bassSteps: 5,
+                supportsInEarDetection: true,
+                ringStyle: .buds,
+                eq: eqProfile("cmf", trebleHz: 6900),
+                dualConnection: .supported
+            )
+        }
+        return genericFallback
+    }
+}

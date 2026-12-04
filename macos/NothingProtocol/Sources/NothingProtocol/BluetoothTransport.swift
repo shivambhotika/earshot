@@ -1,0 +1,273 @@
+import Foundation
+import IOBluetooth
+
+/// Events emitted by a Bluetooth transport (real RFCOMM or mock).
+public enum TransportEvent: Sendable {
+    case connected(name: String, address: String)
+    case data([UInt8])
+    case disconnected
+    case contention(name: String, message: String)
+    case log(String)
+}
+
+/// Abstract transport so protocol logic & UI can run against either live IOBluetooth RFCOMM or a simulator.
+public protocol NothingTransport: AnyObject {
+    var onEvent: (@Sendable (TransportEvent) -> Void)? { get set }
+    func start()
+    func stop()
+    func reconnect()
+    func send(_ bytes: [UInt8]) throws
+}
+
+public enum TransportError: Error, LocalizedError {
+    case notConnected
+    case writeFailed(Int32)
+
+    public var errorDescription: String? {
+        switch self {
+        case .notConnected: return "No Nothing/CMF device connected."
+        case .writeFailed(let code): return "RFCOMM write failed (IOReturn \(code))."
+        }
+    }
+}
+
+// MARK: - Live macOS IOBluetooth RFCOMM Transport
+
+/// Native macOS Bluetooth Classic SPP / RFCOMM transport for Nothing & CMF audio devices.
+public final class IOBluetoothRFCOMMTransport: NSObject, NothingTransport, IOBluetoothRFCOMMChannelDelegate {
+    /// Standard Nothing / CMF RFCOMM control Service Class UUID: `aeac4a03-dff5-498f-843a-34487cf133eb`.
+    public static let serviceUUIDBytes: [UInt8] = [
+        0xAE, 0xAC, 0x4A, 0x03, 0xDF, 0xF5, 0x49, 0x8F,
+        0x84, 0x3A, 0x34, 0x48, 0x7C, 0xF1, 0x33, 0xEB
+    ]
+
+    public var onEvent: (@Sendable (TransportEvent) -> Void)?
+
+    private let serviceUUID: IOBluetoothSDPUUID
+    private let scanInterval: TimeInterval
+    private var scanTimer: Timer?
+    private var channel: IOBluetoothRFCOMMChannel?
+    private var device: IOBluetoothDevice?
+    private var sdpRequested = Set<String>()
+    private var openFailures: [String: Int] = [:]
+    private var isRunning = false
+
+    public init(scanInterval: TimeInterval = 3.0) {
+        self.serviceUUID = IOBluetoothSDPUUID(bytes: Self.serviceUUIDBytes, length: Self.serviceUUIDBytes.count)
+        self.scanInterval = scanInterval
+        super.init()
+    }
+
+    public func start() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.isRunning else { return }
+            self.isRunning = true
+            self.scan()
+            self.scanTimer = Timer.scheduledTimer(withTimeInterval: self.scanInterval, repeats: true) { [weak self] _ in
+                self?.scan()
+            }
+        }
+    }
+
+    public func stop() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.isRunning = false
+            self.scanTimer?.invalidate()
+            self.scanTimer = nil
+            self.closeActiveChannel()
+        }
+    }
+
+    public func reconnect() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.openFailures.removeAll()
+            self.sdpRequested.removeAll()
+            self.closeActiveChannel()
+            self.scan()
+        }
+    }
+
+    public func send(_ bytes: [UInt8]) throws {
+        guard let channel else { throw TransportError.notConnected }
+        var copy = bytes
+        let status = copy.withUnsafeMutableBytes { buf in
+            channel.writeSync(buf.baseAddress, length: UInt16(buf.count))
+        }
+        if status != kIOReturnSuccess {
+            throw TransportError.writeFailed(status)
+        }
+    }
+
+    private func closeActiveChannel() {
+        if let channel {
+            self.channel = nil
+            self.device = nil
+            channel.setDelegate(nil)
+            channel.close()
+        }
+    }
+
+    private func scan() {
+        guard isRunning, channel == nil else { return }
+        let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []
+        let connected = paired.filter { $0.isConnected() }
+
+        for candidate in connected {
+            let address = candidate.addressString ?? ""
+            guard let record = candidate.getServiceRecord(for: serviceUUID) else {
+                if !sdpRequested.contains(address) {
+                    sdpRequested.insert(address)
+                    _ = candidate.performSDPQuery(nil)
+                }
+                continue
+            }
+
+            var channelID: BluetoothRFCOMMChannelID = 0
+            guard record.getRFCOMMChannelID(&channelID) == kIOReturnSuccess else { continue }
+
+            var opened: IOBluetoothRFCOMMChannel?
+            let status = candidate.openRFCOMMChannelSync(&opened, withChannelID: channelID, delegate: self)
+            guard status == kIOReturnSuccess, let opened else {
+                let attempts = (openFailures[address] ?? 0) + 1
+                openFailures[address] = attempts
+                let name = candidate.name ?? candidate.nameOrAddress ?? "Nothing/CMF Audio"
+                if attempts == 1 {
+                    _ = candidate.performSDPQuery(nil)
+                }
+                onEvent?(.contention(
+                    name: name,
+                    message: "RFCOMM busy (possibly held by Nothing X on phone) — retry \(attempts)"
+                ))
+                continue
+            }
+
+            openFailures[address] = 0
+            self.channel = opened
+            self.device = candidate
+            let name = candidate.name ?? candidate.nameOrAddress ?? "Nothing / CMF Audio"
+            onEvent?(.connected(name: name, address: address))
+            return
+        }
+    }
+
+    // MARK: - IOBluetoothRFCOMMChannelDelegate
+
+    public func rfcommChannelData(
+        _ rfcommChannel: IOBluetoothRFCOMMChannel!,
+        data dataPointer: UnsafeMutableRawPointer!,
+        length dataLength: Int
+    ) {
+        let buffer = UnsafeBufferPointer(
+            start: dataPointer.assumingMemoryBound(to: UInt8.self),
+            count: dataLength
+        )
+        onEvent?(.data(Array(buffer)))
+    }
+
+    public func rfcommChannelClosed(_ rfcommChannel: IOBluetoothRFCOMMChannel!) {
+        guard rfcommChannel === channel else { return }
+        channel = nil
+        device = nil
+        onEvent?(.disconnected)
+    }
+}
+
+// MARK: - Deterministic Mock Transport (for Tests & Hardware-Free UI Dev)
+
+/// Simulates a Nothing or CMF device responding to standard `0x55` protocol frames.
+public final class MockNothingTransport: NothingTransport {
+    public var onEvent: (@Sendable (TransportEvent) -> Void)?
+
+    public let deviceName: String
+    public let address: String
+    public private(set) var sentFrames: [NothingFrame] = []
+
+    private let parser = FrameParser()
+    private var currentNoise: NoiseControlState = NoiseControlState(mode: .anc, strength: .high)
+    private var currentBass: (enabled: Bool, level: Int) = (true, 3)
+    private var currentInEar = true
+    private var currentLowLatency = false
+    private var currentPreset: UInt8 = 0
+    private var currentDual = true
+
+    public init(deviceName: String = "CMF Buds", address: String = "AA-BB-CC-DD-EE-FF") {
+        self.deviceName = deviceName
+        self.address = address
+    }
+
+    public func start() {
+        onEvent?(.connected(name: deviceName, address: address))
+    }
+
+    public func stop() {
+        onEvent?(.disconnected)
+    }
+
+    public func reconnect() {
+        onEvent?(.disconnected)
+        onEvent?(.connected(name: deviceName, address: address))
+    }
+
+    public func send(_ bytes: [UInt8]) throws {
+        let frames = parser.push(bytes)
+        for frame in frames {
+            sentFrames.append(frame)
+            handle(frame)
+        }
+    }
+
+    private func reply(command: UInt16, payload: [UInt8], opID: UInt8) {
+        let frame = NothingFrame(command: command, operationID: opID, payload: payload)
+        onEvent?(.data(frame.encode()))
+    }
+
+    private func handle(_ frame: NothingFrame) {
+        guard let cmd = NothingCommand(rawValue: frame.command) else { return }
+        switch cmd {
+        case .getBattery:
+            // Left 85%, Right 90%, Case 62% charging
+            reply(command: 0x4007, payload: [3, 0x02, 85, 0x03, 90, 0x04, 62 | 0x80], opID: frame.operationID)
+        case .getFirmware:
+            reply(command: 0x4042, payload: Array("1.0.4.200".utf8), opID: frame.operationID)
+        case .getNoiseMode:
+            reply(command: 0x401E, payload: NothingCodec.encodeNoiseMode(currentNoise.mode, strength: currentNoise.strength ?? .high), opID: frame.operationID)
+        case .setNoiseMode:
+            if let decoded = NothingCodec.decodeNoiseMode(frame.payload) {
+                currentNoise = decoded
+                reply(command: 0x401E, payload: frame.payload, opID: frame.operationID)
+            }
+        case .getBass:
+            reply(command: 0x404E, payload: NothingCodec.encodeBass(enabled: currentBass.enabled, level: currentBass.level, steps: 5), opID: frame.operationID)
+        case .setBass:
+            let decoded = NothingCodec.decodeBass(frame.payload, steps: 5)
+            currentBass = (decoded.isEnabled, decoded.level ?? currentBass.level)
+            reply(command: 0x404E, payload: frame.payload, opID: frame.operationID)
+        case .getInEar:
+            reply(command: 0x400E, payload: NothingCodec.encodeInEar(currentInEar), opID: frame.operationID)
+        case .setInEar:
+            currentInEar = NothingCodec.decodeInEar(frame.payload)
+            reply(command: 0x400E, payload: frame.payload, opID: frame.operationID)
+        case .getLowLatency:
+            reply(command: 0x4041, payload: NothingCodec.encodeLowLatency(currentLowLatency), opID: frame.operationID)
+        case .setLowLatency:
+            currentLowLatency = NothingCodec.decodeLowLatency(frame.payload)
+            reply(command: 0x4041, payload: frame.payload, opID: frame.operationID)
+        case .getEQ, .getListeningMode:
+            let respCmd: UInt16 = (cmd == .getListeningMode) ? 0x4050 : 0x401F
+            reply(command: respCmd, payload: [currentPreset, 0x00], opID: frame.operationID)
+        case .setEQ, .setListeningMode:
+            if let preset = frame.payload.first { currentPreset = preset }
+            let respCmd: UInt16 = (cmd == .setListeningMode) ? 0x4050 : 0x401F
+            reply(command: respCmd, payload: [currentPreset, 0x00], opID: frame.operationID)
+        case .getDualEnable:
+            reply(command: 0x4027, payload: NothingCodec.encodeDualEnable(currentDual), opID: frame.operationID)
+        case .setDualEnable:
+            currentDual = NothingCodec.decodeDualEnable(frame.payload)
+            reply(command: 0x4027, payload: frame.payload, opID: frame.operationID)
+        default:
+            break
+        }
+    }
+}

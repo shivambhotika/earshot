@@ -46,9 +46,16 @@
 
 ---
 
+### D-008: `NothingProtocol` Swift Package & Live `nothing-cli` (2026-12-04)
+- **Decision:** Built `macos/NothingProtocol` as a standalone Swift Package (macOS 14+, zero third-party deps, links native `IOBluetooth` + `CoreBluetooth`), referencing verified `0x55 0x60` framing, CRC-16/Modbus, UUID `aeac4a03-dff5-498f-843a-34487cf133eb`, and 20-model capability profiles from `ear-web` and `nothing-x-mac`.
+- **Bonus:** Included `nothing-cli` executable target for immediate hardware verification on the user's **CMF Buds** (`status`, `anc`, `anc-tap`, `bass`, `low-latency`, `ring`) plus `MockNothingTransport` for deterministic unit testing and hardware-free UI development.
+
+---
+
 ## Open Items / Blockers
 - [x] **GitHub Repo & Issues:** Created private repo `https://github.com/shivambhotika/nothing-pilot`, pushed `main`, and seeded Phase 1–3 GitHub Milestones & Epic Issues.
-- [ ] **User Device Confirmation:** Confirm which physical Nothing/CMF device(s) the user has on hand for live Phase 1 hardware testing.
+- [x] **User Device Confirmation:** User has **CMF Buds** on hand for Phase 1 hardware testing.
+- [x] **Issue #1 (`[NP-1..4]`):** `NothingProtocol` Swift Package, 20-model Nothing/CMF catalog, RFCOMM + Mock transports, A2 ANC Tap, `nothing-cli`, and 7/7 unit tests passing.
 
 ---
 
@@ -56,3 +63,4 @@
 - **2026-12-04:** Initialized `nothing-pilot` repo, created `AGENTS.md`, `CONTEXT.md`, and comprehensive 3-phase `SPEC.md`.
 - **2026-12-04:** Verified `/opt/homebrew/bin/gh` (needs `gh auth login`), switched issue tracking plan from Linear to GitHub Milestones & Issues (`D-007`).
 - **2026-12-04:** Created private GitHub repo `shivambhotika/nothing-pilot`, pushed `main`, and created Phase 1–3 Milestones, labels, and Epic Issues.
+- **2026-12-04:** Built `macos/NothingProtocol` (`Frame`, `Commands`, `DeviceCatalog`, `DeviceState`, `BluetoothTransport`, `NothingDeviceClient`, `nothing-cli`, and `NothingProtocolTests`) — 7/7 unit tests passing (`D-008`).
