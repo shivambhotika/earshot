@@ -166,4 +166,72 @@ final class NothingProtocolTests: XCTestCase {
         XCTAssertTrue(didRevert)
         client.stop()
     }
+
+    func testWearCaptureAnalyzerFindsPlantedPatternAndGatesUnverifiedDecoder() {
+        // 1. Verify NothingResponse.wearStatus is empty and all catalog entries have wearStatusVerified == false
+        XCTAssertTrue(NothingResponse.wearStatus.isEmpty)
+        XCTAssertEqual(DeviceCatalog.capabilities(forDeviceName: "CMF Buds").wearStatusVerified, false)
+
+        // 2. Unknown frames are ONLY captured when captureEnabled == true, and NEVER mutate state.wearing
+        let mock = MockNothingTransport(deviceName: "CMF Buds")
+        let client = NothingDeviceClient(transport: mock)
+        var capturedCmds: [UInt16] = []
+        client.onInboundFrameCaptured = { frame in
+            capturedCmds.append(frame.command)
+        }
+        let synced = expectation(description: "synced")
+        var didSync = false
+        client.onStateChange = { state in
+            if !didSync, state.isConnected {
+                didSync = true
+                synced.fulfill()
+            }
+        }
+        client.start()
+        wait(for: [synced], timeout: 2.0)
+
+        // With captureEnabled == false, unknown frame is NOT captured and state.wearing stays nil
+        let mystery = NothingFrame(command: 0xE099, operationID: 1, payload: [0x01, 0x00]).encode()
+        mock.onEvent?(.data(mystery))
+        let wait1 = expectation(description: "drain1")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { wait1.fulfill() }
+        wait(for: [wait1], timeout: 1.0)
+        XCTAssertTrue(capturedCmds.isEmpty)
+        XCTAssertNil(client.state.wearing)
+
+        // With captureEnabled == true, unknown frame IS captured, and state.wearing STILL stays nil (wearStatusVerified == false)
+        client.captureEnabled = true
+        mock.onEvent?(.data(mystery))
+        let wait2 = expectation(description: "drain2")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { wait2.fulfill() }
+        wait(for: [wait2], timeout: 1.0)
+        XCTAssertEqual(capturedCmds, [0xE099])
+        XCTAssertNil(client.state.wearing)
+        client.stop()
+
+        // 3. WearCaptureAnalyzer finds synthetic planted wear-status command across 3 runs
+        let records: [CapturedFrameRecord] = [
+            // Run 1
+            CapturedFrameRecord(ts: 100.0, kind: "marker", marker: "both_in"),
+            CapturedFrameRecord(ts: 100.4, kind: "frame", cmdHex: "0xE077", payloadHex: "0101"),
+            CapturedFrameRecord(ts: 100.5, kind: "frame", cmdHex: "0x4007", payloadHex: "020150"),
+            CapturedFrameRecord(ts: 105.0, kind: "marker", marker: "both_out"),
+            CapturedFrameRecord(ts: 105.3, kind: "frame", cmdHex: "0xE077", payloadHex: "0000"),
+            // Run 2
+            CapturedFrameRecord(ts: 110.0, kind: "marker", marker: "both_in"),
+            CapturedFrameRecord(ts: 110.2, kind: "frame", cmdHex: "0xE077", payloadHex: "0101"),
+            CapturedFrameRecord(ts: 115.0, kind: "marker", marker: "both_out"),
+            CapturedFrameRecord(ts: 115.6, kind: "frame", cmdHex: "0xE077", payloadHex: "0000"),
+            // Run 3
+            CapturedFrameRecord(ts: 120.0, kind: "marker", marker: "both_in"),
+            CapturedFrameRecord(ts: 120.1, kind: "frame", cmdHex: "0xE077", payloadHex: "0101"),
+            CapturedFrameRecord(ts: 125.0, kind: "marker", marker: "both_out"),
+            CapturedFrameRecord(ts: 125.4, kind: "frame", cmdHex: "0xE077", payloadHex: "0000"),
+        ]
+        let candidates = WearCaptureAnalyzer.analyze(records: records)
+        XCTAssertEqual(candidates.first?.cmdHex, "0xE077")
+        XCTAssertEqual(candidates.first?.matchedMarkers, 6)
+        XCTAssertEqual(candidates.first?.changingByteIndices, [0, 1])
+        XCTAssertEqual(candidates.first?.confidence ?? 0, 1.0, accuracy: 0.001)
+    }
 }

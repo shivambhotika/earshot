@@ -1521,6 +1521,54 @@ public struct NotchCockpitView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
+                    Text("DEVELOPER · WEAR CAPTURE")
+                        .font(NothingType.label(9, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(p.textSecondary)
+                    Spacer()
+                    Button(store.isCapturingWearFrames ? "STOP CAPTURE" : "START 3-RUN CAPTURE") {
+                        if store.isCapturingWearFrames {
+                            store.stopWearCapture()
+                        } else {
+                            _ = store.startWearCapture()
+                        }
+                    }
+                    .font(NothingType.label(9, weight: .bold))
+                    .foregroundStyle(store.isCapturingWearFrames ? p.accent : p.interactive)
+                    .buttonStyle(.plain)
+                }
+
+                Text("Listen-only RFCOMM frame recorder (never sends commands; 0600, max 5 MB, auto-stops in 10m).")
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if store.isCapturingWearFrames {
+                    HStack(spacing: 6) {
+                        actionPill("BOTH IN", filled: false) { store.recordWearMarker("both_in") }
+                        actionPill("LEFT OUT", filled: false) { store.recordWearMarker("left_out") }
+                        actionPill("RIGHT OUT", filled: false) { store.recordWearMarker("right_out") }
+                        actionPill("BOTH OUT", filled: false) { store.recordWearMarker("both_out") }
+                    }
+                    Text("Markers recorded: \(store.wearCaptureMarkerCount)")
+                        .font(NothingType.label(9))
+                        .foregroundStyle(p.success)
+                }
+
+                if let summary = store.wearCaptureSummary {
+                    Text(summary)
+                        .font(NothingType.label(9))
+                        .foregroundStyle(p.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
                     Text("HEALTH CHECK")
                         .font(NothingType.label(9, weight: .bold))
                         .tracking(0.8)

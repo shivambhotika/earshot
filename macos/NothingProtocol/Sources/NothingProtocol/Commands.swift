@@ -52,6 +52,18 @@ public enum NothingResponse {
     public static let dualEnable: Set<UInt16> = [0x4027]
     public static let dualList: Set<UInt16> = [0x4028]
     public static let dualDeviceEvent: Set<UInt16> = [0xE00E]
+    /// Intentionally EMPTY until verified via listen-only hardware capture (see docs/WEAR_STATUS_CAPTURE.md).
+    public static let wearStatus: Set<UInt16> = []
+}
+
+public struct WearStatus: Equatable, Sendable {
+    public var left: Bool?
+    public var right: Bool?
+
+    public init(left: Bool? = nil, right: Bool? = nil) {
+        self.left = left
+        self.right = right
+    }
 }
 
 // MARK: - Domain Types
@@ -375,6 +387,16 @@ public enum NothingCodec {
 
     public static func encodeDualEnable(_ enabled: Bool) -> [UInt8] {
         [enabled ? 0x01 : 0x00]
+    }
+
+    /// Decodes a verified 2-byte `[leftWorn, rightWorn]` wear-status payload (0x00 = out, 0x01 = in ear).
+    /// Only invoked when `DeviceCapabilities.wearStatusVerified == true` AND `NothingResponse.wearStatus.contains(cmd)`.
+    public static func decodeWearStatus(_ payload: [UInt8]) -> WearStatus? {
+        guard payload.count >= 2 else { return nil }
+        let l = payload[0]
+        let r = payload[1]
+        guard (l == 0 || l == 1) && (r == 0 || r == 1) else { return nil }
+        return WearStatus(left: l == 1, right: r == 1)
     }
 
     private static func readFloat32LE(_ bytes: [UInt8], offset: Int) -> Float {

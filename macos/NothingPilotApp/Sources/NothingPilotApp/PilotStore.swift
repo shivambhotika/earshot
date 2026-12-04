@@ -154,6 +154,14 @@ public final class PilotStore {
     public var presenceReason: String = "At desk"
     public var returnToDeskRecap: String? = nil
     private var presenceTracker = PresenceTransitionTracker(initial: .atDesk)
+    private var bothBudsNotWornSince: Date? = nil
+
+    // Phase 6: Listen-only wear-status capture (NEVER sends any new opcode!)
+    public var isCapturingWearFrames: Bool = false
+    public var wearCaptureFilePath: String? = nil
+    public var wearCaptureMarkerCount: Int = 0
+    public var wearCaptureSummary: String? = nil
+    private var wearRecorder: WearCaptureRecorder? = nil
 
     // Live On-Device Speech-to-Text (Apple SFSpeechRecognizer — 0 MB extra download)
     public var isListeningVoice = false
@@ -400,12 +408,23 @@ public final class PilotStore {
                     guard let last = self.agentSnapshot.lastPairedDevice?.lastSeenAt else { return false }
                     return Date().timeIntervalSince(last) < 60
                 }()
+                let verifiedWearNotWorn: Bool = {
+                    guard self.deviceState.capabilities?.wearStatusVerified == true,
+                          let w = self.deviceState.wearing else { return false }
+                    return w.left == false && w.right == false
+                }()
+                if verifiedWearNotWorn {
+                    if self.bothBudsNotWornSince == nil { self.bothBudsNotWornSince = Date() }
+                } else {
+                    self.bothBudsNotWornSince = nil
+                }
+                let notWornSec = self.bothBudsNotWornSince.map { Date().timeIntervalSince($0) } ?? 0
                 let decision = PresenceEngine.evaluate(PresenceSignals(
                     isScreenLocked: PresenceDetector.isScreenLocked(),
                     idleSeconds: PresenceDetector.systemIdleSeconds(),
                     budsInCase: budsInCase,
-                    bothBudsNotWorn: false,
-                    bothBudsNotWornSeconds: 0,
+                    bothBudsNotWorn: verifiedWearNotWorn,
+                    bothBudsNotWornSeconds: notWornSec,
                     isInMeeting: self.meetingMode.isQuiet,
                     manualAwayOverride: self.forcePhoneMode,
                     awayAfterMinutes: self.awayAfterMinutes,
@@ -618,6 +637,49 @@ public final class PilotStore {
         } else if case .free = next {
             completedDuringMeetingCount = 0
         }
+    }
+
+    public func startWearCapture() -> String? {
+        let dir = PilotSecretStore.appSupportDir.appendingPathComponent("captures")
+        let model = deviceState.deviceName ?? "unknown-buds"
+        let recorder = WearCaptureRecorder(directory: dir, modelName: model)
+        wearRecorder = recorder
+        wearCaptureFilePath = recorder.fileURL.path
+        wearCaptureMarkerCount = 0
+        wearCaptureSummary = nil
+        isCapturingWearFrames = true
+        client.onInboundFrameCaptured = { [weak recorder] frame in
+            recorder?.recordFrame(frame)
+        }
+        client.captureEnabled = true
+        statusMessage = "[LISTEN-ONLY CAPTURE ON]"
+        return recorder.fileURL.path
+    }
+
+    public func recordWearMarker(_ label: String) {
+        guard let recorder = wearRecorder, recorder.isActive else { return }
+        recorder.recordMarker(label)
+        wearCaptureMarkerCount += 1
+        statusMessage = "[MARKED: \(label.uppercased())]"
+    }
+
+    public func stopWearCapture() {
+        client.captureEnabled = false
+        client.onInboundFrameCaptured = nil
+        wearRecorder?.stop()
+        isCapturingWearFrames = false
+        if let path = wearCaptureFilePath,
+           let content = try? String(contentsOfFile: path, encoding: .utf8) {
+            let records = WearCaptureAnalyzer.parseJSONL(content)
+            let candidates = WearCaptureAnalyzer.analyze(records: records)
+            if let top = candidates.first {
+                wearCaptureSummary = "Top candidate: \(top.cmdHex) (\(top.matchedMarkers)/\(top.totalMarkers) markers, bytes \(top.changingByteIndices), conf \(Int(top.confidence * 100))%)"
+            } else {
+                wearCaptureSummary = "Captured \(records.count) records. No strong wear-status candidate found."
+            }
+        }
+        wearRecorder = nil
+        statusMessage = "[CAPTURE STOPPED]"
     }
 
     public func installCLISymlink() {
@@ -1177,6 +1239,17 @@ public final class PilotStore {
                 default: return false
                 }
                 return true
+            }
+        }
+        agentServer.budsCaptureHandler = { [weak self] enable in
+            guard let self else { return nil }
+            return DispatchQueue.main.sync {
+                if enable {
+                    return self.startWearCapture()
+                } else {
+                    self.stopWearCapture()
+                    return nil
+                }
             }
         }
         agentServer.muteHandler = { [weak self] muted in

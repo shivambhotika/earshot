@@ -8,6 +8,9 @@ public final class NothingDeviceClient: @unchecked Sendable {
     /// Fired when an optimistic setting change is not confirmed by the earbuds within `confirmationTimeout`.
     public var onSettingTimeout: ((String) -> Void)?
     public var confirmationTimeout: TimeInterval = 2.0
+    /// Listen-only capture hook for Phase 6 wear-status discovery. Never sends any command.
+    public var captureEnabled: Bool = false
+    public var onInboundFrameCaptured: ((NothingFrame) -> Void)?
 
     private let transport: NothingTransport
     private let parser = FrameParser()
@@ -232,6 +235,9 @@ public final class NothingDeviceClient: @unchecked Sendable {
             let frames = parser.push(bytes)
             var mutated = false
             for frame in frames {
+                if captureEnabled {
+                    onInboundFrameCaptured?(frame)
+                }
                 if apply(frame) { mutated = true }
             }
             if mutated { notify() }
@@ -290,6 +296,12 @@ public final class NothingDeviceClient: @unchecked Sendable {
         if NothingResponse.dualEnable.contains(cmd) {
             state.dualConnectionEnabled = NothingCodec.decodeDualEnable(frame.payload)
             return true
+        }
+        if state.capabilities?.wearStatusVerified == true && NothingResponse.wearStatus.contains(cmd) {
+            if let decoded = NothingCodec.decodeWearStatus(frame.payload) {
+                state.wearing = decoded
+                return true
+            }
         }
         return false
     }

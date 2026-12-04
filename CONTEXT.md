@@ -160,6 +160,10 @@
 ### D-029: Phase 5 — Pure Local `PresenceEngine` & Return-to-Desk Recap (2026-12-05)
 - **Presence Engine:** Added pure `PresenceEngine` & `PresenceTransitionTracker` in `AgentBridge` evaluating strictly local signals (manual away > screen lock > verified both-buds-not-worn 30s > buds-in-case + 2m idle > configurable `AWAY AFTER` 2/5/10 min idle > at desk), plus return-to-desk recap banner + spoken recap when work completed or approvals arrived while away.
 
+### D-030: Phase 6 — Listen-Only Wear Detection Discovery & Capture Analyzer (2026-12-05)
+- **Strict Listen-Only Safety:** Zero new outbound Bluetooth opcodes added. `NothingResponse.wearStatus` is intentionally empty and `DeviceCapabilities.wearStatusVerified` defaults to `false` across all models so `NothingCodec.decodeWearStatus` never runs on unverified frames.
+- **Capture & Analysis:** Added `WearCaptureRecorder` (mode `0600`, max 5 MB, 10m auto-stop), pure `WearCaptureAnalyzer` (marker correlation + changing byte detection + confidence score), `DEVELOPER · WEAR CAPTURE` 3-run panel in Notch UI, `POST /v1/buds/capture` bridge hook, `docs/WEAR_STATUS_CAPTURE.md`, and unit tests proving unverified frames never mutate `state.wearing`.
+
 ---
 
 ## Open Items / Blockers

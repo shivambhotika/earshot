@@ -21,6 +21,7 @@ public struct NothingDeviceState: Equatable, Sendable {
     public var lowLatencyEnabled: Bool?
     public var spatialAudio: SpatialAudioMode?
     public var dualConnectionEnabled: Bool?
+    public var wearing: WearStatus?
 
     public init() {}
 

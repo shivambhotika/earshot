@@ -114,6 +114,8 @@ public struct DeviceCapabilities: Equatable, Sendable {
     public let dualConnection: DualConnectionSupport
     public let hasSmartDial: Bool
     public let controlStyle: HardwareControlStyle
+    /// Strictly `false` until unsolicited wear-status frames are verified on real hardware.
+    public let wearStatusVerified: Bool
 
     public init(
         modelName: String,
@@ -130,7 +132,8 @@ public struct DeviceCapabilities: Equatable, Sendable {
         spatialModes: [SpatialAudioMode] = [],
         dualConnection: DualConnectionSupport,
         hasSmartDial: Bool = false,
-        controlStyle: HardwareControlStyle? = nil
+        controlStyle: HardwareControlStyle? = nil,
+        wearStatusVerified: Bool = false
     ) {
         self.modelName = modelName
         self.brand = brand
@@ -146,6 +149,7 @@ public struct DeviceCapabilities: Equatable, Sendable {
         self.spatialModes = spatialModes
         self.dualConnection = dualConnection
         self.hasSmartDial = hasSmartDial
+        self.wearStatusVerified = wearStatusVerified
         if let controlStyle {
             self.controlStyle = controlStyle
         } else if ringStyle == .headphone {
