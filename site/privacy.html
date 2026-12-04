@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#000000" />
+  <title>Privacy — Nothing Pilot</title>
+  <meta name="description" content="Nothing Pilot runs locally on your Mac with zero accounts, zero telemetry, and no cookies." />
+  <link rel="canonical" href="https://nothing-pilot.vercel.app/privacy" />
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/icon-32.png" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/assets/site.css?v=0.1.0" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="nav-brand" href="/">
+        <img src="/assets/icon.svg" width="24" height="24" alt="" />
+        <span class="nav-brand-name">NOTHING PILOT</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a class="nav-link" href="/">HOME</a>
+        <button class="theme-btn" type="button" data-theme-toggle aria-label="Toggle color theme">[ DARK ]</button>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" class="container">
+    <article class="prose-page">
+      <span class="mono-label">PRIVACY</span>
+      <h1>No accounts. No telemetry. No cookies.</h1>
+
+      <h2>The website</h2>
+      <p>This site sets no cookies and loads no third-party fonts, ad networks or tracking scripts. Fonts are self-hosted. The only optional external request is a read-only check to the GitHub API for the public star count (cached in your browser's session storage). If Vercel Web Analytics is enabled in the hosting dashboard, it operates without cookies or cross-site identifiers.</p>
+
+      <h2>The Mac app</h2>
+      <p>Nothing Pilot runs entirely on your Mac. It collects no analytics, sends no crash reports, and makes no background calls home. Speech recognition and text-to-speech run on-device. Agent hooks talk strictly over localhost using a per-install token stored with <code>0600</code> permissions in your Application Support directory.</p>
+
+      <h2>Phone pairing</h2>
+      <p>Your phone connects directly to your Mac over your local Wi-Fi network. Every request is authenticated with a per-request HMAC-SHA256 signature derived from the pairing key generated on your Mac. The pairing key is stored only on your Mac and your paired phone.</p>
+
+      <p><a class="inline-link" href="/">← Back home</a></p>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-bottom">
+        <p class="footer-trademark">Not affiliated with or endorsed by Nothing Technology Limited. Nothing and CMF are trademarks of their respective owners.</p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/assets/site.js?v=0.1.0" defer></script>
+</body>
+</html>
