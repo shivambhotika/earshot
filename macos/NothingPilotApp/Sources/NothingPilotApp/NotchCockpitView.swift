@@ -1207,6 +1207,20 @@ public struct NotchCockpitView: View {
                 settingRow("SOUND CUES", detail: "Left = done • Right = approval • Center = high risk", isOn: $store.spatialEarconsEnabled)
                 settingRow("SHOULDER TAP", detail: "Brief transparency pulse when an approval arrives", isOn: $store.physicalANCTapEnabled)
                 settingRow("SEND ALERTS TO PHONE", detail: "Handle approvals from your phone instead of this Mac", isOn: $store.forcePhoneMode)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("TAILSCALE ADDRESS (OPTIONAL)")
+                        .font(NothingType.label(9, weight: .bold))
+                        .tracking(0.6)
+                        .foregroundStyle(p.textPrimary)
+                    TextField("e.g. 100.x.y.z or mac.tailnet.ts.net (leave blank for Wi-Fi)", text: $store.tailscaleAddress)
+                        .textFieldStyle(.plain)
+                        .font(NothingType.label(10))
+                        .foregroundStyle(p.textPrimary)
+                        .padding(6)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(p.black))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.borderVisible, lineWidth: 1))
+                }
+                .padding(.vertical, 4)
                 settingRow("TOUCH ID FOR CRITICAL", detail: "Ask for Touch ID or Mac password before approving Critical commands", isOn: $store.touchIDForCriticalEnabled)
                 VStack(alignment: .leading, spacing: 6) {
                     settingRow(

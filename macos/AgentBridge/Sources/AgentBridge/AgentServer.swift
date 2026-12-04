@@ -139,7 +139,11 @@ public final class AgentBridgeServer: @unchecked Sendable {
     private var resolvedQuestions: [String: QuestionAnswer] = [:]
     private var questionWaiters: [String: [NWConnection]] = [:]
     private var waitingConnections: [String: NWConnection] = [:]
+    private var stateWaiters: [(id: UUID, ip: String, connection: NWConnection, timer: DispatchWorkItem)] = []
     private var revision: UInt64 = 1
+    public var waitTimeoutSeconds: TimeInterval = 25.0
+    public let maxWaitersPerIP: Int = 2
+    public let maxTotalWaiters: Int = 16
     private var alwaysAllowedByRepo: [String: Set<String>] = [:]
     private var approveGesturePhrase: String = "Double-tap"
     private var guardMode: GuardMode = .monitorOnly
@@ -651,7 +655,10 @@ public final class AgentBridgeServer: @unchecked Sendable {
             return
         }
         let method = String(parts[0])
-        let rawPath = String(parts[1]).split(separator: "?").first.map(String.init) ?? "/"
+        let fullTarget = String(parts[1])
+        let targetParts = fullTarget.split(separator: "?", maxSplits: 1)
+        let rawPath = String(targetParts[0])
+        let queryString = targetParts.count > 1 ? String(targetParts[1]) : ""
         let headers = parseHeaders(headerText)
 
         // Note: Do NOT reject rate-limited IPs before checking credentials — a valid HMAC signature
@@ -672,6 +679,51 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 revision: revision
             )
             sendJSON(snapshot, status: "200 OK", on: connection)
+            return
+        }
+
+        // Instant Local "Push" Long-Poll (`GET /v1/wait?since=<rev>`, HMAC or loopback agentToken)
+        if method == "GET" && rawPath == "/v1/wait" {
+            guard isAuthorizedPhoneOrAgent(method: method, path: rawPath, headers: headers, body: body, connection: connection) else {
+                rejectAuth(connection: connection)
+                return
+            }
+            let sinceRev = parseQueryUInt64(queryString, key: "since")
+            if sinceRev == nil || sinceRev! < revision {
+                let snapshot = AgentBridgeSnapshot(
+                    sessions: Array(sessions.values).sorted { $0.updatedAt > $1.updatedAt },
+                    pendingApprovals: pendingApprovals,
+                    pendingQuestions: pendingQuestions,
+                    presence: currentPresence,
+                    lastPairedDevice: lastPairedDevice,
+                    revision: revision
+                )
+                sendJSON(snapshot, status: "200 OK", on: connection)
+                return
+            }
+            let ip = remoteIP(connection)
+            let ipCount = stateWaiters.filter { $0.ip == ip }.count
+            if ipCount >= maxWaitersPerIP || stateWaiters.count >= maxTotalWaiters {
+                sendText("Too Many Waiters", status: "429 Too Many Requests", on: connection)
+                return
+            }
+            let waiterID = UUID()
+            let timer = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                if let idx = self.stateWaiters.firstIndex(where: { $0.id == waiterID }) {
+                    let w = self.stateWaiters.remove(at: idx)
+                    self.sendNoContent(on: w.connection)
+                }
+            }
+            stateWaiters.append((id: waiterID, ip: ip, connection: connection, timer: timer))
+            queue.asyncAfter(deadline: .now() + waitTimeoutSeconds, execute: timer)
+            connection.stateUpdateHandler = { [weak self] st in
+                if case .cancelled = st {
+                    self?.queue.async { self?.removeStateWaiterLocked(id: waiterID) }
+                } else if case .failed = st {
+                    self?.queue.async { self?.removeStateWaiterLocked(id: waiterID) }
+                }
+            }
             return
         }
 
@@ -1191,7 +1243,37 @@ public final class AgentBridgeServer: @unchecked Sendable {
             lastPairedDevice: lastPairedDevice,
             revision: revision
         )
+        if !stateWaiters.isEmpty {
+            let waiters = stateWaiters
+            stateWaiters.removeAll()
+            for w in waiters {
+                w.timer.cancel()
+                sendJSON(snapshot, status: "200 OK", on: w.connection)
+            }
+        }
         onEvent?(.snapshotUpdated(snapshot))
+    }
+
+    private func removeStateWaiterLocked(id: UUID) {
+        if let idx = stateWaiters.firstIndex(where: { $0.id == id }) {
+            let w = stateWaiters.remove(at: idx)
+            w.timer.cancel()
+        }
+    }
+
+    private func parseQueryUInt64(_ query: String, key: String) -> UInt64? {
+        for pair in query.split(separator: "&") {
+            let kv = pair.split(separator: "=", maxSplits: 1)
+            if kv.count == 2 && kv[0] == key {
+                return UInt64(kv[1])
+            }
+        }
+        return nil
+    }
+
+    private func sendNoContent(on connection: NWConnection) {
+        let header = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        connection.send(content: Data(header.utf8), completion: .contentProcessed { _ in connection.cancel() })
     }
 
     private func sendJSON<T: Encodable>(_ value: T, status: String, on connection: NWConnection) {

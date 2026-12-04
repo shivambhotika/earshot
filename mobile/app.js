@@ -689,13 +689,16 @@ async function maybeCheckAndroidUpdate() {
   } catch {}
 }
 
-let pollIntervalId = null;
+let waitLoopRunning = false;
+let waitAbortController = null;
 let rateLimitRetryTimer = null;
+let lastRevision = 0;
 
 function stopPolling() {
-  if (pollIntervalId !== null) {
-    clearInterval(pollIntervalId);
-    pollIntervalId = null;
+  waitLoopRunning = false;
+  if (waitAbortController) {
+    try { waitAbortController.abort(); } catch {}
+    waitAbortController = null;
   }
   if (rateLimitRetryTimer !== null) {
     clearTimeout(rateLimitRetryTimer);
@@ -705,7 +708,84 @@ function stopPolling() {
 
 function startPolling() {
   stopPolling();
-  pollIntervalId = setInterval(poll, 2000);
+  waitLoopRunning = true;
+  runWaitLoop();
+}
+
+async function runWaitLoop() {
+  let backoffIdx = 0;
+  const backoffs = [2000, 5000, 15000];
+
+  while (waitLoopRunning) {
+    if (!PAIRING_KEY) {
+      stopPolling();
+      connDotEl.className = "signal-dot";
+      if (connStatusEl) connStatusEl.textContent = "OFFLINE";
+      showPairScreen();
+      return;
+    }
+    try {
+      waitAbortController = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const waitPath = "/v1/wait";
+      const res = await fetch(`${API_BASE}${waitPath}?since=${lastRevision}`, {
+        headers: signedHeaders("GET", waitPath),
+        signal: waitAbortController ? waitAbortController.signal : undefined,
+      });
+      if (res.status === 401) {
+        stopPolling();
+        connDotEl.className = "signal-dot";
+        if (connStatusEl) connStatusEl.textContent = "OFFLINE";
+        if (offlineBannerEl) offlineBannerEl.hidden = true;
+        welcomeVerified = false;
+        showPairScreen({ unpaired: true });
+        return;
+      }
+      if (res.status === 429) {
+        stopPolling();
+        connDotEl.className = "signal-dot";
+        if (connStatusEl) connStatusEl.textContent = "OFFLINE";
+        if (offlineBannerEl) offlineBannerEl.hidden = true;
+        showPairScreen({ error: "[TOO MANY TRIES — WAIT A MINUTE]" });
+        rateLimitRetryTimer = setTimeout(() => {
+          rateLimitRetryTimer = null;
+          startPolling();
+        }, 60000);
+        return;
+      }
+      if (res.status === 204) {
+        consecutiveFailures = 0;
+        backoffIdx = 0;
+        if (offlineBannerEl) offlineBannerEl.hidden = true;
+        continue;
+      }
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      if (typeof data.revision === "number") lastRevision = data.revision;
+      consecutiveFailures = 0;
+      backoffIdx = 0;
+      if (offlineBannerEl) offlineBannerEl.hidden = true;
+      welcomeVerified = true;
+      if (activeView === "welcome") {
+        welcomeCheckEl.hidden = false;
+        continue;
+      }
+      if (activeView === "pair") {
+        showScreen("dashboard");
+      }
+      render(data);
+    } catch (err) {
+      if (!waitLoopRunning) return;
+      consecutiveFailures += 1;
+      connDotEl.className = "signal-dot";
+      if (connStatusEl) connStatusEl.textContent = "OFFLINE";
+      if (consecutiveFailures >= 2 && offlineBannerEl) {
+        offlineBannerEl.hidden = false;
+      }
+      const delay = backoffs[Math.min(backoffIdx, backoffs.length - 1)];
+      backoffIdx += 1;
+      await new Promise((r) => setTimeout(r, delay));
+    }
+  }
 }
 
 async function poll() {
@@ -736,12 +816,12 @@ async function poll() {
       rateLimitRetryTimer = setTimeout(() => {
         rateLimitRetryTimer = null;
         startPolling();
-        poll();
       }, 60000);
       return;
     }
     if (!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
+    if (typeof data.revision === "number") lastRevision = data.revision;
     consecutiveFailures = 0;
     if (offlineBannerEl) offlineBannerEl.hidden = true;
     welcomeVerified = true;

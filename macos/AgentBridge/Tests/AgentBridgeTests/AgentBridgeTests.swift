@@ -445,4 +445,58 @@ final class AgentBridgeTests: XCTestCase {
         _ = tracker.update(to: .afk, pendingNow: 0)
         XCTAssertNil(tracker.update(to: .atDesk, pendingNow: 0))
     }
+
+    func testLongPollWaitEndpointAuthWakeupTimeoutAndCap() async throws {
+        let port: UInt16 = UInt16.random(in: 48100...49900)
+        let server = AgentBridgeServer(port: port, agentToken: "wait-tok", pairingKey: "wait-key")
+        server.waitTimeoutSeconds = 0.4
+        try server.start()
+        defer { server.stop() }
+        try await Task.sleep(nanoseconds: 120_000_000)
+
+        let base = "http://127.0.0.1:\(port)"
+        func req(_ path: String, authed: Bool = true) async throws -> (Int, Data) {
+            var r = URLRequest(url: URL(string: "\(base)\(path)")!)
+            if authed { r.setValue("Bearer wait-tok", forHTTPHeaderField: "Authorization") }
+            let (data, resp) = try await URLSession.shared.data(for: r)
+            return ((resp as? HTTPURLResponse)?.statusCode ?? 0, data)
+        }
+
+        // 1. Unauthenticated -> 401
+        let (unauthStatus, _) = try await req("/v1/wait?since=1", authed: false)
+        XCTAssertEqual(unauthStatus, 401)
+
+        // 2. Immediate 200 when since=0 < current revision
+        let (immStatus, immData) = try await req("/v1/wait?since=0")
+        XCTAssertEqual(immStatus, 200)
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        let snap0 = try dec.decode(AgentBridgeSnapshot.self, from: immData)
+        XCTAssertGreaterThanOrEqual(snap0.revision, 1)
+
+        // 3. Holds and returns 204 on timeout when no state changes
+        let (toStatus, _) = try await req("/v1/wait?since=\(snap0.revision)")
+        XCTAssertEqual(toStatus, 204)
+
+        // 4. Instant wakeup when state changes
+        let revBefore = snap0.revision
+        let wakeTask = Task { try await req("/v1/wait?since=\(revBefore)") }
+        try await Task.sleep(nanoseconds: 60_000_000)
+        _ = server.enqueueApproval(command: "swift test")
+        let (wakeStatus, wakeData) = try await wakeTask.value
+        XCTAssertEqual(wakeStatus, 200)
+        let snap1 = try dec.decode(AgentBridgeSnapshot.self, from: wakeData)
+        XCTAssertGreaterThan(snap1.revision, revBefore)
+        XCTAssertEqual(snap1.pendingApprovals.count, 1)
+
+        // 5. Per-IP cap (max 2 waiters per IP -> 3rd gets 429)
+        let revNow = snap1.revision
+        let w1 = Task { try await req("/v1/wait?since=\(revNow)") }
+        let w2 = Task { try await req("/v1/wait?since=\(revNow)") }
+        try await Task.sleep(nanoseconds: 80_000_000)
+        let (capStatus, _) = try await req("/v1/wait?since=\(revNow)")
+        XCTAssertEqual(capStatus, 429)
+        _ = try? await w1.value
+        _ = try? await w2.value
+    }
 }

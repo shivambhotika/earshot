@@ -16,9 +16,6 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.Set;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.json.JSONArray;
@@ -26,17 +23,19 @@ import org.json.JSONObject;
 
 /**
  * Foreground service keeping Nothing Pilot connected when the Android phone is locked.
- * Polls `/v1/state` every 5s using per-request HMAC-SHA256 and posts high-priority notifications.
+ * Uses instant local long-poll (`GET /v1/wait?since=<rev>`) with per-request HMAC-SHA256
+ * and posts Wear OS-friendly per-tier notifications.
  */
 public class PilotWatcherService extends Service {
     public static final String CHANNEL_WATCH = "pilot_watch";
-    public static final String CHANNEL_ALERTS = "pilot_alerts";
     private static final int FOREGROUND_ID = 1001;
+    private static final int[] NETWORK_BACKOFF_MS = new int[]{2000, 5000, 15000};
 
-    private ScheduledExecutorService scheduler;
+    private volatile boolean running = false;
+    private Thread workerThread;
     private final Set<String> notifiedIds = new HashSet<>();
     private long lastTs = 0;
-    private long backoffUntilMs = 0;
+    private long lastRevision = 0;
 
     @Override
     public void onCreate() {
@@ -54,8 +53,9 @@ public class PilotWatcherService extends Service {
                 .build();
         startForeground(FOREGROUND_ID, persistent);
 
-        scheduler = Executors.newSingleThreadScheduledExecutor();
-        scheduler.scheduleAtFixedRate(this::pollOnce, 1, 5, TimeUnit.SECONDS);
+        running = true;
+        workerThread = new Thread(this::waitLoop, "PilotWaitLoop");
+        workerThread.start();
     }
 
     @Override
@@ -64,8 +64,16 @@ public class PilotWatcherService extends Service {
     }
 
     @Override
+    public void onTimeout(int startId, int fgsType) {
+        postPausedNotification();
+        running = false;
+        stopSelf();
+    }
+
+    @Override
     public void onDestroy() {
-        if (scheduler != null) scheduler.shutdownNow();
+        running = false;
+        if (workerThread != null) workerThread.interrupt();
         super.onDestroy();
     }
 
@@ -74,65 +82,106 @@ public class PilotWatcherService extends Service {
         return null;
     }
 
-    private void pollOnce() {
-        if (System.currentTimeMillis() < backoffUntilMs) return;
-        SharedPreferences prefs = getSharedPreferences("nothing_pilot_prefs", MODE_PRIVATE);
-        String host = prefs.getString("mac_host", "");
-        String key = prefs.getString("pairing_key", "");
-        if (host.isEmpty() || key.isEmpty()) return;
-
-        try {
-            String base = host.startsWith("http") ? host : "http://" + host;
-            if (base.endsWith("/mobile")) base = base.substring(0, base.length() - 7);
-            String path = "/v1/state";
-            long ts = System.currentTimeMillis() / 1000L;
-            if (ts <= lastTs) ts = lastTs + 1;
-            lastTs = ts;
-            String tsStr = String.valueOf(ts);
-            String sig = hmacSha256Hex(key, "GET" + path + tsStr);
-
-            HttpURLConnection conn = (HttpURLConnection) new URL(base + path).openConnection();
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(3000);
-            conn.setReadTimeout(3000);
-            conn.setRequestProperty("X-Pilot-Ts", tsStr);
-            conn.setRequestProperty("X-Pilot-Sig", sig);
-            conn.setRequestProperty("X-Pilot-Client", "android/" + MainActivity.resolveVersionName(this));
-
-            int code = conn.getResponseCode();
-            if (code == 401) {
-                // Stop polling immediately so we never trigger IP rate-limiting after NEW CODE rotation
-                prefs.edit().remove("pairing_key").apply();
-                postUnpairedNotification();
-                if (scheduler != null) scheduler.shutdownNow();
-                stopSelf();
-                return;
+    private void waitLoop() {
+        int backoffIdx = 0;
+        while (running) {
+            SharedPreferences prefs = getSharedPreferences("nothing_pilot_prefs", MODE_PRIVATE);
+            String host = prefs.getString("mac_host", "");
+            String key = prefs.getString("pairing_key", "");
+            if (host.isEmpty() || key.isEmpty()) {
+                sleepQuietly(3000);
+                continue;
             }
-            if (code == 429) {
-                backoffUntilMs = System.currentTimeMillis() + 60_000L;
-                return;
-            }
-            if (code != 200) return;
-            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder();
-            String line;
-            while ((line = br.readLine()) != null) sb.append(line);
-            br.close();
 
-            JSONObject json = new JSONObject(sb.toString());
-            JSONArray approvals = json.optJSONArray("pendingApprovals");
-            if (approvals == null) return;
+            try {
+                String base = host.startsWith("http") ? host : "http://" + host;
+                if (base.endsWith("/mobile")) base = base.substring(0, base.length() - 7);
+                String signPath = "/v1/wait";
+                long ts = System.currentTimeMillis() / 1000L;
+                if (ts <= lastTs) ts = lastTs + 1;
+                lastTs = ts;
+                String tsStr = String.valueOf(ts);
+                String sig = hmacSha256Hex(key, "GET" + signPath + tsStr);
 
-            for (int i = 0; i < approvals.length(); i++) {
-                JSONObject item = approvals.getJSONObject(i);
-                String id = item.optString("id");
-                if (id.isEmpty() || notifiedIds.contains(id)) continue;
-                notifiedIds.add(id);
-                postApprovalNotification(item);
+                HttpURLConnection conn = (HttpURLConnection) new URL(base + signPath + "?since=" + lastRevision).openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(4000);
+                conn.setReadTimeout(30_000);
+                conn.setRequestProperty("X-Pilot-Ts", tsStr);
+                conn.setRequestProperty("X-Pilot-Sig", sig);
+                conn.setRequestProperty("X-Pilot-Client", "android/" + MainActivity.resolveVersionName(this));
+
+                int code = conn.getResponseCode();
+                if (code == 401) {
+                    // Stop immediately so we never trigger IP rate-limiting after NEW CODE rotation
+                    prefs.edit().remove("pairing_key").apply();
+                    postUnpairedNotification();
+                    running = false;
+                    stopSelf();
+                    return;
+                }
+                if (code == 429) {
+                    sleepQuietly(60_000);
+                    continue;
+                }
+                if (code == 204) {
+                    backoffIdx = 0;
+                    continue;
+                }
+                if (code != 200) {
+                    sleepQuietly(NETWORK_BACKOFF_MS[Math.min(backoffIdx++, NETWORK_BACKOFF_MS.length - 1)]);
+                    continue;
+                }
+                backoffIdx = 0;
+                BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+
+                JSONObject json = new JSONObject(sb.toString());
+                if (json.has("revision")) {
+                    lastRevision = json.optLong("revision", lastRevision);
+                }
+                JSONArray approvals = json.optJSONArray("pendingApprovals");
+                if (approvals != null) {
+                    for (int i = 0; i < approvals.length(); i++) {
+                        JSONObject item = approvals.getJSONObject(i);
+                        String id = item.optString("id");
+                        if (id.isEmpty() || notifiedIds.contains(id)) continue;
+                        notifiedIds.add(id);
+                        postApprovalNotification(item);
+                    }
+                }
+            } catch (Exception ignored) {
+                if (!running) return;
+                sleepQuietly(NETWORK_BACKOFF_MS[Math.min(backoffIdx++, NETWORK_BACKOFF_MS.length - 1)]);
             }
-        } catch (Exception ignored) {
-            // Network unavailable or Mac asleep — retry on next 5s tick
         }
+    }
+
+    private void sleepQuietly(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException ignored) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void postPausedNotification() {
+        Intent openIntent = new Intent(this, MainActivity.class);
+        openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent openPi = PendingIntent.getActivity(this, 1003, openIntent, PendingIntent.FLAG_IMMUTABLE);
+
+        Notification notif = new Notification.Builder(this, CHANNEL_WATCH)
+                .setContentTitle("Nothing Pilot")
+                .setContentText("Pilot paused phone alerts. Open Pilot to resume.")
+                .setSmallIcon(android.R.drawable.stat_sys_headset)
+                .setContentIntent(openPi)
+                .setAutoCancel(true)
+                .build();
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null) nm.notify(1003, notif);
     }
 
     private void postUnpairedNotification() {
@@ -157,35 +206,41 @@ public class PilotWatcherService extends Service {
         String repo = item.optString("repoName", "workspace");
         String summary = item.optString("humanizedSummary", "Needs approval");
         String risk = item.optString("riskTier", "standard").toLowerCase();
+        String channel = NotificationPolicy.channelForRisk(risk);
         int notifId = Math.abs(id.hashCode()) + 2000;
 
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent openPi = PendingIntent.getActivity(this, notifId, openIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
-        Notification.Builder builder = new Notification.Builder(this, CHANNEL_ALERTS)
+        Notification.Builder builder = new Notification.Builder(this, channel)
                 .setContentTitle(agent + " · " + repo + " [" + risk.toUpperCase() + "]")
-                .setContentText(summary)
+                .setContentText(NotificationPolicy.formatBody(summary, risk))
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setLocalOnly(false)
                 .setContentIntent(openPi)
                 .setAutoCancel(true);
 
-        // Safe & Standard get direct Approve / Deny notification actions; Elevated & Critical open the app instead.
-        if ("safe".equals(risk) || "standard".equals(risk)) {
+        Intent denyIntent = new Intent(this, ApprovalActionReceiver.class);
+        denyIntent.putExtra("approval_id", id);
+        denyIntent.putExtra("resolution", "deny");
+        denyIntent.putExtra("notif_id", notifId);
+        PendingIntent denyPi = PendingIntent.getBroadcast(this, notifId + 2, denyIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+
+        if (NotificationPolicy.allowsDirectApproveAction(risk)) {
             Intent allowIntent = new Intent(this, ApprovalActionReceiver.class);
             allowIntent.putExtra("approval_id", id);
             allowIntent.putExtra("resolution", "allow");
             allowIntent.putExtra("notif_id", notifId);
             PendingIntent allowPi = PendingIntent.getBroadcast(this, notifId + 1, allowIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
-            Intent denyIntent = new Intent(this, ApprovalActionReceiver.class);
-            denyIntent.putExtra("approval_id", id);
-            denyIntent.putExtra("resolution", "deny");
-            denyIntent.putExtra("notif_id", notifId);
-            PendingIntent denyPi = PendingIntent.getBroadcast(this, notifId + 2, denyIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-
             builder.addAction(new Notification.Action.Builder(null, "APPROVE", allowPi).build());
             builder.addAction(new Notification.Action.Builder(null, "DENY", denyPi).build());
+        } else {
+            // Elevated & Critical: NEVER expose Approve on notification/watch — Deny + Open only!
+            builder.addAction(new Notification.Action.Builder(null, "DENY", denyPi).build());
+            builder.addAction(new Notification.Action.Builder(null, "OPEN", openPi).build());
         }
 
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -197,9 +252,20 @@ public class PilotWatcherService extends Service {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm == null) return;
             NotificationChannel watch = new NotificationChannel(CHANNEL_WATCH, "Pilot Background Link", NotificationManager.IMPORTANCE_LOW);
-            NotificationChannel alerts = new NotificationChannel(CHANNEL_ALERTS, "Agent Approvals", NotificationManager.IMPORTANCE_HIGH);
+            NotificationChannel safe = new NotificationChannel(NotificationPolicy.CHANNEL_SAFE, "Safe Approvals", NotificationManager.IMPORTANCE_DEFAULT);
+            safe.setVibrationPattern(NotificationPolicy.VIBRATE_SAFE);
+            NotificationChannel standard = new NotificationChannel(NotificationPolicy.CHANNEL_STANDARD, "Standard Approvals", NotificationManager.IMPORTANCE_HIGH);
+            standard.setVibrationPattern(NotificationPolicy.VIBRATE_STANDARD);
+            NotificationChannel risky = new NotificationChannel(NotificationPolicy.CHANNEL_RISKY, "Elevated & Critical Approvals", NotificationManager.IMPORTANCE_HIGH);
+            risky.setVibrationPattern(NotificationPolicy.VIBRATE_RISKY);
+            NotificationChannel done = new NotificationChannel(NotificationPolicy.CHANNEL_DONE, "Completed Agents", NotificationManager.IMPORTANCE_LOW);
+            done.setVibrationPattern(NotificationPolicy.VIBRATE_DONE);
+
             nm.createNotificationChannel(watch);
-            nm.createNotificationChannel(alerts);
+            nm.createNotificationChannel(safe);
+            nm.createNotificationChannel(standard);
+            nm.createNotificationChannel(risky);
+            nm.createNotificationChannel(done);
         }
     }
 

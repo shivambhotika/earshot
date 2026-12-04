@@ -33,6 +33,10 @@ To uninstall Claude Code hooks cleanly:
 ## Icons
 Run `python3 brand/make-icons.py` to regenerate every Mac, Android, iOS, and web icon from `brand/` (needs Pillow; `iconutil` on macOS).
 
+## Remote Access (Tailscale) & Smartwatch Notifications
+- **Tailscale (optional, free, zero cloud):** If both your Mac and phone are on the same Tailscale tailnet, enter your Mac's `100.x.y.z` or MagicDNS address under **VOICE → TAILSCALE ADDRESS** so QR pairing and instant `/v1/wait` notifications work away from home Wi-Fi.
+- **Wear OS & CMF Watch:** Android notifications use per-tier channels (`pilot_safe`, `pilot_standard`, `pilot_risky`, `pilot_done`) with `setLocalOnly(false)` so Wear OS watches mirror them automatically (`APPROVE`/`DENY` for Safe/Standard; `DENY`/`OPEN` only for Elevated/Critical). **CMF Watch caveat:** CMF Watch (RTOS) mirrors notification text from the phone via the CMF Watch app, but does not support interactive Android notification action buttons—use your phone or Mac to approve/deny.
+
 ## Protocol Attribution
 Bluetooth RFCOMM framing (`0x55 0x60`, CRC-16/Modbus, UUID `aeac4a03-dff5-498f-843a-34487cf133eb`) and model capability tables reference the open-source community projects [ear-web](https://github.com/radiance-project/ear-web) and [nothing-x-mac](https://github.com/yashraut362/nothing-x-mac). UI design system references [nothing-design-skill](https://github.com/dominikmartn/nothing-design-skill).
 

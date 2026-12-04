@@ -150,6 +150,12 @@ public final class PilotStore {
     public var awayAfterMinutes: Int = 5 {
         didSet { UserDefaults.standard.set(awayAfterMinutes, forKey: "np_away_minutes") }
     }
+    public var tailscaleAddress: String = "" {
+        didSet {
+            UserDefaults.standard.set(tailscaleAddress, forKey: "np_tailscale_address")
+            refreshLANAddress()
+        }
+    }
     public var presenceState: PresenceState = .atDesk
     public var presenceReason: String = "At desk"
     public var returnToDeskRecap: String? = nil
@@ -369,6 +375,7 @@ public final class PilotStore {
         }
         let savedAway = UserDefaults.standard.integer(forKey: "np_away_minutes")
         if [2, 5, 10].contains(savedAway) { self.awayAfterMinutes = savedAway }
+        self.tailscaleAddress = UserDefaults.standard.string(forKey: "np_tailscale_address") ?? ""
         self.meetingConfig.ignoreAllDay = UserDefaults.standard.object(forKey: "np_meeting_ignore_allday") as? Bool ?? true
         self.meetingConfig.ignoreDeclined = UserDefaults.standard.object(forKey: "np_meeting_ignore_declined") as? Bool ?? true
         self.meetingConfig.treatFreeAsNotMeeting = UserDefaults.standard.object(forKey: "np_meeting_ignore_free") as? Bool ?? true
@@ -766,7 +773,8 @@ public final class PilotStore {
     // MARK: - Pairing View Actions
 
     public func refreshLANAddress() {
-        let current = NetworkAddressHelper.localWiFiIPv4()
+        let trimmedTS = tailscaleAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        let current = trimmedTS.isEmpty ? NetworkAddressHelper.localWiFiIPv4() : trimmedTS
         lanIPv4 = current
         if let ip = current, ip != pairing.localHost {
             pairing = PairingCredentials(

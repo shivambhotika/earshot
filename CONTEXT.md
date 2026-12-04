@@ -164,6 +164,10 @@
 - **Strict Listen-Only Safety:** Zero new outbound Bluetooth opcodes added. `NothingResponse.wearStatus` is intentionally empty and `DeviceCapabilities.wearStatusVerified` defaults to `false` across all models so `NothingCodec.decodeWearStatus` never runs on unverified frames.
 - **Capture & Analysis:** Added `WearCaptureRecorder` (mode `0600`, max 5 MB, 10m auto-stop), pure `WearCaptureAnalyzer` (marker correlation + changing byte detection + confidence score), `DEVELOPER · WEAR CAPTURE` 3-run panel in Notch UI, `POST /v1/buds/capture` bridge hook, `docs/WEAR_STATUS_CAPTURE.md`, and unit tests proving unverified frames never mutate `state.wearing`.
 
+### D-031: Phase 7 — Instant Local `/v1/wait` Long-Poll, Wear OS Per-Tier Notifications & Tailscale Setting (2026-12-05)
+- **Bridge Long-Poll:** Added monotonic `revision` on `AgentBridgeSnapshot` and `GET /v1/wait?since=<rev>` (HMAC-signed, holds up to 25s, returns `200` instantly on state change or `204` on timeout, caps 2/IP & 16 total → `429`), verified with real loopback HTTP integration test (`testLongPollWaitEndpointAuthWakeupTimeoutAndCap`).
+- **Mobile & Watch:** Switched `mobile/app.js` and Android `PilotWatcherService.java` to `/v1/wait` with `2s → 5s → 15s` network backoff (preserving 401 immediate stop + 429 60s backoff) and Android 15 `onTimeout` handling. Added pure `NotificationPolicy.java` with per-tier channels (`pilot_safe`, `pilot_standard`, `pilot_risky`, `pilot_done`), `setLocalOnly(false)`, and strict Deny+Open-only actions for Elevated/Critical. Added optional `TAILSCALE ADDRESS` setting and documented Tailscale + CMF Watch caveat in `README.md`.
+
 ---
 
 ## Open Items / Blockers
