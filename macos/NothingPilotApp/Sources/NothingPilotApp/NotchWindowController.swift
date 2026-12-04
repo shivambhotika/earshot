@@ -39,9 +39,9 @@ public final class NotchWindowController {
     }
 
     private var expandedSize: NSSize {
-        // Wide enough so Left Wing (PILOT/BUDS/VOICE) + Camera Cutout + Right Wing (Icons) sit on ONE flush top row!
-        let width: CGFloat = geometry.hasHardwareNotch ? max(560, geometry.cutoutWidth + 360) : 500
-        return NSSize(width: width, height: 420)
+        // Sleek wide proportions matching hardware notch bezel
+        let width: CGFloat = geometry.hasHardwareNotch ? max(580, geometry.cutoutWidth + 380) : 520
+        return NSSize(width: width, height: 376)
     }
 
     public init(store: PilotStore) {
@@ -78,6 +78,10 @@ public final class NotchWindowController {
         )
         panel.contentView = NSHostingView(rootView: rootView)
         positionPanel(size: collapsedSize, animated: false)
+
+        store.onAutoExpandRequested = { [weak self] in
+            self?.setExpanded(true)
+        }
     }
 
     public func show() {

@@ -58,8 +58,14 @@ public final class PilotStore {
     // Auto-discovered local STT/TTS models & installed AI agent harnesses
     public var discoveredModels: [DiscoveredModel] = []
     public var installedHarnesses: [String] = []
-    public var selectedTTSModel: String = "Apple Neural (0 MB)"
+    public var selectedTTSModel: String = "Apple Neural (0 MB)" {
+        didSet {
+            tts.backend = selectedTTSModel.contains("Kokoro") ? .kokoroLocal : .appleNeural
+        }
+    }
     public var selectedSTTModel: String = "Apple On-Device (0 MB)"
+    public var isInCall: Bool = false
+    public var onAutoExpandRequested: (() -> Void)?
 
     public var availableTTSModels: [String] {
         var list = ["Apple Neural (0 MB)"]
@@ -337,12 +343,27 @@ public final class PilotStore {
     }
 
     private func handleIncomingApproval(_ approval: PendingApproval) {
+        // 1. Call-Active Safety Guard: NEVER interrupt a live Zoom/Meet/FaceTime/Phone call!
+        let callActive = CallDetector.isMicrophoneActiveInCall(excludingOwnVoiceListening: isListeningVoice)
+        self.isInCall = callActive
+        if callActive {
+            statusMessage = "[IN CALL — AUDIO MUTED]"
+            return
+        }
+
+        // 2. Presence Handoff: when AFK, stay quiet on Mac so Phone Companion handles it
         guard presenceState == .atDesk else {
             statusMessage = "[ROUTED TO PHONE AFK]"
             return
         }
 
         let isHighRisk = approval.riskTier == .elevated || approval.riskTier == .critical
+        if isHighRisk {
+            // Aria-inspired UX: auto-expand the Notch smoothly for Critical/Elevated review
+            selectedTab = .agents
+            onAutoExpandRequested?()
+        }
+
         if self.audioMode != .silent {
             if spatialEarconsEnabled {
                 earcons.play(isHighRisk ? .riskCenter : .approvalRight)
@@ -357,7 +378,7 @@ public final class PilotStore {
 
         if approval.riskTier.allowsPinchApproval && audioMode == .fullTTS {
             activePinchApprovalID = approval.id
-            pinch.beginWindow(for: approval.id, duration: 15.0)
+            pinch.beginWindow(for: approval.id, title: approval.humanizedSummary, duration: 15.0)
         }
     }
 

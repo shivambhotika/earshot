@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import MediaPlayer
 
 public enum PinchAction: Equatable, Sendable {
@@ -8,8 +9,12 @@ public enum PinchAction: Equatable, Sendable {
     case timedOut(approvalID: String)
 }
 
-/// Captures universal earbud media gestures (Double-pinch = Next Track, Triple-pinch = Previous Track,
-/// Single-pinch = Play/Pause) strictly during an active 15-second approval window.
+/// Captures universal Bluetooth earbud AVRCP gestures (CMF Buds: Double-tap = Next Track, Triple-tap = Previous Track;
+/// Nothing Ear: Double-pinch = Next Track, Triple-pinch = Previous Track) strictly during an active approval window.
+///
+/// Key macOS requirement: To receive AVRCP media remote events instead of Spotify/Chrome stealing them,
+/// the app MUST claim `MPNowPlayingInfoCenter` + play a silent audio keep-alive buffer during the window,
+/// then release both immediately when resolved or timed out.
 public final class PinchApprovalController: @unchecked Sendable {
     public var onAction: ((PinchAction) -> Void)?
     public private(set) var activeApprovalID: String?
@@ -20,14 +25,29 @@ public final class PinchApprovalController: @unchecked Sendable {
     private var prevTarget: Any?
     private var playPauseTarget: Any?
 
+    // Silent keep-alive audio engine so macOS routes Bluetooth AVRCP taps directly to Nothing Pilot
+    private let keepAliveEngine = AVAudioEngine()
+    private let keepAlivePlayer = AVAudioPlayerNode()
+    private var isKeepAliveWired = false
+
     public init() {}
 
-    public func beginWindow(for approvalID: String, duration: TimeInterval = 15.0) {
+    public func beginWindow(for approvalID: String, title: String = "Nothing Pilot Approval", duration: TimeInterval = 15.0) {
         queue.async {
             self.endWindowLocked(emitTimeout: false)
             self.activeApprovalID = approvalID
+            self.startSilentKeepAlive()
 
             DispatchQueue.main.async {
+                let infoCenter = MPNowPlayingInfoCenter.default()
+                infoCenter.nowPlayingInfo = [
+                    MPMediaItemPropertyTitle: title,
+                    MPMediaItemPropertyArtist: "Double-tap Approve • Triple-tap Deny",
+                    MPNowPlayingInfoPropertyPlaybackRate: 1.0,
+                    MPMediaItemPropertyPlaybackDuration: duration
+                ]
+                infoCenter.playbackState = .playing
+
                 let center = MPRemoteCommandCenter.shared()
                 center.nextTrackCommand.isEnabled = true
                 center.previousTrackCommand.isEnabled = true
@@ -79,17 +99,55 @@ public final class PinchApprovalController: @unchecked Sendable {
         }
     }
 
+    private func startSilentKeepAlive() {
+        let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 2)!
+        if !isKeepAliveWired {
+            keepAliveEngine.attach(keepAlivePlayer)
+            keepAliveEngine.connect(keepAlivePlayer, to: keepAliveEngine.mainMixerNode, format: format)
+            isKeepAliveWired = true
+        }
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 44100) else { return }
+        buffer.frameLength = 44100
+        if let ch0 = buffer.floatChannelData?[0], let ch1 = buffer.floatChannelData?[1] {
+            memset(ch0, 0, 44100 * MemoryLayout<Float>.size)
+            memset(ch1, 0, 44100 * MemoryLayout<Float>.size)
+        }
+        do {
+            if !keepAliveEngine.isRunning { try keepAliveEngine.start() }
+            keepAlivePlayer.stop()
+            keepAlivePlayer.scheduleBuffer(buffer, at: nil, options: .loops, completionHandler: nil)
+            keepAlivePlayer.play()
+        } catch {
+            // Headless environment without audio hardware
+        }
+    }
+
+    private func stopSilentKeepAlive() {
+        keepAlivePlayer.stop()
+        if keepAliveEngine.isRunning {
+            keepAliveEngine.stop()
+        }
+    }
+
     private func endWindowLocked(emitTimeout: Bool) {
         timeoutWorkItem?.cancel()
         timeoutWorkItem = nil
         let previousID = activeApprovalID
         activeApprovalID = nil
+        stopSilentKeepAlive()
 
         DispatchQueue.main.async {
             let center = MPRemoteCommandCenter.shared()
             if let t = self.nextTarget { center.nextTrackCommand.removeTarget(t); self.nextTarget = nil }
             if let t = self.prevTarget { center.previousTrackCommand.removeTarget(t); self.prevTarget = nil }
             if let t = self.playPauseTarget { center.togglePlayPauseCommand.removeTarget(t); self.playPauseTarget = nil }
+            center.nextTrackCommand.isEnabled = false
+            center.previousTrackCommand.isEnabled = false
+            center.togglePlayPauseCommand.isEnabled = false
+
+            let infoCenter = MPNowPlayingInfoCenter.default()
+            infoCenter.playbackState = .stopped
+            infoCenter.nowPlayingInfo = nil
         }
 
         if emitTimeout, let previousID {

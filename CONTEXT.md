@@ -82,6 +82,13 @@
 - **Fluid Motion + Click-Outside Collapse:** Single-canvas SwiftUI cubic-bezier animation (`0.22, 1.0, 0.36, 1.0`, `240ms`) + global outside-click monitor so clicking anywhere on the desktop collapses the Notch smoothly.
 - **Live Media Player + Per-App Volume (`MediaControlManager.swift`):** Polls Spotify & Apple Music natively for track, artist, album artwork thumbnail (shown in both Dormant Pill left wing and persistent Expanded Now Playing bar), Prev/Play-Pause/Next controls, and **app-specific media volume + mute toggle** (adjusting only Spotify/Music without touching system or TTS volume).
 
+### D-014: Real Kokoro-82M Inference, AVRCP NowPlaying Tap Fix, Call-Active Guard, Browser YouTube Media & Pitch-Black Notch Blend (2026-12-05)
+- **Real Kokoro-82M Voice (`tools/kokoro-speak.py` + `LocalTTSEngine`):** Selecting `Kokoro-82M (int8)` in the Notch now genuinely runs `kokoro-v1.0.int8.onnx` + `voices-v1.0.bin` via `uv run --with kokoro-onnx --with soundfile` + `afplay`, with instant fallback to Apple Neural.
+- **AVRCP Earbud Tap Fix (`PinchApprovalController`):** Now claims `MPNowPlayingInfoCenter` + runs a silent `AVAudioEngine` keep-alive buffer strictly during the 15s approval window so macOS delivers CMF Buds Double-Tap (`Next Track`) & Triple-Tap (`Previous Track`) to Nothing Pilot instead of Spotify/Chrome, then immediately releases control.
+- **Call-Active Safety Guard (`CallDetector.swift`):** Detects active macOS microphone capture (`kAudioDevicePropertyDeviceIsRunningSomewhere`) so Zoom/Meet/FaceTime/Slack/Phone calls are NEVER interrupted by Earcons, ANC Tap, TTS, or Tap-to-Approve.
+- **Browser Media + Per-Tab Volume (`MediaControlManager.swift`):** Added Google Chrome, Arc, Brave, and Safari support for YouTube/Twitch/SoundCloud tabs—auto-extracts YouTube thumbnails (`i.ytimg.com`), controls Play/Pause/Next, and adjusts per-tab `video.volume` + mute.
+- **Pitch-Black Hardware Blend + Aria Auto-Expand:** True `Color.black` canvas with zero dormant border in Dark Mode (forged into the hardware notch), sleeker `580×376` proportions, and smooth auto-expand on Critical/Elevated approvals.
+
 ---
 
 ## Open Items / Blockers

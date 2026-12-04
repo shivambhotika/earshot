@@ -70,8 +70,12 @@ public struct NotchCockpitView: View {
 
     public var body: some View {
         let currentWidth = store.isExpanded ? expandedWidth : collapsedWidth
-        let currentHeight: CGFloat = store.isExpanded ? 420 : topBarHeight
+        let currentHeight: CGFloat = store.isExpanded ? 376 : topBarHeight
         let pendingCount = store.agentSnapshot.pendingApprovals.count
+        // True pitch-black hardware notch blend: zero visible border when dormant in dark mode unless urgent!
+        let strokeColor: Color = pendingCount > 0
+            ? p.accent
+            : (store.isExpanded ? (store.isDarkMode ? Color(hex: 0x1E1E1E) : p.borderVisible) : Color.clear)
 
         VStack(spacing: 0) {
             if store.isExpanded {
@@ -83,7 +87,7 @@ public struct NotchCockpitView: View {
 
                 // Main Content
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 16) {
                         switch store.selectedTab {
                         case .agents: pilotTab
                         case .nothingX: budsTab
@@ -91,16 +95,16 @@ public struct NotchCockpitView: View {
                         }
                     }
                     .padding(.horizontal, 22)
-                    .padding(.vertical, 14)
+                    .padding(.vertical, 12)
                 }
 
-                // Persistent Live Media Bar (Spotify / Apple Music thumbnail + controls + app-specific volume)
+                // Persistent Live Media Bar (Spotify / Apple Music / Browser YouTube thumbnail + controls + app/tab volume)
                 if store.media.state.hasMedia {
                     Rectangle().fill(p.border).frame(height: 1)
                     nowPlayingBar
                         .padding(.horizontal, 22)
-                        .padding(.vertical, 10)
-                        .background(p.surface)
+                        .padding(.vertical, 9)
+                        .background(store.isDarkMode ? Color(hex: 0x080808) : p.surface)
                 }
             } else {
                 dormantPillContent
@@ -110,16 +114,16 @@ public struct NotchCockpitView: View {
         .frame(width: currentWidth, height: currentHeight, alignment: .top)
         .background(
             ZStack {
-                p.black
+                store.isDarkMode ? Color.black : p.black
                 if store.isExpanded {
-                    DotMatrixBackground(dotColor: p.border)
+                    DotMatrixBackground(dotColor: store.isDarkMode ? Color.white.opacity(0.04) : p.border)
                 }
             }
         )
         .clipShape(NotchBezelShape(topEarRadius: store.isExpanded ? 12 : 8, bottomRadius: store.isExpanded ? 16 : 12))
         .overlay(
             NotchBezelShape(topEarRadius: store.isExpanded ? 12 : 8, bottomRadius: store.isExpanded ? 16 : 12)
-                .stroke(pendingCount > 0 ? p.accent : p.borderVisible, lineWidth: 1)
+                .stroke(strokeColor, lineWidth: pendingCount > 0 ? 1 : 0.5)
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.24), value: store.isExpanded)
