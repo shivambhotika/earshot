@@ -5,6 +5,53 @@ public enum DeviceBrand: String, Equatable, Sendable {
     case cmf
 }
 
+/// Physical input mechanism on the connected earbuds/headphones so UI & TTS prompts stay 100% contextual.
+public enum HardwareControlStyle: String, Equatable, Sendable {
+    /// CMF Buds / Buds Pro / Buds 2 / 2a / 2 Plus / Clip Pro — touch tap surface
+    case tap
+    /// CMF Buds Pro 2 / Neckband Pro — touch tap + physical Smart Dial
+    case tapAndDial
+    /// Nothing Ear (1/2/2024/3/a/3a/stick/open) — stem pinch
+    case pinch
+    /// Nothing Headphone (1/a/Pro) / CMF Headphone Pro — physical buttons/roller
+    case button
+
+    public var approveGestureLabel: String {
+        switch self {
+        case .tap: return "Double-tap"
+        case .tapAndDial: return "Double-tap or press dial"
+        case .pinch: return "Double-pinch"
+        case .button: return "Double-press"
+        }
+    }
+
+    public var denyGestureLabel: String {
+        switch self {
+        case .tap: return "Triple-tap"
+        case .tapAndDial: return "Triple-tap"
+        case .pinch: return "Triple-pinch"
+        case .button: return "Triple-press"
+        }
+    }
+
+    public var shortControlBadge: String {
+        switch self {
+        case .tap: return "2× TAP APPROVE • 3× TAP DENY"
+        case .tapAndDial: return "2× TAP / DIAL APPROVE • 3× DENY"
+        case .pinch: return "2× PINCH APPROVE • 3× PINCH DENY"
+        case .button: return "2× PRESS APPROVE • 3× PRESS DENY"
+        }
+    }
+
+    public var shortModeTitle: String {
+        switch self {
+        case .tap, .tapAndDial: return "TTS + TAP"
+        case .pinch: return "TTS + PINCH"
+        case .button: return "TTS + BTN"
+        }
+    }
+}
+
 public enum RingStyle: String, Equatable, Sendable {
     case buds
     case headphone
@@ -66,6 +113,7 @@ public struct DeviceCapabilities: Equatable, Sendable {
     public let spatialModes: [SpatialAudioMode]
     public let dualConnection: DualConnectionSupport
     public let hasSmartDial: Bool
+    public let controlStyle: HardwareControlStyle
 
     public init(
         modelName: String,
@@ -81,7 +129,8 @@ public struct DeviceCapabilities: Equatable, Sendable {
         eq: EQCapabilities,
         spatialModes: [SpatialAudioMode] = [],
         dualConnection: DualConnectionSupport,
-        hasSmartDial: Bool = false
+        hasSmartDial: Bool = false,
+        controlStyle: HardwareControlStyle? = nil
     ) {
         self.modelName = modelName
         self.brand = brand
@@ -97,6 +146,17 @@ public struct DeviceCapabilities: Equatable, Sendable {
         self.spatialModes = spatialModes
         self.dualConnection = dualConnection
         self.hasSmartDial = hasSmartDial
+        if let controlStyle {
+            self.controlStyle = controlStyle
+        } else if ringStyle == .headphone {
+            self.controlStyle = hasSmartDial ? .tapAndDial : .button
+        } else if hasSmartDial {
+            self.controlStyle = .tapAndDial
+        } else if brand == .cmf {
+            self.controlStyle = .tap
+        } else {
+            self.controlStyle = .pinch
+        }
     }
 }
 

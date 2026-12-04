@@ -66,6 +66,11 @@
   - `mobile/`: Nothing Design System v3.0 Mobile AFK Companion PWA (works on iOS Safari & Android Chrome with Doto/Space Grotesk/Space Mono, Dark/Light mode, Approve/Deny/Steer, and AFK phone TTS into Dual-Connected earbuds) + iOS `ActivityKit` Dynamic Island blueprint (`PilotLiveActivity.swift`).
   - `macos/NothingPilotApp`: Full redesign integrating `NothingProtocol` + `AgentBridge` + `AudioEngine`, native QR code generator, and signed `Nothing Pilot.app`.
 
+### D-011: Hardware Notch Geometry Fix, Contextual CMF Tap vs. Nothing Pinch UX, and Live On-Device STT (2026-12-05)
+- **Notch Fit Fix:** Added `NotchGeometry` reading `NSScreen.safeAreaInsets.top` and `auxiliaryTopLeftArea`/`auxiliaryTopRightArea`. Dormant Pill now wraps cleanly around left & right wings of the physical camera cutout (`cutoutWidth + 164pt`), and Expanded Cockpit reserves `notchHeight + 8pt` top clearance so tabs never hide behind the camera.
+- **Contextual Device Controls:** Added `HardwareControlStyle` (`.tap` for CMF Buds/2/2a/Pro, `.tapAndDial` for CMF Buds Pro 2/Neckband Pro, `.pinch` for Nothing Ear lineup, `.button` for Headphones). Both UI badges and spoken TTS prompts adapt automatically (`Double-tap` vs. `Double-pinch` vs. `Double-press`).
+- **Live On-Device STT:** Wired Apple's built-in `SFSpeechRecognizer` (`requiresOnDeviceRecognition = true`, 0 MB download, 100% free & offline) via `LiveVoiceListener`, accessible via `LISTEN (⌥⇧V)` in the Notch or Menu Bar. Added `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` to `Info.plist`.
+
 ---
 
 ## Open Items / Blockers

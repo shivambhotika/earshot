@@ -38,6 +38,7 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: "Toggle Notch Cockpit (⌥⇧Space)", action: #selector(toggleCockpit), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Cycle Noise Control (⌥⇧A)", action: #selector(cycleNoise), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Voice Steer / Listen (⌥⇧V)", action: #selector(toggleVoice), keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Reconnect Earbuds", action: #selector(reconnectEarbuds), keyEquivalent: "r"))
         menu.addItem(NSMenuItem.separator())
@@ -58,8 +59,14 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate {
                 Task { @MainActor in self?.notchController?.toggleExpanded() }
             } else if event.charactersIgnoringModifiers?.lowercased() == "a" {
                 Task { @MainActor in self?.store?.cycleNoiseMode() }
+            } else if event.charactersIgnoringModifiers?.lowercased() == "v" {
+                Task { @MainActor in self?.store?.toggleVoiceListening() }
             }
         }
+    }
+
+    @objc private func toggleVoice() {
+        store?.toggleVoiceListening()
     }
 
     @objc private func toggleCockpit() {

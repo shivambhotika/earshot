@@ -26,6 +26,10 @@
     <true/>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>Nothing Pilot connects to your Nothing and CMF earbuds over Bluetooth to display battery levels and control ANC, EQ, and ambient AI agent cues.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Nothing Pilot uses your microphone for 100% on-device voice steering and hands-free AI agent commands.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Nothing Pilot uses Apple's on-device speech recognition to understand local voice commands like approve, deny, status, or steer.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

@@ -44,11 +44,21 @@ public final class PilotStore {
     }
     public var lockedMicName: String { micLock.lockedMicName ?? "MacBook Mic" }
 
+    // Audio / Agent UX settings
     public var audioMode: EarbudAudioMode = .fullTTS
     public var spatialEarconsEnabled = true
     public var physicalANCTapEnabled = true
     public var forcePhoneMode = false
     public var presenceState: PresenceState = .atDesk
+
+    // Live On-Device Speech-to-Text (Apple SFSpeechRecognizer — 0 MB extra download)
+    public var isListeningVoice = false
+    public var liveTranscript = ""
+
+    /// Contextual hardware control style (CMF Buds = .tap, Nothing Ear = .pinch, Headphones = .button).
+    public var controlStyle: HardwareControlStyle {
+        deviceState.capabilities?.controlStyle ?? .tap
+    }
 
     // Pairing credentials (E2EE QR)
     public let pairing: PairingCredentials
@@ -59,6 +69,7 @@ public final class PilotStore {
     private let earcons = SpatialEarconEngine()
     private let tts = LocalTTSEngine()
     private let pinch = PinchApprovalController()
+    private let voiceListener = LiveVoiceListener()
     private var presenceTimer: Timer?
 
     public var palette: NothingPalette { NothingPalette(isDark: isDarkMode) }
@@ -80,6 +91,7 @@ public final class PilotStore {
         bindClient()
         bindAgentBridge()
         bindPinchController()
+        bindVoiceListener()
 
         micLock.start()
         client.start()
@@ -176,7 +188,42 @@ public final class PilotStore {
     }
 
     public func testLocalTTS() {
-        tts.speakNow("Nothing Pilot local voice ready. Zero cloud APIs.")
+        tts.speakNow("Nothing Pilot local voice ready. \(controlStyle.approveGestureLabel) to approve.")
+    }
+
+    public func toggleVoiceListening() {
+        if isListeningVoice {
+            voiceListener.stopListening()
+            isListeningVoice = false
+            statusMessage = "[VOICE STOPPED]"
+        } else {
+            liveTranscript = ""
+            isListeningVoice = true
+            statusMessage = "[LISTENING ON-DEVICE...]"
+            voiceListener.startListening(maxDuration: 6.0)
+        }
+    }
+
+    private func bindVoiceListener() {
+        voiceListener.onPartialTranscript = { [weak self] text in
+            Task { @MainActor [weak self] in
+                self?.liveTranscript = text
+            }
+        }
+        voiceListener.onFinalTranscript = { [weak self] text in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isListeningVoice = false
+                self.liveTranscript = text
+                self.handleVoiceTranscript(text)
+            }
+        }
+        voiceListener.onError = { [weak self] err in
+            Task { @MainActor [weak self] in
+                self?.isListeningVoice = false
+                self?.statusMessage = "[VOICE ERR: \(err)]"
+            }
+        }
     }
 
     public func handleVoiceTranscript(_ transcript: String) {
@@ -220,7 +267,9 @@ public final class PilotStore {
     private func bindClient() {
         client.onStateChange = { [weak self] newState in
             Task { @MainActor [weak self] in
-                self?.deviceState = newState
+                guard let self else { return }
+                self.deviceState = newState
+                self.agentServer.setApproveGesturePhrase(self.controlStyle.approveGestureLabel)
             }
         }
     }

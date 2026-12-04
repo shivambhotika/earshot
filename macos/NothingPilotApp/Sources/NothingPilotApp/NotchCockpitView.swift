@@ -10,6 +10,7 @@ import AudioEngine
 /// - Zero gradients, zero shadows, zero spring/bounce, max 16px radius, red #D71921 ONLY for urgent signals.
 public struct NotchCockpitView: View {
     @Bindable var store: PilotStore
+    let geometry: NotchGeometry
     let onExpandChanged: (Bool) -> Void
 
     @State private var steerDrafts: [String: String] = [:]
@@ -33,11 +34,14 @@ public struct NotchCockpitView: View {
         .animation(.easeOut(duration: 0.18), value: store.isExpanded)
     }
 
-    // MARK: - Dormant Notch Pill
+    // MARK: - Dormant Notch Pill (Wraps cleanly around left & right wings of the hardware camera notch)
 
     private var dormantPill: some View {
         let pendingCount = store.agentSnapshot.pendingApprovals.count
-        return HStack(spacing: 10) {
+        let pillWidth = geometry.hasHardwareNotch ? geometry.cutoutWidth + 164 : 260
+        let pillHeight = geometry.hasHardwareNotch ? max(32, geometry.notchHeight) : 34
+        return HStack(spacing: 0) {
+            // Left wing (strictly left of camera cutout)
             HStack(spacing: 6) {
                 Circle()
                     .fill(pendingCount > 0 ? p.accent : p.success)
@@ -47,9 +51,15 @@ public struct NotchCockpitView: View {
                     .tracking(0.8)
                     .foregroundStyle(pendingCount > 0 ? p.accent : p.textDisplay)
             }
+            .frame(width: geometry.hasHardwareNotch ? 82 : nil, alignment: .leading)
 
-            Spacer(minLength: 36)
+            if geometry.hasHardwareNotch {
+                Spacer().frame(width: geometry.cutoutWidth)
+            } else {
+                Spacer(minLength: 24)
+            }
 
+            // Right wing (strictly right of camera cutout)
             HStack(spacing: 6) {
                 Text(ancShortCode)
                     .font(NothingType.label(9))
@@ -66,9 +76,10 @@ public struct NotchCockpitView: View {
                         .foregroundStyle(p.textDisabled)
                 }
             }
+            .frame(width: geometry.hasHardwareNotch ? 82 : nil, alignment: .trailing)
         }
-        .padding(.horizontal, 14)
-        .frame(width: 256, height: 34)
+        .padding(.horizontal, 12)
+        .frame(width: pillWidth, height: pillHeight)
         .background(
             UnevenRoundedRectangle(
                 topLeadingRadius: 0,
@@ -94,10 +105,12 @@ public struct NotchCockpitView: View {
         }
     }
 
-    // MARK: - Expanded Cockpit
+    // MARK: - Expanded Cockpit (Clears hardware camera notch completely)
 
     private var expandedCockpit: some View {
-        VStack(spacing: 0) {
+        let topClearance: CGFloat = geometry.hasHardwareNotch ? geometry.notchHeight + 8 : 14
+        let totalHeight: CGFloat = 430 + (geometry.hasHardwareNotch ? geometry.notchHeight : 0)
+        return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 HStack(spacing: 2) {
                     ForEach(CockpitTab.allCases) { tab in
@@ -147,7 +160,7 @@ public struct NotchCockpitView: View {
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
-            .padding(.top, 14)
+            .padding(.top, topClearance)
             .padding(.bottom, 12)
 
             Rectangle().fill(p.border).frame(height: 1)
@@ -163,7 +176,7 @@ public struct NotchCockpitView: View {
                 .padding(16)
             }
         }
-        .frame(width: 460, height: 420)
+        .frame(width: 460, height: totalHeight)
         .background(
             ZStack {
                 p.black
@@ -298,11 +311,11 @@ public struct NotchCockpitView: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.border, lineWidth: 1))
 
             if isPinchLive {
-                Text("[PINCH WINDOW ACTIVE — 2× APPROVE • 3× DENY]")
+                Text("[\(store.controlStyle.shortControlBadge)]")
                     .font(NothingType.label(9))
                     .foregroundStyle(p.success)
             } else if !item.riskTier.allowsPinchApproval {
-                Text("[SCREEN REVIEW REQUIRED — PINCH BLOCKED]")
+                Text("[SCREEN REVIEW REQUIRED — EARBUD GESTURE BLOCKED]")
                     .font(NothingType.label(9))
                     .foregroundStyle(p.warning)
             }
@@ -490,17 +503,27 @@ public struct NotchCockpitView: View {
     private var audioAndAFKTab: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("EARBUD SIGNALING MODE")
-                    .font(NothingType.label(10))
-                    .tracking(1.0)
-                    .foregroundStyle(p.textSecondary)
+                HStack {
+                    Text("EARBUD SIGNALING MODE")
+                        .font(NothingType.label(10))
+                        .tracking(1.0)
+                        .foregroundStyle(p.textSecondary)
+                    Spacer()
+                    Text("INPUT: \(store.controlStyle.rawValue.uppercased())")
+                        .font(NothingType.label(9))
+                        .foregroundStyle(p.textPrimary)
+                }
                 HStack(spacing: 6) {
                     ForEach(EarbudAudioMode.allCases) { mode in
-                        modeSegment(mode.rawValue, active: store.audioMode == mode) {
+                        let label = mode == .fullTTS ? store.controlStyle.shortModeTitle : mode.rawValue
+                        modeSegment(label, active: store.audioMode == mode) {
                             store.audioMode = mode
                         }
                     }
                 }
+                Text("[\(store.controlStyle.shortControlBadge)]")
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.textDisabled)
             }
 
             VStack(spacing: 10) {
@@ -515,13 +538,30 @@ public struct NotchCockpitView: View {
                 actionPill("TEST LOCAL TTS", filled: false) { store.testLocalTTS() }
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("VOICE STEERING INTENT (LOCAL)")
-                    .font(NothingType.label(10))
-                    .tracking(1.0)
-                    .foregroundStyle(p.textSecondary)
+            // Live On-Device Speech-to-Text + Intent Tester
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("ON-DEVICE VOICE STEERING (STT)")
+                        .font(NothingType.label(10))
+                        .tracking(1.0)
+                        .foregroundStyle(p.textSecondary)
+                    Spacer()
+                    Button(store.isListeningVoice ? "STOP LISTENING" : "LISTEN (⌥⇧V)") {
+                        store.toggleVoiceListening()
+                    }
+                    .font(NothingType.label(9, weight: .bold))
+                    .foregroundStyle(store.isListeningVoice ? p.accent : p.interactive)
+                    .buttonStyle(.plain)
+                }
+
+                if store.isListeningVoice || !store.liveTranscript.isEmpty {
+                    Text(store.liveTranscript.isEmpty ? "[LISTENING ON-DEVICE... SPEAK NOW]" : "\"\(store.liveTranscript)\"")
+                        .font(NothingType.label(10))
+                        .foregroundStyle(store.isListeningVoice ? p.accent : p.textPrimary)
+                }
+
                 HStack(spacing: 6) {
-                    TextField("Try: 'status', 'approve all safe', 'tell Claude to use Postgres'", text: $voiceCommandInput)
+                    TextField("Or type intent: 'status', 'approve all safe', 'tell Claude...'", text: $voiceCommandInput)
                         .textFieldStyle(.plain)
                         .font(NothingType.body(12))
                         .foregroundStyle(p.textPrimary)
@@ -540,6 +580,24 @@ public struct NotchCockpitView: View {
                     .buttonStyle(.plain)
                 }
             }
+
+            // Transparent Local Model Status
+            VStack(alignment: .leading, spacing: 4) {
+                Text("LOCAL MODELS (FREE • OFFLINE)")
+                    .font(NothingType.label(9, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(p.textSecondary)
+                Text("TTS: Apple Neural (Built-in, 0 MB) • Kokoro-82M: \(LocalTTSEngine.isKokoroInstalled ? "Installed" : "Not downloaded")")
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.textPrimary)
+                Text("STT: Apple On-Device SpeechRecognizer (Built-in, 0 MB)")
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.textPrimary)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
 
             HStack(spacing: 14) {
                 if let qr = generateQRCode(from: store.pairing.localCompanionURL) {

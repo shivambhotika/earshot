@@ -1,19 +1,57 @@
 import AppKit
 import SwiftUI
 
-/// Borderless, flat NSPanel anchored flush to the MacBook notch (Nothing Design System v3.0: no shadows, ease-out only).
+/// Measured hardware geometry of the MacBook camera notch (or 0 on external/non-notch screens).
+public struct NotchGeometry: Equatable, Sendable {
+    public let hasHardwareNotch: Bool
+    public let notchHeight: CGFloat
+    public let cutoutWidth: CGFloat
+
+    public static func current(for screen: NSScreen? = NSScreen.main ?? NSScreen.screens.first) -> NotchGeometry {
+        guard let screen else {
+            return NotchGeometry(hasHardwareNotch: false, notchHeight: 0, cutoutWidth: 0)
+        }
+        let topInset = screen.safeAreaInsets.top
+        guard topInset > 0 else {
+            return NotchGeometry(hasHardwareNotch: false, notchHeight: 0, cutoutWidth: 0)
+        }
+        let leftWidth = screen.auxiliaryTopLeftArea?.width ?? 0
+        let rightWidth = screen.auxiliaryTopRightArea?.width ?? 0
+        let cutout = max(160, screen.frame.width - leftWidth - rightWidth)
+        return NotchGeometry(hasHardwareNotch: true, notchHeight: topInset, cutoutWidth: cutout)
+    }
+}
+
+/// Borderless, flat NSPanel anchored flush to the MacBook notch.
+/// Leaves exact clearance around the hardware camera cutout in both Dormant Pill and Expanded Cockpit states.
 @MainActor
 public final class NotchWindowController {
     private let panel: NSPanel
     private let store: PilotStore
-    private let collapsedSize = NSSize(width: 256, height: 34)
-    private let expandedSize = NSSize(width: 460, height: 420)
+    private let geometry: NotchGeometry
+
+    private var collapsedSize: NSSize {
+        if geometry.hasHardwareNotch {
+            // Left wing (82pt) + hardware camera cutout + Right wing (82pt)
+            return NSSize(width: geometry.cutoutWidth + 164, height: max(32, geometry.notchHeight))
+        }
+        return NSSize(width: 260, height: 34)
+    }
+
+    private var expandedSize: NSSize {
+        NSSize(width: 460, height: 430 + (geometry.hasHardwareNotch ? geometry.notchHeight : 0))
+    }
 
     public init(store: PilotStore) {
         self.store = store
+        self.geometry = NotchGeometry.current()
+
+        let initialSize = geometry.hasHardwareNotch
+            ? NSSize(width: geometry.cutoutWidth + 164, height: max(32, geometry.notchHeight))
+            : NSSize(width: 260, height: 34)
 
         let panel = NSPanel(
-            contentRect: NSRect(origin: .zero, size: collapsedSize),
+            contentRect: NSRect(origin: .zero, size: initialSize),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -30,6 +68,7 @@ public final class NotchWindowController {
 
         let rootView = NotchCockpitView(
             store: store,
+            geometry: geometry,
             onExpandChanged: { [weak self] expanded in
                 self?.resize(expanded: expanded)
             }

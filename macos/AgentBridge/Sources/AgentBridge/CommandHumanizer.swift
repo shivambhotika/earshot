@@ -7,7 +7,8 @@ public enum CommandHumanizer {
         repoName: String,
         toolName: String,
         command: String,
-        risk: RiskTier
+        risk: RiskTier,
+        approveGesturePhrase: String = "Double-tap"
     ) -> String {
         let agent = agentName.isEmpty ? "Agent" : agentName
         let repo = repoName.isEmpty ? "workspace" : repoName
@@ -42,7 +43,7 @@ public enum CommandHumanizer {
         }
 
         if risk == .safe {
-            return "\(agent) in \(repo) wants to \(actionSummary). Double pinch to approve."
+            return "\(agent) in \(repo) wants to \(actionSummary). \(approveGesturePhrase) to approve."
         }
         return "\(agent) in \(repo) wants to \(actionSummary)."
     }

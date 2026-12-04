@@ -40,7 +40,7 @@ final class AgentBridgeTests: XCTestCase {
         )
         XCTAssertTrue(spokenSafe.contains("Claude"))
         XCTAssertTrue(spokenSafe.contains("run tests"))
-        XCTAssertTrue(spokenSafe.contains("Double pinch"))
+        XCTAssertTrue(spokenSafe.contains("Double-tap"))
 
         let spokenCritical = CommandHumanizer.humanize(
             agentName: "Claude",

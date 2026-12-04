@@ -29,6 +29,13 @@ public final class AgentBridgeServer: @unchecked Sendable {
     public let port: UInt16
     public var onEvent: (@Sendable (AgentBridgeEvent) -> Void)?
     public var mobileAssetsDirectory: URL?
+    private var approveGesturePhrase: String = "Double-tap"
+
+    public func setApproveGesturePhrase(_ phrase: String) {
+        queue.async {
+            self.approveGesturePhrase = phrase
+        }
+    }
 
     private let queue = DispatchQueue(label: "com.nothingpilot.agentbridge.server")
     private var listener: NWListener?
@@ -97,7 +104,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 repoName: repoName,
                 toolName: toolName,
                 command: command,
-                risk: assessment.tier
+                risk: assessment.tier,
+                approveGesturePhrase: self.approveGesturePhrase
             )
             let approval = PendingApproval(
                 sessionID: sessionID,
@@ -248,7 +256,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 repoName: req.repoName,
                 toolName: req.toolName,
                 command: req.command,
-                risk: assessment.tier
+                risk: assessment.tier,
+                approveGesturePhrase: self.approveGesturePhrase
             )
             let approval = PendingApproval(
                 sessionID: req.sessionID,
