@@ -106,4 +106,37 @@ final class AudioEngineTests: XCTestCase {
             isBluetoothInputActive: true
         ))
     }
+
+    func testPickNowPlayingPriority() {
+        let spPaused = MediaSourceSnapshot(source: "Spotify", title: "Track A", isPlaying: false)
+        let spPlaying = MediaSourceSnapshot(source: "Spotify", title: "Track A", isPlaying: true)
+        let amPlaying = MediaSourceSnapshot(source: "Music", title: "Track B", isPlaying: true)
+        let ytPaused = MediaSourceSnapshot(source: "Chrome", title: "Video", isPlaying: false)
+        let ytPlaying = MediaSourceSnapshot(source: "Chrome", title: "Video", isPlaying: true)
+
+        // Playing browser beats paused Spotify
+        XCTAssertEqual(
+            pickNowPlaying(spotify: spPaused, music: nil, browsers: [ytPlaying], isPlaying: \.isPlaying),
+            ytPlaying
+        )
+        // Playing Spotify beats playing Apple Music and browser
+        XCTAssertEqual(
+            pickNowPlaying(spotify: spPlaying, music: amPlaying, browsers: [ytPlaying], isPlaying: \.isPlaying),
+            spPlaying
+        )
+        // Paused Spotify beats paused browser
+        XCTAssertEqual(
+            pickNowPlaying(spotify: spPaused, music: nil, browsers: [ytPaused], isPlaying: \.isPlaying),
+            spPaused
+        )
+        // Paused browser returned when nothing else exists
+        XCTAssertEqual(
+            pickNowPlaying(spotify: nil, music: nil, browsers: [ytPaused], isPlaying: \.isPlaying),
+            ytPaused
+        )
+        // Nil when nothing exists
+        XCTAssertNil(
+            pickNowPlaying(spotify: nil as MediaSourceSnapshot?, music: nil, browsers: [], isPlaying: \.isPlaying)
+        )
+    }
 }

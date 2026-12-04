@@ -63,6 +63,7 @@ public struct NotchCockpitView: View {
     @State private var isRingingLeft = false
     @State private var isRingingRight = false
     @State private var copiedPhoneLink = false
+    @State private var showBrowserJSHelp = false
 
     private var p: NothingPalette { store.palette }
     private var topBarHeight: CGFloat { max(34, geometry.notchHeight) }
@@ -159,16 +160,21 @@ public struct NotchCockpitView: View {
                     Image(systemName: "waveform")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(p.accent)
-                } else if store.media.state.hasMedia, let url = store.media.state.artworkURL {
-                    AsyncImage(url: url) { img in
-                        img.resizable().scaledToFill()
-                    } placeholder: {
-                        Image(systemName: "music.note").font(.system(size: 10)).foregroundStyle(p.textSecondary)
-                    }
-                    .frame(width: 18, height: 18)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(p.borderVisible, lineWidth: 0.5))
+                } else if store.media.state.hasMedia, let art = store.media.cachedArtwork {
+                    Image(nsImage: art)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 18, height: 18)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(p.borderVisible, lineWidth: 0.5))
 
+                    Image(systemName: store.media.state.isPlaying ? "waveform" : "pause")
+                        .font(.system(size: 9))
+                        .foregroundStyle(p.textSecondary)
+                } else if store.media.state.hasMedia {
+                    Image(systemName: "music.note")
+                        .font(.system(size: 10))
+                        .foregroundStyle(p.textSecondary)
                     Image(systemName: store.media.state.isPlaying ? "waveform" : "pause")
                         .font(.system(size: 9))
                         .foregroundStyle(p.textSecondary)
@@ -330,81 +336,114 @@ public struct NotchCockpitView: View {
 
     private var nowPlayingBar: some View {
         let media = store.media.state
-        return HStack(spacing: 12) {
-            // Album Artwork Thumbnail
-            Group {
-                if let url = media.artworkURL {
-                    AsyncImage(url: url) { img in
-                        img.resizable().scaledToFill()
-                    } placeholder: {
+        let jsBlocked = media.jsBlockedBrowser != nil
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                // Album Artwork Thumbnail (NSCache-backed, no flicker on refresh)
+                Group {
+                    if let art = store.media.cachedArtwork {
+                        Image(nsImage: art)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
                         Image(systemName: "music.note")
                             .font(.system(size: 13))
                             .foregroundStyle(p.textSecondary)
                     }
-                } else {
-                    Image(systemName: "music.note")
-                        .font(.system(size: 13))
+                }
+                .frame(width: 36, height: 36)
+                .background(p.surfaceRaised)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.borderVisible, lineWidth: 1))
+
+                // Track Info
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(media.title)
+                        .font(NothingType.body(12, weight: .medium))
+                        .foregroundStyle(p.textDisplay)
+                        .lineLimit(1)
+                    Text("\(media.artist) • \(media.app.rawValue.uppercased())")
+                        .font(NothingType.label(9))
                         .foregroundStyle(p.textSecondary)
+                        .lineLimit(1)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                // Transport Controls
+                HStack(spacing: 10) {
+                    iconButton(systemName: "backward.end", tint: p.textPrimary, help: "Previous Track") {
+                        store.media.previousTrack()
+                    }
+                    iconButton(systemName: media.isPlaying ? "pause" : "play", tint: p.textDisplay, help: "Play / Pause") {
+                        store.media.playPause()
+                    }
+                    iconButton(systemName: "forward.end", tint: p.textPrimary, help: "Next Track") {
+                        store.media.nextTrack()
+                    }
+                }
+                .opacity(jsBlocked ? 0.35 : 1.0)
+                .disabled(jsBlocked)
+
+                Rectangle().fill(p.borderVisible).frame(width: 1, height: 20)
+
+                // Media-Specific App Volume Toggle + Mechanical Slider
+                HStack(spacing: 6) {
+                    iconButton(
+                        systemName: media.appVolume == 0 ? "speaker.slash" : "speaker.wave.2",
+                        tint: media.appVolume == 0 ? p.accent : p.textSecondary,
+                        help: "Mute/Unmute \(media.app.rawValue) Only"
+                    ) {
+                        store.media.toggleMuteMedia()
+                    }
+
+                    Slider(
+                        value: Binding(
+                            get: { Double(store.media.state.appVolume) },
+                            set: { store.media.setAppVolume(Int($0)) }
+                        ),
+                        in: 0...100
+                    )
+                    .controlSize(.mini)
+                    .tint(p.textDisplay)
+                    .frame(width: 66)
+
+                    Text("\(media.appVolume)")
+                        .font(NothingType.label(9))
+                        .foregroundStyle(p.textSecondary)
+                        .frame(width: 22, alignment: .trailing)
+                }
+                .opacity(jsBlocked ? 0.35 : 1.0)
+                .disabled(jsBlocked)
             }
-            .frame(width: 36, height: 36)
-            .background(p.surfaceRaised)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.borderVisible, lineWidth: 1))
 
-            // Track Info
-            VStack(alignment: .leading, spacing: 2) {
-                Text(media.title)
-                    .font(NothingType.body(12, weight: .medium))
-                    .foregroundStyle(p.textDisplay)
-                    .lineLimit(1)
-                Text("\(media.artist) • \(media.app.rawValue.uppercased())")
-                    .font(NothingType.label(9))
-                    .foregroundStyle(p.textSecondary)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            // Transport Controls
-            HStack(spacing: 10) {
-                iconButton(systemName: "backward.end", tint: p.textPrimary, help: "Previous Track") {
-                    store.media.previousTrack()
+            if let browser = media.jsBlockedBrowser {
+                HStack(spacing: 8) {
+                    Text("Turn on \"Allow JavaScript from Apple Events\" in \(browser) to control YouTube")
+                        .font(NothingType.body(10))
+                        .foregroundStyle(p.textSecondary)
+                        .lineLimit(1)
+                    Spacer()
+                    Button {
+                        showBrowserJSHelp.toggle()
+                    } label: {
+                        Text(showBrowserJSHelp ? "HIDE" : "HELP")
+                            .font(NothingType.label(9, weight: .bold))
+                            .foregroundStyle(p.textDisplay)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
                 }
-                iconButton(systemName: media.isPlaying ? "pause" : "play", tint: p.textDisplay, help: "Play / Pause") {
-                    store.media.playPause()
+                if showBrowserJSHelp {
+                    let steps = browser == "Safari"
+                        ? "Safari → Settings → Advanced → Show features for web developers, then Develop → Allow JavaScript from Apple Events."
+                        : "\(browser) → View → Developer → Allow JavaScript from Apple Events."
+                    Text(steps)
+                        .font(NothingType.body(10))
+                        .foregroundStyle(p.textDisabled)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                iconButton(systemName: "forward.end", tint: p.textPrimary, help: "Next Track") {
-                    store.media.nextTrack()
-                }
-            }
-
-            Rectangle().fill(p.borderVisible).frame(width: 1, height: 20)
-
-            // Media-Specific App Volume Toggle + Mechanical Slider
-            HStack(spacing: 6) {
-                iconButton(
-                    systemName: media.appVolume == 0 ? "speaker.slash" : "speaker.wave.2",
-                    tint: media.appVolume == 0 ? p.accent : p.textSecondary,
-                    help: "Mute/Unmute \(media.app.rawValue) Only"
-                ) {
-                    store.media.toggleMuteMedia()
-                }
-
-                Slider(
-                    value: Binding(
-                        get: { Double(store.media.state.appVolume) },
-                        set: { store.media.setAppVolume(Int($0)) }
-                    ),
-                    in: 0...100
-                )
-                .controlSize(.mini)
-                .tint(p.textDisplay)
-                .frame(width: 66)
-
-                Text("\(media.appVolume)")
-                    .font(NothingType.label(9))
-                    .foregroundStyle(p.textSecondary)
-                    .frame(width: 22, alignment: .trailing)
             }
         }
     }

@@ -30,7 +30,9 @@ public final class PilotStore {
 
     // UI state (Nothing Design System v3.0 — Dark & Light both first-class)
     public var isDarkMode = true
-    public var isExpanded = false
+    public var isExpanded = false {
+        didSet { media.isNotchExpanded = isExpanded }
+    }
     public var showQRDrawer = false
     public var selectedTab: CockpitTab = .agents
 
