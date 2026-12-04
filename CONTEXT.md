@@ -106,6 +106,11 @@
 - **Native Android APK (`mobile/android/`):** Built native `MainActivity.java` (OLED `#000000`, `nothingpilot://pair` deep link, native Android `TextToSpeech` JS bridge into Dual-Connected CMF Buds) + `build-apk.sh` compiling and signing a verified **`mobile/android/dist/NothingPilot.apk`** with Android SDK 35.
 - **Native iOS App (`mobile/ios/`):** Built `NothingPilotMobileApp.swift` (SwiftUI iOS 17+ Nothing Design v3.0, live polling, Approve/Deny, `AVSpeechSynthesizer` AFK earbud TTS, Dark/Light mode) alongside `PilotLiveActivity.swift`.
 
+### D-018: Auto-Hide Notch, Icon-First Pill, Micro Battery Bar, and YOLO / Autonomous Guard Mode (2026-12-05)
+- **Auto-Hide Notch (`autoHideNotch = true`):** Dormant pill hides flush inside the physical MacBook hardware notch until mouse hover, incoming approval, bud connect, or `⌥⇧Space`. Toggleable in `BUDS`.
+- **Icon-First Dormant Pill:** Removed redundant `PILOT` text. Left wing shows clean monoline icon (`earbuds` + status dot, album art when playing, or red count on pending approval); right wing shows monoline ANC icon + 4-segment micro battery bar + `%`.
+- **YOLO / Autonomous Guard (`GuardMode`):** Added 3 modes in `PILOT` (`GUARD ALL` • `YOLO GUARD` • `MONITOR`) so power users running `--dangerously-skip-permissions` / full-auto agents let Safe/Standard actions fly uninterrupted while keeping a hard circuit-breaker on Critical/Elevated commands (or pure ambient narration in `MONITOR`).
+
 ---
 
 ## Open Items / Blockers

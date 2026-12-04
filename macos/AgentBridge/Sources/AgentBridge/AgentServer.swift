@@ -23,6 +23,18 @@ public struct RemoteDecisionPayload: Codable, Sendable {
     public let decidedBy: String?
 }
 
+public enum GuardMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// Normal mode: holds Safe/Standard/Elevated/Critical approvals according to risk rules.
+    case guardAll = "GUARD ALL"
+    /// YOLO / Autonomous Guard: auto-passes Safe & Standard so --dangerously-skip-permissions flows fast,
+    /// but acts as a circuit-breaker on Critical/Elevated commands!
+    case criticalOnly = "YOLO GUARD"
+    /// Pure Monitor: never blocks any command; only announces completions, errors & live activity.
+    case monitorOnly = "MONITOR"
+
+    public var id: String { rawValue }
+}
+
 /// Zero-dependency local HTTP + JSON bridge for AI coding agents (Claude Code, Codex, MCP, CLI)
 /// and local Wi-Fi Mobile Companion sync.
 public final class AgentBridgeServer: @unchecked Sendable {
@@ -30,10 +42,17 @@ public final class AgentBridgeServer: @unchecked Sendable {
     public var onEvent: (@Sendable (AgentBridgeEvent) -> Void)?
     public var mobileAssetsDirectory: URL?
     private var approveGesturePhrase: String = "Double-tap"
+    private var guardMode: GuardMode = .guardAll
 
     public func setApproveGesturePhrase(_ phrase: String) {
         queue.async {
             self.approveGesturePhrase = phrase
+        }
+    }
+
+    public func setGuardMode(_ mode: GuardMode) {
+        queue.async {
+            self.guardMode = mode
         }
     }
 
@@ -268,17 +287,26 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 return
             }
             let assessment = RiskClassifier.classify(toolName: req.toolName, command: req.command)
-            // Auto-approve if previously whitelisted via Always Allow (never bypasses Elevated/Critical!)
-            if (assessment.tier == .safe || assessment.tier == .standard),
-               let allowed = alwaysAllowedByRepo[req.repoName],
-               allowed.contains(req.command.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            // YOLO / Autonomous Guard or Pure Monitor mode: auto-pass non-blocking tiers without stalling the agent!
+            let autoPassByMode: Bool = {
+                switch self.guardMode {
+                case .guardAll: return false
+                case .criticalOnly: return assessment.tier == .safe || assessment.tier == .standard
+                case .monitorOnly: return true
+                }
+            }()
+
+            // Auto-approve if previously whitelisted via Always Allow OR auto-passed by YOLO/Monitor mode
+            if autoPassByMode || ((assessment.tier == .safe || assessment.tier == .standard)
+                && (alwaysAllowedByRepo[req.repoName]?.contains(req.command.trimmingCharacters(in: .whitespacesAndNewlines)) == true)) {
+                let reasonTag = autoPassByMode ? self.guardMode.rawValue.lowercased() : "always-allow"
                 let autoDecision = ApprovalDecision(
                     approvalID: UUID().uuidString,
                     resolution: .allow,
                     steerMessage: nil,
-                    decidedBy: "always-allow"
+                    decidedBy: reasonTag
                 )
-                upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .running, summary: "Auto-allowed: \(req.command)")
+                upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .running, summary: "Auto: \(req.command)")
                 emitSnapshot()
                 sendJSON(autoDecision, status: "200 OK", on: connection)
                 return

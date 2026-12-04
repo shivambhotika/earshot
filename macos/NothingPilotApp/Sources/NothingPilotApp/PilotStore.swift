@@ -55,10 +55,19 @@ public final class PilotStore {
     public var isListeningVoice = false
     public var liveTranscript = ""
 
-    // Delight states
+    // Delight & Auto-Hide states
+    public var autoHideNotch = true
     public var isHoveringDormant = false
     public var showConnectionGlide = false
     private var wasPreviouslyConnected = false
+
+    // Autonomous / YOLO Agent Guard Mode
+    public var guardMode: GuardMode = .guardAll {
+        didSet {
+            agentServer.setGuardMode(guardMode)
+            statusMessage = "[\(guardMode.rawValue)]"
+        }
+    }
 
     // Sweet-spot user-configurable timings
     public var approvalWindowSeconds: TimeInterval = 30.0 // 15 / 30 / 60

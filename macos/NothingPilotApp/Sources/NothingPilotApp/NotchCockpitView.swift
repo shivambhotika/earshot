@@ -69,9 +69,15 @@ public struct NotchCockpitView: View {
     }
 
     public var body: some View {
+        let pendingCount = store.agentSnapshot.pendingApprovals.count
+        let shouldShowDormant = !store.autoHideNotch
+            || store.isHoveringDormant
+            || pendingCount > 0
+            || store.showConnectionGlide
+            || store.isListeningVoice
+
         let currentWidth = store.isExpanded ? expandedWidth : collapsedWidth
         let currentHeight: CGFloat = store.isExpanded ? 376 : topBarHeight
-        let pendingCount = store.agentSnapshot.pendingApprovals.count
         // True pitch-black hardware notch blend: zero visible border when dormant in dark mode unless urgent!
         let strokeColor: Color = pendingCount > 0
             ? p.accent
@@ -107,14 +113,14 @@ public struct NotchCockpitView: View {
                         .background(store.isDarkMode ? Color(hex: 0x080808) : p.surface)
                 }
             } else {
-                dormantPillContent
+                dormantPillContent(visible: shouldShowDormant)
                     .frame(height: topBarHeight)
             }
         }
         .frame(width: currentWidth, height: currentHeight, alignment: .top)
         .background(
             ZStack {
-                store.isDarkMode ? Color.black : p.black
+                (store.isExpanded || shouldShowDormant) ? (store.isDarkMode ? Color.black : p.black) : Color.clear
                 if store.isExpanded {
                     DotMatrixBackground(dotColor: store.isDarkMode ? Color.white.opacity(0.04) : p.border)
                 }
@@ -123,50 +129,55 @@ public struct NotchCockpitView: View {
         .clipShape(NotchBezelShape(topEarRadius: store.isExpanded ? 12 : 8, bottomRadius: store.isExpanded ? 16 : 12))
         .overlay(
             NotchBezelShape(topEarRadius: store.isExpanded ? 12 : 8, bottomRadius: store.isExpanded ? 16 : 12)
-                .stroke(strokeColor, lineWidth: pendingCount > 0 ? 1 : 0.5)
+                .stroke((store.isExpanded || shouldShowDormant) ? strokeColor : Color.clear, lineWidth: pendingCount > 0 ? 1 : 0.5)
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.24), value: store.isExpanded)
+        .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.22), value: store.isExpanded)
+        .animation(.easeOut(duration: 0.16), value: shouldShowDormant)
     }
 
-    // MARK: - Dormant Pill (Wraps seamlessly around left & right of camera notch)
+    // MARK: - Dormant Pill (Auto-hides cleanly into hardware notch; icon-first left wing + crisp ANC/battery right wing)
 
-    private var dormantPillContent: some View {
+    private func dormantPillContent(visible: Bool) -> some View {
         let pendingCount = store.agentSnapshot.pendingApprovals.count
-        let wingWidth: CGFloat = geometry.hasHardwareNotch ? 86 : 112
+        let wingWidth: CGFloat = geometry.hasHardwareNotch ? 88 : 114
 
         return HStack(spacing: 0) {
-            // Left Wing: Urgent approval count OR mini album thumbnail + PILOT
+            // Left Wing: Minimal icon only (NO redundant "PILOT" text!)
             HStack(spacing: 6) {
                 if pendingCount > 0 {
                     Circle().fill(p.accent).frame(width: 6, height: 6)
-                    Text(String(format: "%02d REQ", pendingCount))
-                        .font(NothingType.label(10, weight: .bold))
-                        .tracking(0.8)
+                    Text(String(format: "%02d", pendingCount))
+                        .font(NothingType.label(11, weight: .bold))
+                        .foregroundStyle(p.accent)
+                } else if store.isListeningVoice {
+                    Image(systemName: "waveform")
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(p.accent)
                 } else if store.media.state.hasMedia, let url = store.media.state.artworkURL {
                     AsyncImage(url: url) { img in
                         img.resizable().scaledToFill()
                     } placeholder: {
-                        Rectangle().fill(p.surfaceRaised)
+                        Image(systemName: "music.note").font(.system(size: 10)).foregroundStyle(p.textSecondary)
                     }
                     .frame(width: 18, height: 18)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(p.borderVisible, lineWidth: 0.5))
 
-                    Text(store.media.state.isPlaying ? "PLAY" : "PAUSED")
-                        .font(NothingType.label(9))
-                        .tracking(0.6)
-                        .foregroundStyle(p.textPrimary)
+                    Image(systemName: store.media.state.isPlaying ? "waveform" : "pause")
+                        .font(.system(size: 9))
+                        .foregroundStyle(p.textSecondary)
                 } else {
-                    Circle().fill(p.success).frame(width: 6, height: 6)
-                    Text("PILOT")
-                        .font(NothingType.label(10, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(p.textDisplay)
+                    Image(systemName: "earbuds")
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(store.deviceState.isConnected ? p.textDisplay : p.textSecondary)
+                    Circle()
+                        .fill(store.deviceState.isConnected ? p.success : p.textDisabled)
+                        .frame(width: 4, height: 4)
                 }
             }
             .frame(width: wingWidth, alignment: .leading)
+            .opacity(visible ? 1 : 0)
 
             if geometry.hasHardwareNotch {
                 Spacer().frame(width: geometry.cutoutWidth)
@@ -174,24 +185,32 @@ public struct NotchCockpitView: View {
                 Spacer(minLength: 16)
             }
 
-            // Right Wing: ANC + Live Battery %
-            HStack(spacing: 6) {
-                Text(ancShortCode)
-                    .font(NothingType.label(9))
-                    .tracking(0.6)
-                    .foregroundStyle(p.textSecondary)
+            // Right Wing: Crisp ANC icon + micro segmented battery bar + %
+            HStack(spacing: 5) {
+                Image(systemName: ancSystemIcon)
+                    .font(.system(size: 10, weight: .regular))
+                    .foregroundStyle(store.deviceState.noiseControl?.mode == .anc ? p.textDisplay : p.textSecondary)
 
                 if let level = store.deviceState.battery.lowestPrimaryLevel {
+                    SegmentedBar(
+                        filledSegments: max(1, Int((Double(level) / 25.0).rounded())),
+                        totalSegments: 4,
+                        activeColor: level <= 15 ? p.accent : p.textDisplay,
+                        emptyColor: p.borderVisible
+                    )
+                    .frame(width: 22)
+
                     Text("\(level)%")
-                        .font(NothingType.label(10, weight: .bold))
-                        .foregroundStyle(level <= 15 ? p.accent : p.textDisplay)
+                        .font(NothingType.label(9, weight: .bold))
+                        .foregroundStyle(level <= 15 ? p.accent : p.textPrimary)
                 } else {
-                    Text(store.deviceState.isConnected ? "SYNC" : "IDLE")
+                    Text("--")
                         .font(NothingType.label(9))
                         .foregroundStyle(p.textDisabled)
                 }
             }
             .frame(width: wingWidth, alignment: .trailing)
+            .opacity(visible ? 1 : 0)
         }
         .padding(.horizontal, 16)
         .contentShape(Rectangle())
@@ -202,20 +221,21 @@ public struct NotchCockpitView: View {
             onExpandChanged(true)
         }
         .overlay(alignment: .bottom) {
-            if store.showConnectionGlide, let name = store.deviceState.deviceName {
+            if visible && store.showConnectionGlide, let name = store.deviceState.deviceName {
                 Text("\(name.uppercased()) CONNECTED")
                     .font(NothingType.label(8, weight: .bold))
                     .tracking(0.8)
                     .foregroundStyle(p.success)
                     .padding(.bottom, 2)
-            } else if store.isHoveringDormant && store.media.state.hasMedia {
-                Text(store.media.state.title)
-                    .font(NothingType.label(8))
-                    .foregroundStyle(p.textSecondary)
-                    .lineLimit(1)
-                    .frame(maxWidth: 160)
-                    .padding(.bottom, 2)
             }
+        }
+    }
+
+    private var ancSystemIcon: String {
+        switch store.deviceState.noiseControl?.mode {
+        case .anc: return "ear.and.waveform"
+        case .transparency: return "waveform"
+        case .off, nil: return "speaker.slash"
         }
     }
 
@@ -394,6 +414,21 @@ public struct NotchCockpitView: View {
             }
             .padding(.bottom, 10)
             .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
+
+            // Autonomous / YOLO Permission Mode (for --dangerously-skip-permissions power users!)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("AGENT PERMISSION MODE")
+                    .font(NothingType.label(9, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(p.textSecondary)
+                HStack(spacing: 6) {
+                    ForEach(GuardMode.allCases) { mode in
+                        modeSegment(mode.rawValue, active: store.guardMode == mode) {
+                            store.guardMode = mode
+                        }
+                    }
+                }
+            }
 
             if pending.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
@@ -664,6 +699,7 @@ public struct NotchCockpitView: View {
             phonePairingCard
 
             VStack(spacing: 8) {
+                settingRow("AUTO-HIDE NOTCH", detail: "Hides flush in bezel until hover or alert", isOn: $store.autoHideNotch)
                 settingRow("MIC-LOCK (ANTI-HFP)", detail: store.lockedMicName, isOn: $store.micLockEnabled)
                 settingRow("CMF BUDS SIMULATOR", detail: "Hardware-free UI preview", isOn: Binding(
                     get: { store.useSimulator },
