@@ -58,11 +58,13 @@ public final class LiveVoiceListener: @unchecked Sendable {
     private var recognitionTask: SFSpeechRecognitionTask?
     private var maxDurationTimer: Timer?
     private var endOfSpeechTimer: Timer?
+    private var silenceTimeoutSeconds: TimeInterval = 2.5
     private var latestTranscript = ""
 
     public init() {}
 
-    public func startListening(maxDuration: TimeInterval = 6.0) {
+    public func startListening(maxDuration: TimeInterval = 12.0, silenceTimeout: TimeInterval = 2.5) {
+        self.silenceTimeoutSeconds = silenceTimeout
         SFSpeechRecognizer.requestAuthorization { [weak self] status in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -148,7 +150,7 @@ public final class LiveVoiceListener: @unchecked Sendable {
 
     private func scheduleEndOfSpeechStop() {
         endOfSpeechTimer?.invalidate()
-        endOfSpeechTimer = Timer.scheduledTimer(withTimeInterval: 1.6, repeats: false) { [weak self] _ in
+        endOfSpeechTimer = Timer.scheduledTimer(withTimeInterval: silenceTimeoutSeconds, repeats: false) { [weak self] _ in
             DispatchQueue.main.async {
                 self?.finishSession()
             }

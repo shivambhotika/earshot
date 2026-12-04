@@ -94,6 +94,12 @@
 - **Unmistakable UI On/Off States:** Replaced native white macOS `Toggle`s with custom `nothingSwitch` (explicit `ON` + Red track + white knob right vs. `OFF` + dark track + gray knob left), and upgraded `modeSegment` to use a crisp leading red indicator dot + high-contrast border instead of glaring pure-white blocks.
 - **Voice Listening Auto-Stop Fix:** Fixed `LiveVoiceListener` getting stuck in `[LISTENING...]` by adding 1.6s end-of-speech silence auto-stop, hard 6s timeout, and a guaranteed `onStopped` cleanup callback on every exit path.
 
+### D-016: Real LAN IPv4 QR Fix, Bundled Mobile Assets, Sweet-Spot Configurable Timings & Human Gesture Copy (2026-12-05)
+- **QR Scanning Fix:** Added `NetworkAddressHelper.localWiFiIPv4()` (`getifaddrs` preferring `en0`) so the QR code encodes the Mac's real Wi-Fi IP (`http://192.168.x.x:47321/mobile`) instead of `.local` (which Android cameras fail to resolve). Also bundled `mobile/` directly inside `Nothing Pilot.app/Contents/Resources/mobile/` via `build-app.sh`.
+- **Sweet-Spot Configurable Timings:** Updated defaults from rushed (`15s` / `1.6s` / `12s`) to ergonomic sweet spots (`30s` approval window selectable `15s/30s/60s`; `2.5s` voice end-of-speech pause selectable `2.0s/2.5s/3.5s` with `12s` max; `30s` tap calibration).
+- **Human Gesture Naming:** Replaced technical AVRCP labels (`NEXT TRACK`, `PREV TRACK`) with native human language (`SKIP FORWARD`, `SKIP BACK`, `PLAY / PAUSE`) + `TRY A TAP (30s)`.
+- **Native Mobile Tooling Verified:** Confirmed both Xcode 26.6 (`xcodebuild`) and Android SDK (`java`, `gradle`, `adb`, `~/Library/Android/sdk`) are installed on this Mac for building the native iOS app and distributable Android APK next.
+
 ---
 
 ## Open Items / Blockers

@@ -673,15 +673,15 @@ public struct NotchCockpitView: View {
                 }
             }
 
-            // Customizable Earbud Tap Setup + Live Tap Test (Explains Left vs Right bud clearly!)
+            // Human-Friendly Earbud Gesture Mapping + Live Calibration
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("EARBUD GESTURE MAPPING")
+                    Text("EARBUD GESTURES")
                         .font(NothingType.label(9, weight: .bold))
                         .tracking(0.8)
                         .foregroundStyle(p.textSecondary)
                     Spacer()
-                    Button(store.isCalibratingTap ? "STOP TEST" : "TEST BUDS TAP") {
+                    Button(store.isCalibratingTap ? "STOP TEST" : "TRY A TAP (30s)") {
                         store.toggleTapCalibration()
                     }
                     .font(NothingType.label(9, weight: .bold))
@@ -689,7 +689,7 @@ public struct NotchCockpitView: View {
                     .buttonStyle(.plain)
                 }
 
-                Text("Each bud sends a Bluetooth media signal (configured in Nothing X). Click any row to remap:")
+                Text("Uses your bud's existing media controls while an approval is waiting. Click to customize:")
                     .font(NothingType.body(11))
                     .foregroundStyle(p.textSecondary)
 
@@ -700,10 +700,10 @@ public struct NotchCockpitView: View {
                 }
 
                 HStack(spacing: 6) {
-                    gestureMapPill("NEXT TRACK", mapped: store.gestureMapping.nextTrack) {
+                    gestureMapPill("SKIP FORWARD", mapped: store.gestureMapping.nextTrack) {
                         store.cycleMapping(for: .nextTrack)
                     }
-                    gestureMapPill("PREV TRACK", mapped: store.gestureMapping.previousTrack) {
+                    gestureMapPill("SKIP BACK", mapped: store.gestureMapping.previousTrack) {
                         store.cycleMapping(for: .previousTrack)
                     }
                     gestureMapPill("PLAY / PAUSE", mapped: store.gestureMapping.playPause) {
@@ -715,6 +715,42 @@ public struct NotchCockpitView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(store.isCalibratingTap ? p.success : p.border, lineWidth: 1))
+
+            // Sweet-Spot Timing Controls
+            VStack(alignment: .leading, spacing: 8) {
+                Text("TIMING WINDOWS")
+                    .font(NothingType.label(9, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(p.textSecondary)
+
+                HStack(spacing: 6) {
+                    Text("APPROVAL")
+                        .font(NothingType.label(8))
+                        .foregroundStyle(p.textSecondary)
+                        .frame(width: 64, alignment: .leading)
+                    ForEach([15.0, 30.0, 60.0], id: \.self) { sec in
+                        modeSegment("\(Int(sec))S", active: store.approvalWindowSeconds == sec) {
+                            store.approvalWindowSeconds = sec
+                        }
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    Text("VOICE END")
+                        .font(NothingType.label(8))
+                        .foregroundStyle(p.textSecondary)
+                        .frame(width: 64, alignment: .leading)
+                    ForEach([2.0, 2.5, 3.5], id: \.self) { sec in
+                        modeSegment(String(format: "%.1fS", sec), active: store.voiceSilenceSeconds == sec) {
+                            store.voiceSilenceSeconds = sec
+                        }
+                    }
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
 
             // Interactive Local Model Selector (TTS & STT)
             VStack(alignment: .leading, spacing: 10) {
@@ -852,9 +888,10 @@ public struct NotchCockpitView: View {
                 Text("Scan on same Wi-Fi to open Nothing Pilot AFK on iOS or Android.")
                     .font(NothingType.body(11))
                     .foregroundStyle(p.textSecondary)
-                Text("ID: \(store.pairing.deviceID) • :\(store.pairing.port)/mobile")
+                Text("http://\(store.pairing.localHost):\(store.pairing.port)/mobile")
                     .font(NothingType.label(9))
-                    .foregroundStyle(p.textDisabled)
+                    .foregroundStyle(p.interactive)
+                    .lineLimit(1)
             }
         }
         .padding(10)

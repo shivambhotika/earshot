@@ -55,6 +55,10 @@ public final class PilotStore {
     public var isListeningVoice = false
     public var liveTranscript = ""
 
+    // Sweet-spot user-configurable timings
+    public var approvalWindowSeconds: TimeInterval = 30.0 // 15 / 30 / 60
+    public var voiceSilenceSeconds: TimeInterval = 2.5    // 2.0 / 2.5 / 3.5
+
     // Customizable Earbud Tap Mapping & Live Calibration
     public var gestureMapping = EarbudGestureMapping() {
         didSet { pinch.mapping = gestureMapping }
@@ -243,9 +247,9 @@ public final class PilotStore {
             lastDetectedTapText = ""
         } else {
             isCalibratingTap = true
-            lastDetectedTapText = "Tap Left or Right bud now (12s)..."
-            pinch.beginCalibration(duration: 12.0)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 12.2) { [weak self] in
+            lastDetectedTapText = "Tap either bud to skip track (30s)..."
+            pinch.beginCalibration(duration: 30.0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30.2) { [weak self] in
                 guard let self, self.isCalibratingTap else { return }
                 self.isCalibratingTap = false
             }
@@ -274,7 +278,7 @@ public final class PilotStore {
             liveTranscript = ""
             isListeningVoice = true
             statusMessage = "[LISTENING ON-DEVICE...]"
-            voiceListener.startListening(maxDuration: 6.0)
+            voiceListener.startListening(maxDuration: 12.0, silenceTimeout: voiceSilenceSeconds)
         }
     }
 
@@ -423,7 +427,7 @@ public final class PilotStore {
 
         if approval.riskTier.allowsPinchApproval && audioMode == .fullTTS {
             activePinchApprovalID = approval.id
-            pinch.beginWindow(for: approval.id, title: approval.humanizedSummary, duration: 15.0)
+            pinch.beginWindow(for: approval.id, title: approval.humanizedSummary, duration: approvalWindowSeconds)
         }
     }
 
@@ -453,10 +457,12 @@ public final class PilotStore {
     }
 
     private static func discoverMobileDirectory() -> URL? {
-        let candidates = [
-            URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("mobile"),
-            URL(fileURLWithPath: "/Users/shivambhotika/Desktop/antigravity projects/nothing-pilot/mobile")
-        ]
+        var candidates: [URL] = []
+        if let resURL = Bundle.main.resourceURL {
+            candidates.append(resURL.appendingPathComponent("mobile"))
+        }
+        candidates.append(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("mobile"))
+        candidates.append(URL(fileURLWithPath: "/Users/shivambhotika/Desktop/antigravity projects/nothing-pilot/mobile"))
         return candidates.first { FileManager.default.fileExists(atPath: $0.appendingPathComponent("index.html").path) }
     }
 }

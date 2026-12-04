@@ -1,6 +1,36 @@
 import Foundation
 import CryptoKit
 import CoreGraphics
+import Darwin
+
+public enum NetworkAddressHelper {
+    /// Returns the Mac's primary Wi-Fi IPv4 address (e.g., `192.168.0.8`) so QR codes work reliably on both iOS & Android.
+    public static func localWiFiIPv4() -> String? {
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr else { return nil }
+        defer { freeifaddrs(ifaddr) }
+
+        var fallbackIP: String?
+        var ptr: UnsafeMutablePointer<ifaddrs>? = firstAddr
+        while let current = ptr {
+            let flags = Int32(current.pointee.ifa_flags)
+            let isUp = (flags & IFF_UP) != 0
+            let isRunning = (flags & IFF_RUNNING) != 0
+            let isLoopback = (flags & IFF_LOOPBACK) != 0
+            if isUp && isRunning && !isLoopback, let addr = current.pointee.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET) {
+                var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                if getnameinfo(addr, socklen_t(addr.pointee.sa_len), &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST) == 0 {
+                    let ip = String(cString: hostname)
+                    let iface = String(cString: current.pointee.ifa_name)
+                    if iface == "en0" { return ip }
+                    if fallbackIP == nil { fallbackIP = ip }
+                }
+            }
+            ptr = current.pointee.ifa_next
+        }
+        return fallbackIP
+    }
+}
 
 public enum PresenceState: String, Codable, Equatable, Sendable {
     case atDesk = "AT DESK"
@@ -41,7 +71,7 @@ public struct PairingCredentials: Codable, Equatable, Sendable {
     public init(
         deviceID: String = UUID().uuidString.prefix(8).lowercased(),
         symmetricKeyBase64: String? = nil,
-        localHost: String = ProcessInfo.processInfo.hostName,
+        localHost: String? = nil,
         port: UInt16 = 47321,
         relayURL: String? = nil
     ) {
@@ -52,7 +82,7 @@ public struct PairingCredentials: Codable, Equatable, Sendable {
             let key = SymmetricKey(size: .bits256)
             self.symmetricKeyBase64 = key.withUnsafeBytes { Data($0).base64EncodedString() }
         }
-        self.localHost = localHost
+        self.localHost = localHost ?? NetworkAddressHelper.localWiFiIPv4() ?? ProcessInfo.processInfo.hostName
         self.port = port
         self.relayURL = relayURL
     }
