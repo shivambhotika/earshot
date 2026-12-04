@@ -198,4 +198,49 @@ final class AgentBridgeTests: XCTestCase {
             timestampHeader: staleTs, signatureHeader: staleSig, body: Data(), now: now
         ))
     }
+
+    func testLastPairedDeviceSetOnlyOnValidSignedRequest() {
+        let key = "test-pairing-key-for-device-track"
+        let server = AgentBridgeServer(port: 0, agentToken: "tok", pairingKey: key)
+        XCTAssertNil(server.currentLastPairedDevice)
+
+        let ts = String(Int(Date().timeIntervalSince1970))
+        // Bad signature must NOT set lastPairedDevice
+        let badOk = server.processAuthenticatedPhoneRequest(
+            method: "GET",
+            path: "/v1/state",
+            headers: [
+                "x-pilot-ts": ts,
+                "x-pilot-sig": "deadbeef",
+                "user-agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)"
+            ],
+            remoteIP: "192.168.1.55"
+        )
+        XCTAssertFalse(badOk)
+        XCTAssertNil(server.currentLastPairedDevice)
+
+        // Valid signed request from Android app sets lastPairedDevice with isAndroidApp == true
+        let sig = BridgeSecurity.hmacSignatureHex(
+            key: key,
+            method: "GET",
+            path: "/v1/state",
+            timestamp: ts,
+            body: Data()
+        )
+        let goodOk = server.processAuthenticatedPhoneRequest(
+            method: "GET",
+            path: "/v1/state",
+            headers: [
+                "x-pilot-ts": ts,
+                "x-pilot-sig": sig,
+                "x-pilot-client": "android/1.0.1",
+                "user-agent": "Mozilla/5.0 (Linux; Android 15)"
+            ],
+            remoteIP: "192.168.1.55"
+        )
+        XCTAssertTrue(goodOk)
+        XCTAssertEqual(server.currentLastPairedDevice?.family, "Android")
+        XCTAssertEqual(server.currentLastPairedDevice?.isAndroidApp, true)
+        XCTAssertEqual(server.currentLastPairedDevice?.clientHeader, "android/1.0.1")
+    }
 }

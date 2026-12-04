@@ -60,6 +60,8 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate {
         voiceItem.keyEquivalentModifierMask = [.option, .shift]
         menu.addItem(voiceItem)
 
+        menu.addItem(NSMenuItem(title: "Pair phone…", action: #selector(pairPhone), keyEquivalent: ""))
+
         menu.addItem(NSMenuItem.separator())
         let reconnectItem = NSMenuItem(title: "Reconnect buds", action: #selector(reconnectEarbuds), keyEquivalent: "r")
         reconnectItem.keyEquivalentModifierMask = [.command]
@@ -99,6 +101,10 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate {
 
     @objc private func toggleCockpit() {
         notchController?.toggleExpanded()
+    }
+
+    @objc private func pairPhone() {
+        notchController?.openPairing()
     }
 
     @objc private func cycleNoise() {

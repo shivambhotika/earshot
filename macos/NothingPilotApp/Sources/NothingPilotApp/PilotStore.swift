@@ -13,6 +13,11 @@ public enum CockpitTab: String, CaseIterable, Identifiable {
     public var id: String { rawValue }
 }
 
+public enum CockpitScreen: Equatable {
+    case main
+    case pairing
+}
+
 public enum EarbudAudioMode: String, CaseIterable, Identifiable {
     case silent = "SILENT"
     case earcons = "SOUNDS"
@@ -33,10 +38,21 @@ public final class PilotStore {
         didSet { UserDefaults.standard.set(isDarkMode, forKey: "np_dark") }
     }
     public var isExpanded = false {
-        didSet { media.isNotchExpanded = isExpanded }
+        didSet {
+            media.isNotchExpanded = isExpanded
+            if !isExpanded && activeScreen == .pairing {
+                activeScreen = .main
+                pairingStatusOverride = nil
+            }
+        }
     }
-    public var showQRDrawer = false
+    public var activeScreen: CockpitScreen = .main
     public var selectedTab: CockpitTab = .agents
+    public var pairingStatusOverride: String? = nil
+    public var hasEverPairedPhone: Bool = UserDefaults.standard.bool(forKey: "np_ever_paired_phone")
+    public var lanIPv4: String? = NetworkAddressHelper.localWiFiIPv4()
+    public var isBridgeRunning: Bool = false
+    public var bridgeErrorMessage: String? = nil
 
     // Ring My Buds state (auto-resets after 30s and on disconnect)
     public var isRingingLeft = false
@@ -167,7 +183,7 @@ public final class PilotStore {
     }
 
     // Pairing credentials (E2EE QR)
-    public let pairing: PairingCredentials
+    public var pairing: PairingCredentials
 
     // Live Media Player (Spotify / Apple Music + per-app volume)
     public let media = MediaControlManager()
@@ -185,7 +201,8 @@ public final class PilotStore {
 
     public init(useSimulator: Bool = false) {
         self.useSimulator = useSimulator
-        self.pairing = PilotSecretStore.loadOrCreatePairing(port: 47321)
+        let initialPairing = PilotSecretStore.loadOrCreatePairing(port: 47321)
+        self.pairing = initialPairing
         let token = PilotSecretStore.loadOrCreateAgentToken()
 
         // Restore persisted user preferences
@@ -230,7 +247,7 @@ public final class PilotStore {
         self.agentServer = AgentBridgeServer(
             port: 47321,
             agentToken: token,
-            pairingKey: pairing.symmetricKeyBase64,
+            pairingKey: initialPairing.symmetricKeyBase64,
             mobileAssetsDirectory: repoMobileURL
         )
 
@@ -253,8 +270,12 @@ public final class PilotStore {
 
         do {
             try agentServer.start()
+            isBridgeRunning = true
+            bridgeErrorMessage = nil
             statusMessage = "[READY]"
         } catch {
+            isBridgeRunning = false
+            bridgeErrorMessage = "Port 47321 is already in use."
             statusMessage = "[CAN'T START — PORT 47321 IN USE]"
         }
 
@@ -269,9 +290,46 @@ public final class PilotStore {
                     self.presenceState = nextPresence
                     self.agentServer.setPresence(nextPresence)
                 }
+                self.refreshLANAddress()
             }
         }
         agentServer.setPresence(presenceState)
+    }
+
+    // MARK: - Pairing View Actions
+
+    public func refreshLANAddress() {
+        let current = NetworkAddressHelper.localWiFiIPv4()
+        lanIPv4 = current
+        if let ip = current, ip != pairing.localHost {
+            pairing = PairingCredentials(
+                deviceID: pairing.deviceID,
+                symmetricKeyBase64: pairing.symmetricKeyBase64,
+                localHost: ip,
+                port: pairing.port,
+                relayURL: pairing.relayURL
+            )
+        }
+    }
+
+    public func openPairingView() {
+        refreshLANAddress()
+        pairingStatusOverride = nil
+        activeScreen = .pairing
+        onAutoExpandRequested?()
+    }
+
+    public func closePairingView() {
+        activeScreen = .main
+        pairingStatusOverride = nil
+    }
+
+    public func rotatePairingCode() {
+        let fresh = PilotSecretStore.rotatePairing(port: pairing.port)
+        pairing = fresh
+        lanIPv4 = NetworkAddressHelper.localWiFiIPv4()
+        pairingStatusOverride = nil
+        agentServer.updatePairingKey(fresh.symmetricKeyBase64)
     }
 
     // MARK: - Hardware Controls
@@ -611,7 +669,25 @@ public final class PilotStore {
                 case .snapshotUpdated(let snap):
                     self.agentSnapshot = snap
                 case .approvalRequested(let approval):
+                    if self.activeScreen == .pairing {
+                        self.activeScreen = .main
+                        self.pairingStatusOverride = nil
+                    }
                     self.handleIncomingApproval(approval)
+                case .phoneConnected(let info):
+                    if !self.hasEverPairedPhone {
+                        self.hasEverPairedPhone = true
+                        UserDefaults.standard.set(true, forKey: "np_ever_paired_phone")
+                    }
+                    if self.activeScreen == .pairing {
+                        self.pairingStatusOverride = info.isAndroidApp
+                            ? "[ANDROID APP CONNECTED ✓]"
+                            : "[PHONE CONNECTED ✓]"
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                            guard let self, self.activeScreen == .pairing else { return }
+                            self.closePairingView()
+                        }
+                    }
                 case .approvalResolved:
                     self.activePinchApprovalID = nil
                 case .agentCompleted(let agent, let repo, let summary):

@@ -112,19 +112,36 @@ public struct PendingApproval: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+public struct PairedDeviceInfo: Codable, Equatable, Sendable {
+    public let family: String
+    public let clientHeader: String?
+    public let isAndroidApp: Bool
+    public let lastSeenAt: Date
+
+    public init(family: String, clientHeader: String? = nil, isAndroidApp: Bool = false, lastSeenAt: Date = Date()) {
+        self.family = family
+        self.clientHeader = clientHeader
+        self.isAndroidApp = isAndroidApp
+        self.lastSeenAt = lastSeenAt
+    }
+}
+
 public struct AgentBridgeSnapshot: Codable, Equatable, Sendable {
     public var sessions: [AgentSession]
     public var pendingApprovals: [PendingApproval]
     public var presence: PresenceState
+    public var lastPairedDevice: PairedDeviceInfo?
 
     public init(
         sessions: [AgentSession] = [],
         pendingApprovals: [PendingApproval] = [],
-        presence: PresenceState = .atDesk
+        presence: PresenceState = .atDesk,
+        lastPairedDevice: PairedDeviceInfo? = nil
     ) {
         self.sessions = sessions
         self.pendingApprovals = pendingApprovals
         self.presence = presence
+        self.lastPairedDevice = lastPairedDevice
     }
 }
 
@@ -134,4 +151,5 @@ public enum AgentBridgeEvent: Sendable {
     case approvalResolved(ApprovalDecision)
     case agentCompleted(agentName: String, repoName: String, summary: String)
     case agentErrored(agentName: String, repoName: String, summary: String)
+    case phoneConnected(PairedDeviceInfo)
 }

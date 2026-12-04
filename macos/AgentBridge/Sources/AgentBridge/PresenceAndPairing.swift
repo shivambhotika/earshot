@@ -124,6 +124,19 @@ public enum PilotSecretStore {
         }
         return fresh
     }
+
+    /// Rotates the pairing key + deviceID, persists `0600` `pairing.json`, and returns the new credentials.
+    public static func rotatePairing(port: UInt16 = 47321) -> PairingCredentials {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: appSupportDir, withIntermediateDirectories: true)
+        let currentIP = NetworkAddressHelper.localWiFiIPv4() ?? ProcessInfo.processInfo.hostName
+        let fresh = PairingCredentials(localHost: currentIP, port: port)
+        if let encoded = try? JSONEncoder().encode(fresh) {
+            try? encoded.write(to: pairingFileURL, options: .atomic)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: pairingFileURL.path)
+        }
+        return fresh
+    }
 }
 
 /// Zero-account QR pairing & E2EE credentials (`AES-256-GCM`) for Mac <-> Mobile Companion.

@@ -53,7 +53,7 @@ public enum GuardMode: String, Codable, CaseIterable, Identifiable, Sendable {
 public final class AgentBridgeServer: @unchecked Sendable {
     public let port: UInt16
     public let agentToken: String
-    public let pairingKey: String
+    public private(set) var pairingKey: String
     public var onEvent: (@Sendable (AgentBridgeEvent) -> Void)?
     public var mobileAssetsDirectory: URL?
 
@@ -67,8 +67,10 @@ public final class AgentBridgeServer: @unchecked Sendable {
     private var guardMode: GuardMode = .monitorOnly
     private var currentPresence: PresenceState = .atDesk
     private var nextApprovalNumber: Int = 1
+    private var lastPairedDevice: PairedDeviceInfo? = nil
+    private var seenPhoneKeys: Set<String> = []
     private let rateLimiter = AuthRateLimiter(maxFailures: 10, windowSeconds: 60)
-    private let hmacValidator = HMACAuthValidator(maxSkewSeconds: 30)
+    private var hmacValidator = HMACAuthValidator(maxSkewSeconds: 30)
 
     private let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -92,6 +94,42 @@ public final class AgentBridgeServer: @unchecked Sendable {
 
     public func setApproveGesturePhrase(_ phrase: String) {
         queue.async { self.approveGesturePhrase = phrase }
+    }
+
+    public func updatePairingKey(_ newKey: String) {
+        queue.async {
+            self.pairingKey = newKey
+            self.seenPhoneKeys.removeAll()
+            self.lastPairedDevice = nil
+            self.hmacValidator = HMACAuthValidator(maxSkewSeconds: 30)
+            self.emitSnapshot()
+        }
+    }
+
+    /// Synchronous snapshot accessor for tests and UI inspection.
+    public var currentLastPairedDevice: PairedDeviceInfo? {
+        queue.sync { lastPairedDevice }
+    }
+
+    /// Verifies an HMAC-signed phone request and records `lastPairedDevice` + emits `.phoneConnected`
+    /// on the first valid signed request from an unseen device. Exposed for direct unit testing.
+    @discardableResult
+    public func processAuthenticatedPhoneRequest(
+        method: String,
+        path: String,
+        headers: [String: String],
+        body: Data = Data(),
+        remoteIP: String = "192.168.1.50"
+    ) -> Bool {
+        queue.sync {
+            verifyAndRecordPhoneHMACLocked(
+                method: method,
+                path: path,
+                headers: headers,
+                body: body,
+                remoteIP: remoteIP
+            )
+        }
     }
 
     public func setGuardMode(_ mode: GuardMode) {
@@ -341,6 +379,55 @@ public final class AgentBridgeServer: @unchecked Sendable {
         return BridgeSecurity.constantTimeEquals(token, agentToken)
     }
 
+    private func verifyAndRecordPhoneHMACLocked(
+        method: String,
+        path: String,
+        headers: [String: String],
+        body: Data,
+        remoteIP: String
+    ) -> Bool {
+        guard hmacValidator.verify(
+            key: pairingKey,
+            method: method,
+            path: path,
+            timestampHeader: headers["x-pilot-ts"],
+            signatureHeader: headers["x-pilot-sig"],
+            body: body
+        ) else {
+            return false
+        }
+
+        let clientHeader = headers["x-pilot-client"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ua = (headers["user-agent"] ?? "").lowercased()
+        let isAndroidApp = clientHeader?.lowercased().hasPrefix("android/") == true
+        let family: String
+        if isAndroidApp || ua.contains("android") {
+            family = "Android"
+        } else if ua.contains("iphone") {
+            family = "iPhone"
+        } else if ua.contains("ipad") {
+            family = "iPad"
+        } else {
+            family = "Phone"
+        }
+
+        let info = PairedDeviceInfo(
+            family: family,
+            clientHeader: clientHeader,
+            isAndroidApp: isAndroidApp,
+            lastSeenAt: Date()
+        )
+        let deviceKey = "\(remoteIP)|\(family)|\(isAndroidApp ? "app" : "web")"
+        let isNewDevice = !seenPhoneKeys.contains(deviceKey)
+        seenPhoneKeys.insert(deviceKey)
+        lastPairedDevice = info
+        if isNewDevice {
+            emitSnapshot()
+            onEvent?(.phoneConnected(info))
+        }
+        return true
+    }
+
     private func isAuthorizedPhoneOrAgent(
         method: String,
         path: String,
@@ -349,13 +436,12 @@ public final class AgentBridgeServer: @unchecked Sendable {
         connection: NWConnection
     ) -> Bool {
         // 1. Per-request HMAC-SHA256 (`X-Pilot-Sig` + `X-Pilot-Ts`) for Phone Companion over LAN (raw key never sent!)
-        if hmacValidator.verify(
-            key: pairingKey,
+        if verifyAndRecordPhoneHMACLocked(
             method: method,
             path: path,
-            timestampHeader: headers["x-pilot-ts"],
-            signatureHeader: headers["x-pilot-sig"],
-            body: body
+            headers: headers,
+            body: body,
+            remoteIP: remoteIP(connection)
         ) {
             return true
         }
@@ -405,7 +491,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
             let snapshot = AgentBridgeSnapshot(
                 sessions: Array(sessions.values).sorted { $0.updatedAt > $1.updatedAt },
                 pendingApprovals: pendingApprovals,
-                presence: currentPresence
+                presence: currentPresence,
+                lastPairedDevice: lastPairedDevice
             )
             sendJSON(snapshot, status: "200 OK", on: connection)
             return
@@ -660,7 +747,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
         let snapshot = AgentBridgeSnapshot(
             sessions: Array(sessions.values).sorted { $0.updatedAt > $1.updatedAt },
             pendingApprovals: pendingApprovals,
-            presence: currentPresence
+            presence: currentPresence,
+            lastPairedDevice: lastPairedDevice
         )
         onEvent?(.snapshotUpdated(snapshot))
     }

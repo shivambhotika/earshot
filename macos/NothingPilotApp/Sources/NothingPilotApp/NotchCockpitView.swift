@@ -62,6 +62,7 @@ public struct NotchCockpitView: View {
     @State private var voiceCommandInput: String = ""
     @State private var copiedPhoneLink = false
     @State private var showBrowserJSHelp = false
+    @State private var confirmingNewCode = false
 
     private var p: NothingPalette { store.palette }
     private var topBarHeight: CGFloat { max(34, geometry.notchHeight) }
@@ -86,35 +87,42 @@ public struct NotchCockpitView: View {
 
         VStack(spacing: 0) {
             if store.isExpanded {
-                // Top bar sits DIRECTLY LEFT & RIGHT of the physical camera cutout (ZERO wasted vertical space!)
-                expandedTopBar
-                    .frame(height: topBarHeight)
+                if store.activeScreen == .pairing {
+                    pairingTopBar
+                        .frame(height: topBarHeight)
 
-                Rectangle().fill(p.border).frame(height: 1)
-
-                // Main Content
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if store.showQRDrawer {
-                            phonePairingCard
-                        }
-                        switch store.selectedTab {
-                        case .agents: pilotTab
-                        case .nothingX: budsTab
-                        case .audio: voiceTab
-                        }
-                    }
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 12)
-                }
-
-                // Persistent Live Media Bar (Spotify / Apple Music / Browser YouTube thumbnail + controls + app/tab volume)
-                if store.media.state.hasMedia {
                     Rectangle().fill(p.border).frame(height: 1)
-                    nowPlayingBar
+
+                    standalonePairingView
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    // Top bar sits DIRECTLY LEFT & RIGHT of the physical camera cutout (ZERO wasted vertical space!)
+                    expandedTopBar
+                        .frame(height: topBarHeight)
+
+                    Rectangle().fill(p.border).frame(height: 1)
+
+                    // Main Content
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: 16) {
+                            switch store.selectedTab {
+                            case .agents: pilotTab
+                            case .nothingX: budsTab
+                            case .audio: voiceTab
+                            }
+                        }
                         .padding(.horizontal, 22)
-                        .padding(.vertical, 9)
-                        .background(store.isDarkMode ? Color(hex: 0x080808) : p.surface)
+                        .padding(.vertical, 12)
+                    }
+
+                    // Persistent Live Media Bar (Spotify / Apple Music / Browser YouTube thumbnail + controls + app/tab volume)
+                    if store.media.state.hasMedia {
+                        Rectangle().fill(p.border).frame(height: 1)
+                        nowPlayingBar
+                            .padding(.horizontal, 22)
+                            .padding(.vertical, 9)
+                            .background(store.isDarkMode ? Color(hex: 0x080808) : p.surface)
+                    }
                 }
             } else {
                 dormantPillContent(visible: shouldShowDormant)
@@ -295,10 +303,16 @@ public struct NotchCockpitView: View {
 
                 iconButton(
                     systemName: "qrcode",
-                    tint: store.showQRDrawer ? p.textDisplay : p.textSecondary,
+                    tint: store.activeScreen == .pairing ? p.textDisplay : p.textSecondary,
                     help: "Pair Phone Companion (QR)"
                 ) {
-                    store.showQRDrawer.toggle()
+                    if store.activeScreen == .pairing {
+                        confirmingNewCode = false
+                        store.closePairingView()
+                    } else {
+                        confirmingNewCode = false
+                        store.openPairingView()
+                    }
                 }
 
                 iconButton(
@@ -472,6 +486,28 @@ public struct NotchCockpitView: View {
             }
             .padding(.bottom, 10)
             .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
+
+            // First-launch nudge until any phone has connected
+            if !store.hasEverPairedPhone {
+                Button {
+                    confirmingNewCode = false
+                    store.openPairingView()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "qrcode")
+                            .font(.system(size: 10))
+                        Text("Get approvals on your phone →")
+                            .font(NothingType.body(11, weight: .medium))
+                        Spacer()
+                    }
+                    .foregroundStyle(p.textPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
 
             // Clean 2-way toggle: Approval Gates ON (catch approvals) vs OFF (pure Monitor & Voice Announcements)
             settingRow(
@@ -1017,46 +1053,186 @@ public struct NotchCockpitView: View {
 
     // MARK: - Shared Components
 
-    private var phonePairingCard: some View {
-        HStack(spacing: 14) {
-            if let qr = generateQRCode(from: store.pairing.localCompanionURL) {
-                Image(nsImage: qr)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: 76, height: 76)
-                    .padding(5)
-                    .background(Color.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+    // MARK: - Standalone Pairing Screen
+
+    private var pairingTopBar: some View {
+        HStack(spacing: 0) {
+            Spacer().frame(maxWidth: .infinity, alignment: .leading)
+
+            if geometry.hasHardwareNotch {
+                Spacer().frame(width: geometry.cutoutWidth)
             }
-            VStack(alignment: .leading, spacing: 4) {
+
+            HStack(spacing: 10) {
+                iconButton(
+                    systemName: "qrcode",
+                    tint: p.textDisplay,
+                    help: "Close pairing view"
+                ) {
+                    confirmingNewCode = false
+                    store.closePairingView()
+                }
+
+                iconButton(
+                    systemName: "xmark",
+                    tint: p.textSecondary,
+                    help: "Close pairing view (Esc)"
+                ) {
+                    confirmingNewCode = false
+                    store.closePairingView()
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(.horizontal, 22)
+    }
+
+    private var standalonePairingView: some View {
+        let statusLine = copiedPhoneLink
+            ? "[LINK COPIED]"
+            : (store.pairingStatusOverride ?? "[WAITING FOR PHONE]")
+        let isConnectedStatus = store.pairingStatusOverride?.contains("CONNECTED") == true
+
+        return HStack(alignment: .center, spacing: 24) {
+            // Left: 184x184 QR (or bordered edge-state square)
+            pairingVisualBox
+
+            // Right: Exact copy & controls (max width 260pt)
+            VStack(alignment: .leading, spacing: 12) {
                 Text("PAIR YOUR PHONE")
-                    .font(NothingType.label(10, weight: .bold))
+                    .font(NothingType.label(11, weight: .bold))
                     .tracking(0.8)
                     .foregroundStyle(p.textDisplay)
-                Text("Scan with your phone's camera on the same Wi-Fi, then add Pilot to your home screen.")
+
+                VStack(alignment: .leading, spacing: 10) {
+                    pairingStepRow("1", "Point your phone's camera at this code.")
+                    pairingStepRow("2", "Android: tap Get the app, then Install.\niPhone: tap Share, then Add to Home Screen.")
+                    pairingStepRow("3", "Keep your phone on the same Wi-Fi as this Mac.")
+                }
+
+                Text(statusLine)
+                    .font(NothingType.label(9))
+                    .tracking(0.6)
+                    .foregroundStyle(isConnectedStatus ? p.success : p.textSecondary)
+
+                if confirmingNewCode {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Unpair every phone and make a new code?")
+                            .font(NothingType.body(11))
+                            .foregroundStyle(p.textPrimary)
+                        HStack(spacing: 12) {
+                            Button("YES, NEW CODE") {
+                                confirmingNewCode = false
+                                store.rotatePairingCode()
+                            }
+                            .font(NothingType.label(9, weight: .bold))
+                            .tracking(0.6)
+                            .foregroundStyle(p.accent)
+                            .buttonStyle(.plain)
+
+                            Button("CANCEL") {
+                                confirmingNewCode = false
+                            }
+                            .font(NothingType.label(9, weight: .bold))
+                            .tracking(0.6)
+                            .foregroundStyle(p.textSecondary)
+                            .buttonStyle(.plain)
+                        }
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        Button("COPY LINK") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(store.pairing.localCompanionURL, forType: .string)
+                            copiedPhoneLink = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                                copiedPhoneLink = false
+                            }
+                        }
+                        .font(NothingType.label(9, weight: .bold))
+                        .tracking(0.6)
+                        .foregroundStyle(p.textDisplay)
+                        .buttonStyle(.plain)
+
+                        Text("·")
+                            .font(NothingType.label(9))
+                            .foregroundStyle(p.textDisabled)
+
+                        Button("NEW CODE") {
+                            confirmingNewCode = true
+                        }
+                        .font(NothingType.label(9, weight: .bold))
+                        .tracking(0.6)
+                        .foregroundStyle(p.textSecondary)
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if let ip = store.lanIPv4 {
+                    Text("Mac address: \(ip):\(store.pairing.port)")
+                        .font(NothingType.label(9))
+                        .foregroundStyle(p.textDisabled)
+                }
+            }
+            .frame(maxWidth: 260, alignment: .leading)
+        }
+        .padding(.horizontal, 22)
+    }
+
+    @ViewBuilder
+    private var pairingVisualBox: some View {
+        if !store.isBridgeRunning {
+            VStack(spacing: 8) {
+                Text("[CAN'T START]")
+                    .font(NothingType.label(10, weight: .bold))
+                    .foregroundStyle(p.accent)
+                Text(store.bridgeErrorMessage ?? store.statusMessage)
                     .font(NothingType.body(11))
                     .foregroundStyle(p.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                // The link carries the pairing key, so it works when pasted on the phone too
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(store.pairing.localCompanionURL, forType: .string)
-                    copiedPhoneLink = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copiedPhoneLink = false }
-                } label: {
-                    Text(copiedPhoneLink ? "[LINK COPIED]" : "COPY PHONE LINK")
-                        .font(NothingType.label(9, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(p.interactive)
-                }
-                .buttonStyle(.plain)
-                .help("Copies the link with your pairing key. Only share it with your own phone.")
+                    .multilineTextAlignment(.center)
             }
+            .padding(16)
+            .frame(width: 184, height: 184)
+            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
+        } else if store.lanIPv4 == nil {
+            VStack(spacing: 8) {
+                Text("[NO WI-FI]")
+                    .font(NothingType.label(10, weight: .bold))
+                    .foregroundStyle(p.accent)
+                Text("Connect this Mac to Wi-Fi to pair a phone.")
+                    .font(NothingType.body(11))
+                    .foregroundStyle(p.textSecondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(16)
+            .frame(width: 184, height: 184)
+            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
+        } else if let qr = generateQRCode(from: store.pairing.localCompanionURL) {
+            Image(nsImage: qr)
+                .interpolation(.none)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 160, height: 160)
+                .padding(12)
+                .frame(width: 184, height: 184)
+                .background(Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
         }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(p.surface))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(p.borderVisible, lineWidth: 1))
+    }
+
+    private func pairingStepRow(_ number: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(number)
+                .font(NothingType.label(10, weight: .bold))
+                .foregroundStyle(p.textSecondary)
+                .frame(width: 12, alignment: .leading)
+            Text(text)
+                .font(NothingType.body(12))
+                .foregroundStyle(p.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func iconButton(systemName: String, tint: Color, help: String, action: @escaping () -> Void) -> some View {
@@ -1235,8 +1411,11 @@ public struct NotchCockpitView: View {
         filter.message = Data(string.utf8)
         filter.correctionLevel = "M"
         guard let output = filter.outputImage else { return nil }
-        let scaled = output.transformed(by: CGAffineTransform(scaleX: 6, y: 6))
+        // Render at crisp 4x Retina scale (160pt * 4 = 640px)
+        let targetPixels: CGFloat = 640
+        let scale = max(4.0, (targetPixels / max(output.extent.width, 1)).rounded(.up))
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
         guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
-        return NSImage(cgImage: cgImage, size: NSSize(width: 76, height: 76))
+        return NSImage(cgImage: cgImage, size: NSSize(width: 160, height: 160))
     }
 }

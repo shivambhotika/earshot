@@ -30,6 +30,7 @@ public final class NotchWindowController {
     private let store: PilotStore
     private let geometry: NotchGeometry
     private var outsideClickMonitor: Any?
+    private var localKeyMonitor: Any?
 
     private var collapsedSize: NSSize {
         if geometry.hasHardwareNotch {
@@ -104,18 +105,51 @@ public final class NotchWindowController {
         setExpanded(!store.isExpanded)
     }
 
+    public func openPairing() {
+        store.openPairingView()
+        setExpanded(true)
+    }
+
     public func setExpanded(_ expanded: Bool) {
         store.isExpanded = expanded
         if expanded {
             positionPanel(size: expandedSize, animated: false)
             installOutsideClickMonitor()
+            installLocalKeyMonitor()
         } else {
             removeOutsideClickMonitor()
+            removeLocalKeyMonitor()
             // Let SwiftUI collapse animation finish smoothly before shrinking the hit-test window
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { [weak self] in
                 guard let self, !self.store.isExpanded else { return }
                 self.positionPanel(size: self.collapsedSize, animated: false)
             }
+        }
+    }
+
+    private func installLocalKeyMonitor() {
+        removeLocalKeyMonitor()
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.store.isExpanded else { return event }
+            if event.keyCode == 53 { // Esc
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    if self.store.activeScreen == .pairing {
+                        self.store.closePairingView()
+                    } else {
+                        self.setExpanded(false)
+                    }
+                }
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func removeLocalKeyMonitor() {
+        if let monitor = localKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            localKeyMonitor = nil
         }
     }
 
