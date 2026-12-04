@@ -58,6 +58,24 @@ public final class PilotStore {
     // Auto-discovered local STT/TTS models & installed AI agent harnesses
     public var discoveredModels: [DiscoveredModel] = []
     public var installedHarnesses: [String] = []
+    public var selectedTTSModel: String = "Apple Neural (0 MB)"
+    public var selectedSTTModel: String = "Apple On-Device (0 MB)"
+
+    public var availableTTSModels: [String] {
+        var list = ["Apple Neural (0 MB)"]
+        if discoveredModels.contains(where: { $0.role == "TTS" }) {
+            list.append("Kokoro-82M (int8)")
+        }
+        return list
+    }
+
+    public var availableSTTModels: [String] {
+        var list = ["Apple On-Device (0 MB)"]
+        if discoveredModels.contains(where: { $0.role == "STT" }) {
+            list.append("Whisper base.en (q5_1)")
+        }
+        return list
+    }
 
     /// Contextual hardware control style (CMF Buds = .tap, Nothing Ear = .pinch, Headphones = .button).
     public var controlStyle: HardwareControlStyle {

@@ -488,6 +488,9 @@ public struct NotchCockpitView: View {
                 }
             }
 
+            // Phone Companion QR right at the top of Nothing X (zero scrolling needed)
+            phonePairingCard
+
             VStack(spacing: 10) {
                 settingRow("MIC-LOCK (ANTI-HFP)", detail: store.lockedMicName, isOn: $store.micLockEnabled)
                 settingRow("CMF BUDS SIMULATOR", detail: "Hardware-free UI preview", isOn: Binding(
@@ -495,9 +498,6 @@ public struct NotchCockpitView: View {
                     set: { store.toggleSimulator($0) }
                 ))
             }
-
-            // Phone Companion QR integrated right alongside Nothing hardware controls
-            phonePairingCard
         }
     }
 
@@ -584,8 +584,8 @@ public struct NotchCockpitView: View {
                 }
             }
 
-            // Transparent Local Model Discovery & Orchestration Status
-            VStack(alignment: .leading, spacing: 6) {
+            // Interactive Local Model Selector (TTS & STT)
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("LOCAL MODELS (FREE • OFFLINE)")
                         .font(NothingType.label(9, weight: .bold))
@@ -597,15 +597,36 @@ public struct NotchCockpitView: View {
                         .foregroundStyle(p.interactive)
                         .buttonStyle(.plain)
                 }
-                Text("DEFAULT: Apple Neural TTS (0 MB) • Apple On-Device STT (0 MB)")
-                    .font(NothingType.label(9))
-                    .foregroundStyle(p.textPrimary)
 
-                if store.discoveredModels.isEmpty {
-                    Text("ENHANCED: Run tools/download-models.sh compact (172 MB)")
-                        .font(NothingType.label(9))
-                        .foregroundStyle(p.textDisabled)
-                } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("TTS VOICE MODEL")
+                        .font(NothingType.label(8))
+                        .foregroundStyle(p.textSecondary)
+                    HStack(spacing: 6) {
+                        ForEach(store.availableTTSModels, id: \.self) { model in
+                            modeSegment(model.uppercased(), active: store.selectedTTSModel == model) {
+                                store.selectedTTSModel = model
+                                store.statusMessage = "[TTS: \(model)]"
+                            }
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("STT SPEECH MODEL")
+                        .font(NothingType.label(8))
+                        .foregroundStyle(p.textSecondary)
+                    HStack(spacing: 6) {
+                        ForEach(store.availableSTTModels, id: \.self) { model in
+                            modeSegment(model.uppercased(), active: store.selectedSTTModel == model) {
+                                store.selectedSTTModel = model
+                                store.statusMessage = "[STT: \(model)]"
+                            }
+                        }
+                    }
+                }
+
+                if !store.discoveredModels.isEmpty {
                     ForEach(store.discoveredModels) { m in
                         Text("✓ [\(m.role)] \(m.name) (\(m.sizeMB) MB)")
                             .font(NothingType.label(9))
