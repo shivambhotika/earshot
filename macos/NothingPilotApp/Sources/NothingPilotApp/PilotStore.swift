@@ -61,6 +61,38 @@ public final class PilotStore {
     public var pinnedApprovalShownAt: Date = .distantPast
     private var lastPinnedApprovalID: String? = nil
     private var keyboardHoldWorkItem: DispatchWorkItem?
+
+    // Phase 2: Login item, Touch ID, Battery Alerts, Snooze, Today History & Health Check
+    public var loginItemStatus: LoginItemManager.Status = LoginItemManager.currentStatus()
+    public var touchIDForCriticalEnabled: Bool = LocalAuthenticationGate.isAvailable {
+        didSet { UserDefaults.standard.set(touchIDForCriticalEnabled, forKey: "np_touchid_critical") }
+    }
+    public var hasLowBattery: Bool = false
+    private var batteryAlerts = BatteryAlertTracker()
+
+    public var snoozeUntil: Date? = nil {
+        didSet {
+            if let snoozeUntil {
+                UserDefaults.standard.set(snoozeUntil.timeIntervalSince1970, forKey: "np_snooze_until")
+            } else {
+                UserDefaults.standard.removeObject(forKey: "np_snooze_until")
+            }
+        }
+    }
+    public var isSnoozed: Bool {
+        guard let until = snoozeUntil else { return false }
+        return until > Date()
+    }
+    public var snoozeRemainingMinutes: Int {
+        guard let until = snoozeUntil else { return 0 }
+        return max(0, Int(ceil(until.timeIntervalSinceNow / 60.0)))
+    }
+    public var showSnoozePicker: Bool = false
+
+    public let historyStore = DailyHistoryStore()
+    public var todaySessions: [DailySessionSummary] = []
+    public var healthChecks: [HealthCheckItem] = []
+    private let criticalAuth: CriticalAuthenticator = LocalAuthenticationGate()
     public var isExpanded = false {
         didSet {
             media.isNotchExpanded = isExpanded
@@ -270,6 +302,14 @@ public final class PilotStore {
         if let savedSTT = defaults.string(forKey: "np_stt_model"), !savedSTT.isEmpty {
             self.selectedSTTModel = savedSTT
         }
+        if defaults.object(forKey: "np_touchid_critical") != nil {
+            self.touchIDForCriticalEnabled = defaults.bool(forKey: "np_touchid_critical")
+        }
+        let savedSnooze = defaults.double(forKey: "np_snooze_until")
+        if savedSnooze > Date().timeIntervalSince1970 {
+            self.snoozeUntil = Date(timeIntervalSince1970: savedSnooze)
+        }
+        self.todaySessions = historyStore.loadTodaySessions()
         if let gestureData = defaults.data(forKey: "np_gesture_mapping"),
            let decodedMapping = try? JSONDecoder().decode(EarbudGestureMapping.self, from: gestureData) {
             self.gestureMapping = decodedMapping
@@ -394,6 +434,72 @@ public final class PilotStore {
         }
     }
 
+    // MARK: - Phase 2 Actions (Login Item, Snooze, Touch ID, Today History, Health Check)
+
+    public func setOpenAtLogin(_ enabled: Bool) {
+        loginItemStatus = LoginItemManager.setEnabled(enabled)
+        refreshHealthChecks()
+    }
+
+    public func snooze(minutes: Int) {
+        if minutes <= 0 {
+            resumeFromSnooze()
+            return
+        }
+        snoozeUntil = Date().addingTimeInterval(TimeInterval(minutes * 60))
+        showSnoozePicker = false
+        tts.stop()
+        statusMessage = "[SNOOZED \(minutes)M]"
+    }
+
+    public func resumeFromSnooze() {
+        snoozeUntil = nil
+        showSnoozePicker = false
+        statusMessage = "[READY]"
+    }
+
+    public func approveWithCriticalGate(_ item: PendingApproval, by: String = "mac") {
+        guard item.riskTier == .critical && touchIDForCriticalEnabled else {
+            approve(item.id, by: by)
+            return
+        }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let ok = await CriticalApprovalGate.evaluate(
+                tier: item.riskTier,
+                touchIDEnabled: self.touchIDForCriticalEnabled,
+                summary: item.humanizedSummary,
+                authenticator: self.criticalAuth
+            )
+            if ok {
+                self.approve(item.id, by: by)
+            } else {
+                self.statusMessage = "[NOT APPROVED]"
+            }
+        }
+    }
+
+    public func clearTodayHistory() {
+        historyStore.clearAll()
+        todaySessions = []
+        statusMessage = "[HISTORY CLEARED]"
+    }
+
+    public func refreshHealthChecks() {
+        loginItemStatus = LoginItemManager.currentStatus()
+        healthChecks = HealthCheckRunner.runAll(store: self)
+    }
+
+    public func runHealthFix(_ actionID: String) {
+        if actionID.hasPrefix("prefs:") {
+            HealthCheckRunner.openSystemSettings(for: actionID)
+        } else if actionID == "install:claude" {
+            installClaudeCodeHooks()
+        } else if actionID == "open:pairing" {
+            openPairingView()
+        }
+    }
+
     public func startKeyboardApproveHold(for approval: PendingApproval) {
         guard !isHoldingKeyboardApprove else { return }
         isHoldingKeyboardApprove = true
@@ -402,7 +508,7 @@ public final class PilotStore {
             Task { @MainActor [weak self] in
                 guard let self, self.isHoldingKeyboardApprove else { return }
                 self.isHoldingKeyboardApprove = false
-                self.approve(approval.id, by: "keyboard")
+                self.approveWithCriticalGate(approval, by: "keyboard")
             }
         }
         keyboardHoldWorkItem = item
@@ -543,10 +649,22 @@ public final class PilotStore {
     // MARK: - Agent & Audio Actions
 
     public func approve(_ id: String, steer: String? = nil, by: String = "mac") {
+        if let item = agentSnapshot.pendingApprovals.first(where: { $0.id == id }) {
+            let waited = max(0, Date().timeIntervalSince(item.createdAt))
+            historyStore.append(HistoryEventRecord(
+                sessionID: item.sessionID,
+                agentName: item.agentName,
+                repoName: item.repoName,
+                kind: "approved",
+                humanizedSummary: item.humanizedSummary,
+                waitedSeconds: waited
+            ))
+            todaySessions = historyStore.loadTodaySessions()
+        }
         pinch.cancelWindow()
         activePinchApprovalID = nil
         agentServer.resolveApproval(id: id, resolution: .allow, steerMessage: steer, decidedBy: by)
-        if spatialEarconsEnabled { earcons.play(.approvedClick) }
+        if spatialEarconsEnabled && canPlayEarbudAudio { earcons.play(.approvedClick) }
         statusMessage = "[APPROVED BY \(by.uppercased())]"
     }
 
@@ -554,15 +672,27 @@ public final class PilotStore {
         pinch.cancelWindow()
         activePinchApprovalID = nil
         agentServer.alwaysAllow(id: id, decidedBy: "mac")
-        if spatialEarconsEnabled { earcons.play(.approvedClick) }
+        if spatialEarconsEnabled && canPlayEarbudAudio { earcons.play(.approvedClick) }
         statusMessage = "[ALWAYS ALLOWED]"
     }
 
     public func deny(_ id: String, steer: String? = nil, by: String = "mac") {
+        if let item = agentSnapshot.pendingApprovals.first(where: { $0.id == id }) {
+            let waited = max(0, Date().timeIntervalSince(item.createdAt))
+            historyStore.append(HistoryEventRecord(
+                sessionID: item.sessionID,
+                agentName: item.agentName,
+                repoName: item.repoName,
+                kind: "denied",
+                humanizedSummary: item.humanizedSummary,
+                waitedSeconds: waited
+            ))
+            todaySessions = historyStore.loadTodaySessions()
+        }
         pinch.cancelWindow()
         activePinchApprovalID = nil
         agentServer.resolveApproval(id: id, resolution: .deny, steerMessage: steer, decidedBy: by)
-        if spatialEarconsEnabled { earcons.play(.deniedTick) }
+        if spatialEarconsEnabled && canPlayEarbudAudio { earcons.play(.deniedTick) }
         statusMessage = "[DENIED BY \(by.uppercased())]"
     }
 
@@ -737,7 +867,7 @@ public final class PilotStore {
 
     /// Strictly checks macOS's actual Bluetooth audio output route (never RFCOMM!) so buds in a charging case stay silent.
     private var canPlayEarbudAudio: Bool {
-        if isMuted || audioMode == .silent { return false }
+        if isMuted || isSnoozed || audioMode == .silent { return false }
         if onlySpeakInEarbuds && !CallDetector.isBluetoothAudioOutputActive() { return false }
         if CallDetector.isMicrophoneActiveInCall(excludingOwnVoiceListening: isListeningVoice) { return false }
         return true
@@ -761,6 +891,18 @@ public final class PilotStore {
 
                 if !newState.isConnected {
                     self.stopAllRinging(sendOffToDevice: false)
+                }
+
+                // Low-battery spoken alerts (<= 15% not charging, re-arms > 30%)
+                let leftPart = newState.battery.left.map { BatteryAlertTracker.PartReading(level: $0.level, isCharging: $0.isCharging) }
+                let rightPart = newState.battery.right.map { BatteryAlertTracker.PartReading(level: $0.level, isCharging: $0.isCharging) }
+                let casePart = newState.battery.caseUnit.map { BatteryAlertTracker.PartReading(level: $0.level, isCharging: $0.isCharging) }
+                self.hasLowBattery = BatteryAlertTracker.isLow(left: leftPart, right: rightPart, caseUnit: casePart)
+                let batWarnings = self.batteryAlerts.evaluate(left: leftPart, right: rightPart, caseUnit: casePart)
+                if !batWarnings.isEmpty && self.canPlayEarbudAudio && self.audioMode == .fullTTS {
+                    for line in batWarnings {
+                        self.tts.speakNow(line, interrupt: false)
+                    }
                 }
 
                 // Immediately cut off any in-progress TTS the moment earbuds go into the case!
@@ -815,17 +957,21 @@ public final class PilotStore {
                     }
                 case .approvalResolved:
                     self.activePinchApprovalID = nil
-                case .agentCompleted(let agent, let repo, let summary):
+                case .agentCompleted(let agent, let repo, let summary, let duration):
+                    self.historyStore.append(HistoryEventRecord(
+                        sessionID: "\(agent)-\(repo)",
+                        agentName: agent,
+                        repoName: repo,
+                        kind: "completed",
+                        humanizedSummary: summary,
+                        durationSeconds: duration
+                    ))
+                    self.todaySessions = self.historyStore.loadTodaySessions()
                     if self.canPlayEarbudAudio && self.presenceState == .atDesk && self.audioMode != .silent {
                         if self.spatialEarconsEnabled { self.earcons.play(.agentDoneLeft) }
-                        if self.audioMode == .fullTTS {
-                            let cleanSummary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if !cleanSummary.isEmpty && cleanSummary.lowercased() != "turn completed" {
-                                let label = repo.isEmpty ? agent : "\(agent) in \(repo)"
-                                self.tts.speakNow("\(label) finished. \(cleanSummary)", interrupt: false)
-                            } else {
-                                self.tts.announceCompletion(agentName: agent, repoName: repo)
-                            }
+                        if self.audioMode == .fullTTS,
+                           let speech = DurationFormatter.formatCompletionSpeech(agentName: agent, repoName: repo, durationSeconds: duration) {
+                            self.tts.speakNow(speech, interrupt: false)
                         }
                     }
                 case .agentErrored(let agent, let repo, _):

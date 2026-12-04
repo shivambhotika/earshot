@@ -64,6 +64,9 @@ public struct NotchCockpitView: View {
     @State private var steerDrafts: [String: String] = [:]
     @State private var voiceCommandInput: String = ""
     @State private var copiedPhoneLink = false
+    @State private var copiedCommandID: String? = nil
+    @State private var confirmingClearHistory = false
+    @State private var showHealthChecks = false
     @State private var showBrowserJSHelp = false
     @State private var confirmingNewCode = false
     @State private var pinnedHoldActive = false
@@ -110,6 +113,36 @@ public struct NotchCockpitView: View {
                     // Main Content
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 16) {
+                            if store.showSnoozePicker {
+                                HStack(spacing: 8) {
+                                    Text("SNOOZE ALERTS")
+                                        .font(NothingType.label(9, weight: .bold))
+                                        .foregroundStyle(p.textSecondary)
+                                    Spacer()
+                                    if store.isSnoozed {
+                                        Button("RESUME (\(store.snoozeRemainingMinutes)M)") { store.resumeFromSnooze() }
+                                            .font(NothingType.label(9, weight: .bold))
+                                            .foregroundStyle(p.accent)
+                                            .buttonStyle(.plain)
+                                    }
+                                    ForEach([15, 30, 60], id: \.self) { mins in
+                                        Button("\(mins)M") { store.snooze(minutes: mins) }
+                                            .font(NothingType.label(9, weight: .bold))
+                                            .foregroundStyle(p.textDisplay)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                                            .buttonStyle(.plain)
+                                    }
+                                    Button("×") { store.showSnoozePicker = false }
+                                        .font(NothingType.label(10))
+                                        .foregroundStyle(p.textSecondary)
+                                        .buttonStyle(.plain)
+                                }
+                                .padding(8)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
+                            }
                             // Approvals win over tabs: canonical currentApproval always pinned at top
                             if let pinned = store.currentApproval {
                                 pinnedApprovalCard(
@@ -224,6 +257,11 @@ public struct NotchCockpitView: View {
                     .foregroundStyle(store.deviceState.noiseControl?.mode == .anc ? p.textDisplay : p.textSecondary)
 
                 if let level = store.deviceState.battery.lowestPrimaryLevel {
+                    if store.hasLowBattery {
+                        Circle()
+                            .fill(p.accent)
+                            .frame(width: 5, height: 5)
+                    }
                     SegmentedBar(
                         filledSegments: max(1, Int((Double(level) / 25.0).rounded())),
                         totalSegments: 4,
@@ -308,13 +346,20 @@ public struct NotchCockpitView: View {
 
             // Right of Camera Cutout: Minimal Monoline Icon Controls (Mute • QR • Voice • Theme • Hide)
             HStack(spacing: 10) {
-                iconButton(
-                    systemName: store.isMuted ? "speaker.slash" : "speaker.wave.2",
-                    tint: store.isMuted ? p.accent : p.textSecondary,
-                    help: store.isMuted ? "Unmute Voice & Earcons" : "Mute All Voice & Earcons Immediately"
-                ) {
-                    store.isMuted.toggle()
-                }
+                Image(systemName: store.isMuted || store.isSnoozed ? "speaker.slash" : "speaker.wave.2")
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(store.isMuted || store.isSnoozed ? p.accent : p.textSecondary)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if store.isSnoozed { store.resumeFromSnooze() }
+                        else { store.isMuted.toggle() }
+                    }
+                    .onLongPressGesture(minimumDuration: 0.45) {
+                        store.showSnoozePicker.toggle()
+                    }
+                    .help(store.isSnoozed ? "Snoozed (\(store.snoozeRemainingMinutes)m left) — click to resume, hold to change" : "Mute (hold to snooze)")
+                    .accessibilityLabel("Mute or hold to snooze alerts")
 
                 iconButton(
                     systemName: "qrcode",
@@ -596,6 +641,47 @@ public struct NotchCockpitView: View {
                     }
                 }
             }
+
+            if !store.todaySessions.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("TODAY")
+                            .font(NothingType.label(10))
+                            .tracking(1.0)
+                            .foregroundStyle(p.textSecondary)
+                        Spacer()
+                        if confirmingClearHistory {
+                            HStack(spacing: 8) {
+                                Button("YES, CLEAR") {
+                                    confirmingClearHistory = false
+                                    store.clearTodayHistory()
+                                }
+                                .font(NothingType.label(9, weight: .bold))
+                                .foregroundStyle(p.accent)
+                                .buttonStyle(.plain)
+
+                                Button("CANCEL") {
+                                    confirmingClearHistory = false
+                                }
+                                .font(NothingType.label(9, weight: .bold))
+                                .foregroundStyle(p.textSecondary)
+                                .buttonStyle(.plain)
+                            }
+                        } else {
+                            Button("CLEAR HISTORY") {
+                                confirmingClearHistory = true
+                            }
+                            .font(NothingType.label(9, weight: .bold))
+                            .foregroundStyle(p.textSecondary)
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    ForEach(store.todaySessions, id: \.id) { row in
+                        todaySessionRow(row)
+                    }
+                }
+            }
         }
     }
 
@@ -687,7 +773,7 @@ public struct NotchCockpitView: View {
                                     let work = DispatchWorkItem {
                                         if pinnedHoldActive {
                                             pinnedHoldActive = false
-                                            store.approve(item.id, by: "mac")
+                                            store.approveWithCriticalGate(item, by: "mac")
                                         }
                                     }
                                     pinnedHoldWorkItem = work
@@ -714,6 +800,31 @@ public struct NotchCockpitView: View {
                 actionPill("STEER", filled: false) {
                     pinnedSteerFocused = true
                 }
+            }
+
+            HStack(spacing: 12) {
+                Button(copiedCommandID == item.id ? "[COPIED]" : "COPY COMMAND") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(item.rawCommand, forType: .string)
+                    copiedCommandID = item.id
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                        if copiedCommandID == item.id { copiedCommandID = nil }
+                    }
+                }
+                .font(NothingType.label(9, weight: .bold))
+                .foregroundStyle(p.textSecondary)
+                .buttonStyle(.plain)
+
+                if !item.repoPath.isEmpty {
+                    Button("OPEN REPO") {
+                        RepoOpener.openInFinder(item.repoPath)
+                    }
+                    .font(NothingType.label(9, weight: .bold))
+                    .foregroundStyle(p.textSecondary)
+                    .buttonStyle(.plain)
+                }
+
+                Spacer()
             }
 
             Text(isHighRisk
@@ -793,8 +904,37 @@ public struct NotchCockpitView: View {
                 }
                 actionPill(isCritical ? "CONFIRM CRITICAL" : "APPROVE", filled: true) {
                     let note = steerDrafts.removeValue(forKey: item.id)
-                    store.approve(item.id, steer: note?.isEmpty == true ? nil : note)
+                    if isCritical {
+                        store.approveWithCriticalGate(item, by: "mac")
+                    } else {
+                        store.approve(item.id, steer: note?.isEmpty == true ? nil : note, by: "mac")
+                    }
                 }
+            }
+
+            HStack(spacing: 12) {
+                Button(copiedCommandID == item.id ? "[COPIED]" : "COPY COMMAND") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(item.rawCommand, forType: .string)
+                    copiedCommandID = item.id
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
+                        if copiedCommandID == item.id { copiedCommandID = nil }
+                    }
+                }
+                .font(NothingType.label(9, weight: .bold))
+                .foregroundStyle(p.textSecondary)
+                .buttonStyle(.plain)
+
+                if !item.repoPath.isEmpty {
+                    Button("OPEN REPO") {
+                        RepoOpener.openInFinder(item.repoPath)
+                    }
+                    .font(NothingType.label(9, weight: .bold))
+                    .foregroundStyle(p.textSecondary)
+                    .buttonStyle(.plain)
+                }
+
+                Spacer()
             }
         }
         .padding(14)
@@ -1045,6 +1185,27 @@ public struct NotchCockpitView: View {
                 settingRow("SOUND CUES", detail: "Left = done • Right = approval • Center = high risk", isOn: $store.spatialEarconsEnabled)
                 settingRow("SHOULDER TAP", detail: "Brief transparency pulse when an approval arrives", isOn: $store.physicalANCTapEnabled)
                 settingRow("SEND ALERTS TO PHONE", detail: "Handle approvals from your phone instead of this Mac", isOn: $store.forcePhoneMode)
+                settingRow("TOUCH ID FOR CRITICAL", detail: "Ask for Touch ID or Mac password before approving Critical commands", isOn: $store.touchIDForCriticalEnabled)
+                VStack(alignment: .leading, spacing: 6) {
+                    settingRow(
+                        "OPEN AT LOGIN",
+                        detail: store.loginItemStatus == .requiresApproval
+                            ? "[NEEDS APPROVAL IN SYSTEM SETTINGS]"
+                            : "Start Nothing Pilot automatically when you sign in",
+                        isOn: Binding(
+                            get: { store.loginItemStatus == .enabled || store.loginItemStatus == .requiresApproval },
+                            set: { store.setOpenAtLogin($0) }
+                        )
+                    )
+                    if store.loginItemStatus == .requiresApproval {
+                        Button("OPEN LOGIN ITEMS") {
+                            LoginItemManager.openLoginItemsSettings()
+                        }
+                        .font(NothingType.label(9, weight: .bold))
+                        .foregroundStyle(p.accent)
+                        .buttonStyle(.plain)
+                    }
+                }
             }
 
             // Human-Friendly Earbud Gesture Mapping + Live Calibration
@@ -1227,6 +1388,33 @@ public struct NotchCockpitView: View {
                 Text(store.installedHarnesses.isEmpty ? "Run tools/pilot-setup.sh" : store.installedHarnesses.joined(separator: " • "))
                     .font(NothingType.label(9))
                     .foregroundStyle(p.textPrimary)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("HEALTH CHECK")
+                        .font(NothingType.label(9, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(p.textSecondary)
+                    Spacer()
+                    Button(showHealthChecks ? "REFRESH" : "CHECK EVERYTHING") {
+                        showHealthChecks = true
+                        store.refreshHealthChecks()
+                    }
+                    .font(NothingType.label(9, weight: .bold))
+                    .foregroundStyle(p.interactive)
+                    .buttonStyle(.plain)
+                }
+
+                if showHealthChecks {
+                    ForEach(store.healthChecks) { check in
+                        healthCheckRow(check)
+                    }
+                }
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1588,6 +1776,68 @@ public struct NotchCockpitView: View {
         case .elevated: return p.warning
         case .critical: return p.accent
         }
+    }
+
+    private func todaySessionRow(_ row: DailySessionSummary) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text("\(row.agentName) · \(row.repoName)")
+                    .font(NothingType.body(11, weight: .medium))
+                    .foregroundStyle(p.textPrimary)
+                    .lineLimit(1)
+                Spacer()
+                Text(DurationFormatter.formatCompact(row.durationSeconds))
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.textSecondary)
+            }
+            HStack(spacing: 8) {
+                Text("APPROVED \(row.approvedCount) · DENIED \(row.deniedCount)")
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.textSecondary)
+                if row.waitedSeconds >= 1 {
+                    Text("WAITED ON YOU \(DurationFormatter.formatCompact(row.waitedSeconds))")
+                        .font(NothingType.label(9))
+                        .foregroundStyle(p.textDisabled)
+                }
+            }
+        }
+        .padding(.vertical, 5)
+        .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
+    }
+
+    private func healthCheckRow(_ check: HealthCheckItem) -> some View {
+        let statusColor: Color = check.status == .ok
+            ? p.success
+            : (check.status == .fix ? p.accent : p.textDisabled)
+        return HStack(alignment: .top, spacing: 8) {
+            Text(check.status.rawValue)
+                .font(NothingType.label(9, weight: .bold))
+                .foregroundStyle(statusColor)
+                .frame(width: 36, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(check.title)
+                    .font(NothingType.body(11, weight: .medium))
+                    .foregroundStyle(p.textPrimary)
+                Text(check.detail)
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            if let label = check.fixLabel, let action = check.fixActionID {
+                Button(label) {
+                    store.runHealthFix(action)
+                }
+                .font(NothingType.label(8, weight: .bold))
+                .foregroundStyle(p.textDisplay)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.vertical, 4)
+        .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
     }
 
     private func generateQRCode(from string: String) -> NSImage? {

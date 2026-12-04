@@ -147,6 +147,9 @@
 ### D-025: Phase 1 Verification of Round-3 Pairing & UI Fixes (2026-12-05)
 - **Verified:** Added `testKeyRotationThenValidRePairFromSameIP` proving key rotation + 12 old-key polls + immediate new-key re-pair from the same IP returns `200` on the first try; verified `CommandHumanizer.shortActivity` never leaks secrets and mobile page has zero horizontal overflow (`scrollWidth === clientWidth`); verified Android first-launch paste-to-pair screen (`MainActivity.java`), `NotchPanel` click-to-focus + 600ms Return guard, and unified `PilotStore.currentApproval`.
 
+### D-026: Phase 2 Quick Wins — Login Item, Snooze, Low-Battery Alert, Copy/Open Repo, Touch ID for Critical, Duration Speech, Daily History & Health Check (2026-12-05)
+- **Mac Polish & Safety:** Added `LoginItemManager` (`SMAppService.mainApp` + System Settings deep link), persisted `snoozeUntil` (menu bar + long-press mute + notch banner, mutes audio while keeping approvals visible), `BatteryAlertTracker` (<= 15% alert once, re-arms > 30%, dormant pill red dot), `COPY COMMAND` + `OPEN REPO` (`RepoOpener`) on approval cards, `CriticalApprovalGate` (Touch ID / Mac password for Critical approvals with 80-char reason cap, cancel never approves), `DurationFormatter` (natural duration speech >= 60s), `DailyHistoryStore` (`history/YYYY-MM-DD.jsonl` mode `0600`, 14-day retention, humanized summaries only, `TODAY` section + `CLEAR HISTORY`), and `HealthCheckRunner` (12 local checks with `[OK]`/`[FIX]`/`[OFF]` + one-click fixes).
+
 ---
 
 ## Open Items / Blockers

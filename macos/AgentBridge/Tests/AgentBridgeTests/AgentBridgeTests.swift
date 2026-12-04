@@ -334,4 +334,54 @@ final class AgentBridgeTests: XCTestCase {
         let newSig = BridgeSecurity.hmacSignatureHex(key: newKey, method: "GET", path: "/v1/state", timestamp: tNew, body: Data())
         XCTAssertEqual(server.evaluatePhoneAuthStatus(method: "GET", path: "/v1/state", headers: ["x-pilot-ts": tNew, "x-pilot-sig": newSig], remoteIP: ip), 200)
     }
+
+    func testCriticalApprovalGateTouchIDSuccessCancelAndReasonCap() async {
+        struct MockAuth: CriticalAuthenticator {
+            let result: Bool
+            func authenticate(reason: String) async -> Bool { result }
+        }
+        let longSummary = String(repeating: "delete production database ", count: 6)
+        let reason = CriticalApprovalGate.makeReason(from: longSummary)
+        XCTAssertLessThanOrEqual(reason.count, 80)
+        XCTAssertTrue(reason.hasPrefix("approve: "))
+
+        // Cancel/failure MUST NOT approve Critical
+        let cancelled = await CriticalApprovalGate.evaluate(
+            tier: .critical, touchIDEnabled: true, summary: "rm -rf ./dist", authenticator: MockAuth(result: false)
+        )
+        XCTAssertFalse(cancelled)
+
+        // Success approves Critical
+        let approved = await CriticalApprovalGate.evaluate(
+            tier: .critical, touchIDEnabled: true, summary: "rm -rf ./dist", authenticator: MockAuth(result: true)
+        )
+        XCTAssertTrue(approved)
+
+        // Elevated stays hold-only (does not invoke Touch ID)
+        let elevated = await CriticalApprovalGate.evaluate(
+            tier: .elevated, touchIDEnabled: true, summary: "git push", authenticator: MockAuth(result: false)
+        )
+        XCTAssertTrue(elevated)
+    }
+
+    func testDailyHistoryStoreRoundTripAndClear() {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("np-hist-\(UUID().uuidString)")
+        let store = DailyHistoryStore(historyDirectory: tmp)
+        let now = Date()
+        store.append(HistoryEventRecord(timestamp: now.addingTimeInterval(-120), sessionID: "s1", agentName: "Claude Code", repoName: "nothing-pilot", kind: "approved", humanizedSummary: "Running tests", waitedSeconds: 12))
+        store.append(HistoryEventRecord(timestamp: now.addingTimeInterval(-60), sessionID: "s1", agentName: "Claude Code", repoName: "nothing-pilot", kind: "denied", humanizedSummary: "Force push", waitedSeconds: 8))
+        store.append(HistoryEventRecord(timestamp: now, sessionID: "s1", agentName: "Claude Code", repoName: "nothing-pilot", kind: "completed", humanizedSummary: "Finished", durationSeconds: 120))
+
+        // Wait briefly for async append queue
+        let sessions = store.loadTodaySessions(now: now)
+        XCTAssertEqual(sessions.count, 1)
+        XCTAssertEqual(sessions[0].approvedCount, 1)
+        XCTAssertEqual(sessions[0].deniedCount, 1)
+        XCTAssertEqual(Int(sessions[0].waitedSeconds), 20)
+        XCTAssertGreaterThanOrEqual(sessions[0].durationSeconds, 120)
+
+        store.clearAll()
+        XCTAssertTrue(store.loadTodaySessions(now: now).isEmpty)
+        try? FileManager.default.removeItem(at: tmp)
+    }
 }

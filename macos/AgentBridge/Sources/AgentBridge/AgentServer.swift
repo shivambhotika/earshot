@@ -654,8 +654,10 @@ public final class AgentBridgeServer: @unchecked Sendable {
             }
             switch req.type.lowercased() {
             case "completed", "done", "stop":
+                let existingStart = sessions[req.sessionID]?.startedAt ?? Date()
+                let duration = max(0, Date().timeIntervalSince(existingStart))
                 upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .completed, summary: req.summary, incrementCompleted: true)
-                onEvent?(.agentCompleted(agentName: req.agentName, repoName: req.repoName, summary: req.summary))
+                onEvent?(.agentCompleted(agentName: req.agentName, repoName: req.repoName, summary: req.summary, durationSeconds: duration))
             case "error", "failed":
                 upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .errored, summary: req.summary)
                 onEvent?(.agentErrored(agentName: req.agentName, repoName: req.repoName, summary: req.summary))

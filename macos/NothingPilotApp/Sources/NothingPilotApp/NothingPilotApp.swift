@@ -3,8 +3,9 @@ import SwiftUI
 
 @main
 @MainActor
-final class NothingPilotApplication: NSObject, NSApplicationDelegate {
+final class NothingPilotApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
+    private var snoozeMenuItem: NSMenuItem?
     private var store: PilotStore?
     private var notchController: NotchWindowController?
 
@@ -44,6 +45,7 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate {
         }
 
         let menu = NSMenu()
+        menu.delegate = self
         let showItem = NSMenuItem(title: "Show cockpit", action: #selector(toggleCockpit), keyEquivalent: " ")
         showItem.keyEquivalentModifierMask = [.option, .shift]
         menu.addItem(showItem)
@@ -51,6 +53,10 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate {
         let muteItem = NSMenuItem(title: "Mute voice", action: #selector(toggleMute), keyEquivalent: "m")
         muteItem.keyEquivalentModifierMask = [.command]
         menu.addItem(muteItem)
+
+        let snoozeItem = NSMenuItem(title: "Snooze 30 min", action: #selector(toggleSnooze), keyEquivalent: "")
+        self.snoozeMenuItem = snoozeItem
+        menu.addItem(snoozeItem)
 
         let noiseItem = NSMenuItem(title: "Change noise control", action: #selector(cycleNoise), keyEquivalent: "a")
         noiseItem.keyEquivalentModifierMask = [.option, .shift]
@@ -88,6 +94,24 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate {
             } else if event.charactersIgnoringModifiers?.lowercased() == "v" {
                 Task { @MainActor in self?.store?.toggleVoiceListening() }
             }
+        }
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard let store, let item = snoozeMenuItem else { return }
+        if store.isSnoozed {
+            item.title = "Resume alerts (\(store.snoozeRemainingMinutes) min left)"
+        } else {
+            item.title = "Snooze 30 min"
+        }
+    }
+
+    @objc private func toggleSnooze() {
+        guard let store else { return }
+        if store.isSnoozed {
+            store.resumeFromSnooze()
+        } else {
+            store.snooze(minutes: 30)
         }
     }
 

@@ -139,4 +139,50 @@ final class AudioEngineTests: XCTestCase {
             pickNowPlaying(spotify: nil as MediaSourceSnapshot?, music: nil, browsers: [], isPlaying: \.isPlaying)
         )
     }
+
+    func testBatteryAlertTrackerThresholdAndRearm() {
+        var tracker = BatteryAlertTracker()
+        // Charging at 10% -> no warning
+        XCTAssertTrue(tracker.evaluate(
+            left: .init(level: 10, isCharging: true),
+            right: .init(level: 80, isCharging: false),
+            caseUnit: nil
+        ).isEmpty)
+
+        // Not charging at 12% -> warns once
+        let first = tracker.evaluate(
+            left: .init(level: 12, isCharging: false),
+            right: .init(level: 80, isCharging: false),
+            caseUnit: nil
+        )
+        XCTAssertEqual(first, ["Left bud at 12 percent."])
+
+        // Still low (11%) -> does not spam
+        XCTAssertTrue(tracker.evaluate(
+            left: .init(level: 11, isCharging: false),
+            right: .init(level: 80, isCharging: false),
+            caseUnit: nil
+        ).isEmpty)
+
+        // Charges to 25% (<= 30%) -> still armed=false
+        _ = tracker.evaluate(left: .init(level: 25, isCharging: true), right: nil, caseUnit: nil)
+        XCTAssertTrue(tracker.evaluate(left: .init(level: 14, isCharging: false), right: nil, caseUnit: nil).isEmpty)
+
+        // Charges above 30% -> re-arms!
+        _ = tracker.evaluate(left: .init(level: 35, isCharging: true), right: nil, caseUnit: nil)
+        let second = tracker.evaluate(left: .init(level: 15, isCharging: false), right: nil, caseUnit: nil)
+        XCTAssertEqual(second, ["Left bud at 15 percent."])
+    }
+
+    func testDurationFormatterNaturalAndThreshold() {
+        XCTAssertNil(DurationFormatter.formatNatural(45))
+        XCTAssertNil(DurationFormatter.formatCompletionSpeech(agentName: "Claude", repoName: "nothing-pilot", durationSeconds: 59))
+        XCTAssertEqual(DurationFormatter.formatNatural(65), "about a minute")
+        XCTAssertEqual(DurationFormatter.formatNatural(240), "4 minutes")
+        XCTAssertEqual(DurationFormatter.formatNatural(4200), "1 hour 10 minutes")
+        XCTAssertEqual(
+            DurationFormatter.formatCompletionSpeech(agentName: "Claude", repoName: "nothing-pilot", durationSeconds: 240),
+            "Claude finished in nothing-pilot after 4 minutes."
+        )
+    }
 }

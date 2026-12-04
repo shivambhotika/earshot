@@ -149,7 +149,7 @@ public enum AgentBridgeEvent: Sendable {
     case snapshotUpdated(AgentBridgeSnapshot)
     case approvalRequested(PendingApproval)
     case approvalResolved(ApprovalDecision)
-    case agentCompleted(agentName: String, repoName: String, summary: String)
+    case agentCompleted(agentName: String, repoName: String, summary: String, durationSeconds: TimeInterval)
     case agentErrored(agentName: String, repoName: String, summary: String)
     case phoneConnected(PairedDeviceInfo)
 }
