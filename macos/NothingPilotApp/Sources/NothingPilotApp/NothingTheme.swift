@@ -1,32 +1,104 @@
 import SwiftUI
 
-/// Nothing-inspired monochrome + red-dot design tokens.
-public enum NothingTheme {
-    public static let obsidian = Color(red: 0.04, green: 0.04, blue: 0.04)
-    public static let surface = Color(red: 0.09, green: 0.09, blue: 0.10)
-    public static let surfaceElevated = Color(red: 0.14, green: 0.14, blue: 0.16)
-    public static let border = Color.white.opacity(0.10)
-    public static let textPrimary = Color(red: 0.96, green: 0.96, blue: 0.96)
-    public static let textSecondary = Color.white.opacity(0.55)
-    public static let nothingRed = Color(red: 0.843, green: 0.098, blue: 0.129) // #D71921
-    public static let safeGreen = Color(red: 0.22, green: 0.82, blue: 0.48)
-    public static let amber = Color(red: 0.96, green: 0.68, blue: 0.18)
+/// Nothing Design System v3.0 tokens (Dark OLED + Light Printed Technical Manual).
+/// Rules: No shadows, no blur, no gradients, no spring/bounce. Flat surfaces + 1px borders.
+public struct NothingPalette: Sendable {
+    public let isDark: Bool
 
-    public static func mono(_ size: CGFloat, weight: Font.Weight = .medium) -> Font {
-        .system(size: size, weight: weight, design: .monospaced)
-    }
+    public var black: Color { isDark ? Color(hex: 0x000000) : Color(hex: 0xF5F5F5) }
+    public var surface: Color { isDark ? Color(hex: 0x111111) : Color(hex: 0xFFFFFF) }
+    public var surfaceRaised: Color { isDark ? Color(hex: 0x1A1A1A) : Color(hex: 0xF0F0F0) }
+    public var border: Color { isDark ? Color(hex: 0x222222) : Color(hex: 0xE8E8E8) }
+    public var borderVisible: Color { isDark ? Color(hex: 0x333333) : Color(hex: 0xCCCCCC) }
+    public var textDisabled: Color { isDark ? Color(hex: 0x666666) : Color(hex: 0x999999) }
+    public var textSecondary: Color { isDark ? Color(hex: 0x999999) : Color(hex: 0x666666) }
+    public var textPrimary: Color { isDark ? Color(hex: 0xE8E8E8) : Color(hex: 0x1A1A1A) }
+    public var textDisplay: Color { isDark ? Color(hex: 0xFFFFFF) : Color(hex: 0x000000) }
 
-    public static func dotHeader(_ size: CGFloat) -> Font {
-        .system(size: size, weight: .bold, design: .monospaced)
+    // Identical across Dark & Light modes
+    public var accent: Color { Color(hex: 0xD71921) }
+    public var accentSubtle: Color { Color(hex: 0xD71921).opacity(isDark ? 0.15 : 0.10) }
+    public var success: Color { Color(hex: 0x4A9E5C) }
+    public var warning: Color { Color(hex: 0xD4A843) }
+    public var interactive: Color { isDark ? Color(hex: 0x5B9BF6) : Color(hex: 0x007AFF) }
+
+    public init(isDark: Bool = true) {
+        self.isDark = isDark
     }
 }
 
-/// Subtle dot-matrix divider evoking Nothing OS.
-public struct DotDivider: View {
-    public init() {}
+public extension Color {
+    init(hex: UInt32) {
+        let r = Double((hex >> 16) & 0xFF) / 255.0
+        let g = Double((hex >> 8) & 0xFF) / 255.0
+        let b = Double(hex & 0xFF) / 255.0
+        self.init(red: r, green: g, blue: b)
+    }
+}
+
+public enum NothingType {
+    /// Hero metric (Doto / Monospaced fallback)
+    public static func display(_ size: CGFloat = 44) -> Font {
+        .system(size: size, weight: .light, design: .monospaced)
+    }
+
+    /// Secondary UI / Body
+    public static func body(_ size: CGFloat = 13, weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight, design: .default)
+    }
+
+    /// Tertiary ALL CAPS instrument labels
+    public static func label(_ size: CGFloat = 10, weight: Font.Weight = .regular) -> Font {
+        .system(size: size, weight: weight, design: .monospaced)
+    }
+}
+
+/// Subtle uniform dot-matrix background motif (14px grid, 1px dots).
+public struct DotMatrixBackground: View {
+    let dotColor: Color
+
+    public init(dotColor: Color) {
+        self.dotColor = dotColor
+    }
+
     public var body: some View {
-        Rectangle()
-            .fill(NothingTheme.border)
-            .frame(height: 1)
+        Canvas { ctx, size in
+            let spacing: CGFloat = 14
+            var y: CGFloat = 7
+            while y < size.height {
+                var x: CGFloat = 7
+                while x < size.width {
+                    ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: 1.2, height: 1.2)), with: .color(dotColor))
+                    x += spacing
+                }
+                y += spacing
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Mechanical segmented bar for Battery & Bass levels (Nothing Design System Section 2.9).
+public struct SegmentedBar: View {
+    let filledSegments: Int
+    let totalSegments: Int
+    let activeColor: Color
+    let emptyColor: Color
+
+    public init(filledSegments: Int, totalSegments: Int = 10, activeColor: Color, emptyColor: Color) {
+        self.filledSegments = min(max(filledSegments, 0), totalSegments)
+        self.totalSegments = totalSegments
+        self.activeColor = activeColor
+        self.emptyColor = emptyColor
+    }
+
+    public var body: some View {
+        HStack(spacing: 2) {
+            ForEach(0..<totalSegments, id: \.self) { idx in
+                Rectangle()
+                    .fill(idx < filledSegments ? activeColor : emptyColor)
+                    .frame(height: 5)
+            }
+        }
     }
 }

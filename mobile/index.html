@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>NOTHING PILOT — AFK</title>
+  <link rel="manifest" href="manifest.json" />
+  <!-- Nothing Design System v3.0 Font Stack: Doto (Display), Space Grotesk (UI), Space Mono (Data/Labels) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Doto:wght@500;700&family=Space+Grotesk:wght@300;400;500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="dot-grid-subtle">
+  <header class="topbar">
+    <div class="brand">
+      <span class="signal-dot" id="connDot"></span>
+      <span class="label">NOTHING PILOT // AFK</span>
+    </div>
+    <div class="topbar-actions">
+      <button class="pill-btn" id="ttsToggle" type="button">TTS: ON</button>
+      <button class="pill-btn" id="themeToggle" type="button">LIGHT</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- Layer 1: Primary Asymmetric Hero -->
+    <section class="hero">
+      <div class="hero-left">
+        <span class="label">PENDING APPROVALS</span>
+        <div class="hero-number" id="pendingCount">00</div>
+      </div>
+      <div class="hero-right">
+        <div class="stat-row">
+          <span class="label">LINK</span>
+          <span class="value" id="connStatus">CONNECTING</span>
+        </div>
+        <div class="stat-row">
+          <span class="label">AGENTS</span>
+          <span class="value" id="agentCount">0</span>
+        </div>
+        <div class="stat-row">
+          <span class="label">MODE</span>
+          <span class="value">AFK HANDOFF</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Layer 2: Approval Queue -->
+    <section class="section">
+      <div class="section-head">
+        <span class="label">APPROVAL QUEUE</span>
+        <span class="label" id="lastSync">[SYNCING...]</span>
+      </div>
+      <div id="approvalsList" class="stack">
+        <div class="empty-state">[NO PENDING APPROVALS — AGENTS RUNNING CLEAR]</div>
+      </div>
+    </section>
+
+    <!-- Layer 3: Active Sessions -->
+    <section class="section">
+      <div class="section-head">
+        <span class="label">ACTIVE SESSIONS</span>
+      </div>
+      <div id="sessionsList" class="stack">
+        <div class="empty-state">[NO ACTIVE SESSIONS]</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

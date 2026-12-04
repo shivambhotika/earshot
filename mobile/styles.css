@@ -1,0 +1,302 @@
+/* Nothing Design System v3.0 — Dark (OLED) & Light (Printed Manual) */
+:root,
+[data-theme="dark"] {
+  --black: #000000;
+  --surface: #111111;
+  --surface-raised: #1A1A1A;
+  --border: #222222;
+  --border-visible: #333333;
+  --text-disabled: #666666;
+  --text-secondary: #999999;
+  --text-primary: #E8E8E8;
+  --text-display: #FFFFFF;
+  --accent: #D71921;
+  --accent-subtle: rgba(215, 25, 33, 0.15);
+  --success: #4A9E5C;
+  --warning: #D4A843;
+}
+
+[data-theme="light"] {
+  --black: #F5F5F5;
+  --surface: #FFFFFF;
+  --surface-raised: #F0F0F0;
+  --border: #E8E8E8;
+  --border-visible: #CCCCCC;
+  --text-disabled: #999999;
+  --text-secondary: #666666;
+  --text-primary: #1A1A1A;
+  --text-display: #000000;
+  --accent: #D71921;
+  --accent-subtle: rgba(215, 25, 33, 0.12);
+  --success: #4A9E5C;
+  --warning: #D4A843;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background-color: var(--black);
+  color: var(--text-primary);
+  font-family: "Space Grotesk", system-ui, sans-serif;
+  min-height: 100dvh;
+  padding-bottom: env(safe-area-inset-bottom, 24px);
+  transition: background-color 200ms cubic-bezier(0.25, 0.1, 0.25, 1),
+              color 200ms cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+.dot-grid-subtle {
+  background-image: radial-gradient(circle, var(--border) 0.75px, transparent 0.75px);
+  background-size: 14px 14px;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(env(safe-area-inset-top, 12px) + 12px) 20px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--black);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.signal-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--text-disabled);
+}
+
+.signal-dot.live { background: var(--success); }
+.signal-dot.urgent { background: var(--accent); }
+
+.topbar-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.shell {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.label {
+  font-family: "Space Mono", monospace;
+  font-size: 11px;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+/* Asymmetric Hero — No Box, Floats on Canvas */
+.hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 0 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.hero-number {
+  font-family: "Doto", "Space Mono", monospace;
+  font-size: 72px;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--text-display);
+  margin-top: 8px;
+}
+
+.hero-number.urgent {
+  color: var(--accent);
+}
+
+.hero-right {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 150px;
+}
+
+.stat-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.stat-row .value {
+  font-family: "Space Mono", monospace;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border-visible);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card.critical {
+  border-color: var(--accent);
+}
+
+.card-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.risk-tag {
+  font-family: "Space Mono", monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-visible);
+}
+
+.risk-tag.safe { color: var(--success); border-color: var(--success); }
+.risk-tag.standard { color: var(--text-primary); }
+.risk-tag.elevated { color: var(--warning); border-color: var(--warning); }
+.risk-tag.critical { color: var(--accent); border-color: var(--accent); background: var(--accent-subtle); }
+
+.card-summary {
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--text-display);
+}
+
+.cmd-box {
+  font-family: "Space Mono", monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-primary);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  word-break: break-all;
+}
+
+.steer-input {
+  width: 100%;
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 14px;
+  color: var(--text-primary);
+  background: var(--black);
+  border: 1px solid var(--border-visible);
+  border-radius: 6px;
+  padding: 10px 12px;
+  outline: none;
+}
+
+.steer-input:focus {
+  border-color: var(--text-display);
+}
+
+.btn-row {
+  display: flex;
+  gap: 8px;
+}
+
+.btn {
+  flex: 1;
+  font-family: "Space Mono", monospace;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 12px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-visible);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: opacity 160ms ease-out, border-color 160ms ease-out;
+}
+
+.btn.primary {
+  background: var(--text-display);
+  color: var(--black);
+  border-color: var(--text-display);
+}
+
+.btn.danger {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.pill-btn {
+  font-family: "Space Mono", monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-visible);
+  background: var(--surface);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.session-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.session-title {
+  font-size: 15px;
+  color: var(--text-primary);
+}
+
+.empty-state {
+  font-family: "Space Mono", monospace;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--text-disabled);
+  padding: 20px 0;
+}

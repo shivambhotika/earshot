@@ -55,14 +55,27 @@
 - **Why `.app` bundle:** On macOS 26.x, TCC enforces Bluetooth permissions against the responsible app bundle; a standalone CLI subprocess inherits the parent terminal's TCC identity, whereas `Nothing Pilot.app` gets its own clean Bluetooth permission prompt.
 - **Included:** Dormant Notch Pill, Expanded 3-Tab Cockpit (Nothing monochrome/red-dot aesthetic), full Nothing/CMF hardware controls (Battery, ANC/Transparency, Ultra Bass, Dirac/EQ Presets, In-Ear, Low Latency, Find My Buds, A2 ANC Tap test), `MicLockManager` (CoreAudio anti-HFP guard), global shortcuts (`⌥⇧Space`, `⌥⇧A`), and a live CMF Buds Simulator toggle.
 
+### D-010: Nothing Design System v3.0 Redesign & Full Phase 1–3 Build (2026-12-05)
+- **Design Skill Installed:** Added `dominikmartn/nothing-design-skill` v3.0 under `.agents/skills/nothing-design/`.
+- **Design System Applied to Mac & Phone:** Strict OLED Dark (`#000000`) & Printed Technical Manual Light (`#F5F5F5`) dual-mode palettes, flat 1px borders, zero shadows/blur/gradients/spring, subtle ease-out (`200ms`), dot-matrix canvas motif, Three-Layer asymmetric hierarchy (oversized display numbers floating on canvas + compact metadata + ALL CAPS mono labels), mechanical Segmented Progress Bars, and Nothing Red (`#D71921`) strictly reserved for urgent signals.
+- **Full Stack Completed:**
+  - `macos/AgentBridge`: Local HTTP/JSON server (`:47321`), 4-tier Risk Classifier, Command Humanizer, Presence Detector, QR E2EE (`AES-256-GCM`), and LAN Mobile PWA asset server (`/mobile`).
+  - `macos/AudioEngine`: A1 Spatial Earcons (pure `AVAudioEngine` stereo chimes), free local `AVSpeechSynthesizer` TTS + 4s batching, `MPRemoteCommandCenter` Pinch-to-Approve controller, and Phase 2 local Voice Intent Parser.
+  - `tools/`: Claude Code hook (`claude-hook.sh`), `~/.claude/settings.json` installer (`install-claude-hooks.sh`), and `np-notify` CLI.
+  - `relay/`: Zero-knowledge Cloudflare Workers + Durable Objects E2EE relay (`worker.js`, `wrangler.toml`).
+  - `mobile/`: Nothing Design System v3.0 Mobile AFK Companion PWA (works on iOS Safari & Android Chrome with Doto/Space Grotesk/Space Mono, Dark/Light mode, Approve/Deny/Steer, and AFK phone TTS into Dual-Connected earbuds) + iOS `ActivityKit` Dynamic Island blueprint (`PilotLiveActivity.swift`).
+  - `macos/NothingPilotApp`: Full redesign integrating `NothingProtocol` + `AgentBridge` + `AudioEngine`, native QR code generator, and signed `Nothing Pilot.app`.
+
 ---
 
 ## Open Items / Blockers
 - [x] **GitHub Repo & Issues:** Created private repo `https://github.com/shivambhotika/nothing-pilot`, pushed `main`, and seeded Phase 1–3 GitHub Milestones & Epic Issues.
 - [x] **User Device Confirmation:** User has **CMF Buds** on hand for Phase 1 hardware testing.
-- [x] **Issue #1 (`[NP-1..4]`):** `NothingProtocol` Swift Package, 20-model Nothing/CMF catalog, RFCOMM + Mock transports, A2 ANC Tap, `nothing-cli`, and 7/7 unit tests passing.
-- [x] **Issue #2 (`[NP-5..8]`):** `Nothing Pilot.app` Notch Cockpit, Nothing X controls, `MicLockManager`, global hotkeys, and signed `.app` bundle build script.
-- [ ] **Next — Issue #3 (`[NP-9..12]`):** AI Agent Control Engine (local Unix socket/HTTP server, 4-tier Risk Classifier, Command Humanizer, Claude Code hook installer, live Agents tab).
+- [x] **Issue #1 (`[NP-1..4]`):** `NothingProtocol` Swift Package (7/7 tests passing).
+- [x] **Issue #2 (`[NP-5..8]`):** `Nothing Pilot.app` Notch Cockpit redesigned with Nothing Design System v3.0 + `MicLockManager`.
+- [x] **Issue #3 (`[NP-9..12]`):** `AgentBridge` Swift Package (4/4 tests passing) + Claude Code hooks + `np-notify`.
+- [x] **Issue #4 (`[NP-13..15]`):** `AudioEngine` Swift Package (3/3 tests passing) — A1 Spatial Earcons, A2 ANC Tap, Free Local TTS, Pinch-to-Approve.
+- [x] **Phase 2 & 3 Core (`#5..#9`):** Local Voice Intent Parser, Presence Handoff, QR E2EE, Cloudflare Worker Relay, Nothing-styled Mobile AFK PWA, and iOS `ActivityKit` blueprint.
 
 ---
 
@@ -72,3 +85,4 @@
 - **2026-12-04:** Created private GitHub repo `shivambhotika/nothing-pilot`, pushed `main`, and created Phase 1–3 Milestones, labels, and Epic Issues.
 - **2026-12-04:** Built `macos/NothingProtocol` (`Frame`, `Commands`, `DeviceCatalog`, `DeviceState`, `BluetoothTransport`, `NothingDeviceClient`, `nothing-cli`, and `NothingProtocolTests`) — 7/7 unit tests passing (`D-008`).
 - **2026-12-04:** Built `macos/NothingPilotApp` (`NotchWindowController`, `NotchCockpitView`, `PilotStore`, `MicLockManager`, `NothingTheme`, `build-app.sh`) and packaged `Nothing Pilot.app` (`D-009`).
+- **2026-12-05:** Installed `dominikmartn/nothing-design-skill` v3.0, redesigned Mac & Phone apps, built `AgentBridge`, `AudioEngine`, `tools/`, `relay/`, and `mobile/`, and verified full suite (`14/14` Swift unit tests + shell/JS checks + signed `Nothing Pilot.app`) (`D-010`).

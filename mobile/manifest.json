@@ -1,0 +1,9 @@
+{
+  "name": "Nothing Pilot AFK",
+  "short_name": "Pilot AFK",
+  "start_url": "/mobile",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "description": "Nothing Design System AFK AI Agent Companion"
+}

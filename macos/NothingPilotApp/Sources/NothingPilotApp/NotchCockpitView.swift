@@ -1,84 +1,90 @@
 import SwiftUI
+import CoreImage.CIFilterBuiltins
 import NothingProtocol
+import AgentBridge
+import AudioEngine
 
+/// MacBook Notch Cockpit redesigned strictly with Nothing Design System v3.0:
+/// - OLED Dark (#000000) & Printed Paper Light (#F5F5F5)
+/// - Three-Layer asymmetric hierarchy (oversized display metric, tight body, ALL CAPS mono labels)
+/// - Zero gradients, zero shadows, zero spring/bounce, max 16px radius, red #D71921 ONLY for urgent signals.
 public struct NotchCockpitView: View {
     @Bindable var store: PilotStore
     let onExpandChanged: (Bool) -> Void
 
+    @State private var steerDrafts: [String: String] = [:]
+    @State private var voiceCommandInput: String = ""
     @State private var isRingingLeft = false
     @State private var isRingingRight = false
+
+    private var p: NothingPalette { store.palette }
 
     public var body: some View {
         ZStack(alignment: .top) {
             if store.isExpanded {
                 expandedCockpit
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                    .transition(.opacity)
             } else {
                 dormantPill
                     .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(.spring(response: 0.24, dampingFraction: 0.84), value: store.isExpanded)
+        .animation(.easeOut(duration: 0.18), value: store.isExpanded)
     }
 
     // MARK: - Dormant Notch Pill
 
     private var dormantPill: some View {
-        HStack(spacing: 12) {
-            // Left wing: Agent status dot
+        let pendingCount = store.agentSnapshot.pendingApprovals.count
+        return HStack(spacing: 10) {
             HStack(spacing: 6) {
                 Circle()
-                    .fill(NothingTheme.safeGreen)
-                    .frame(width: 7, height: 7)
-                Text("PILOT")
-                    .font(NothingTheme.mono(10, weight: .bold))
-                    .foregroundStyle(NothingTheme.textPrimary)
+                    .fill(pendingCount > 0 ? p.accent : p.success)
+                    .frame(width: 6, height: 6)
+                Text(pendingCount > 0 ? String(format: "%02d REQ", pendingCount) : "PILOT")
+                    .font(NothingType.label(10, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(pendingCount > 0 ? p.accent : p.textDisplay)
             }
 
             Spacer(minLength: 36)
 
-            // Right wing: Earbuds battery + ANC badge
             HStack(spacing: 6) {
-                if let nc = store.deviceState.noiseControl {
-                    Image(systemName: nc.mode == .anc ? "earbuds" : (nc.mode == .transparency ? "waveform" : "speaker.slash"))
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(nc.mode == .anc ? NothingTheme.nothingRed : NothingTheme.textSecondary)
-                } else {
-                    Image(systemName: "earbuds")
-                        .font(.system(size: 10))
-                        .foregroundStyle(NothingTheme.textSecondary)
-                }
+                Text(ancShortCode)
+                    .font(NothingType.label(9))
+                    .tracking(0.6)
+                    .foregroundStyle(p.textSecondary)
 
                 if let level = store.deviceState.battery.lowestPrimaryLevel {
                     Text("\(level)%")
-                        .font(NothingTheme.mono(10, weight: .semibold))
-                        .foregroundStyle(level <= 15 ? NothingTheme.nothingRed : NothingTheme.textPrimary)
+                        .font(NothingType.label(10, weight: .bold))
+                        .foregroundStyle(level <= 15 ? p.accent : p.textDisplay)
                 } else {
-                    Text(store.deviceState.isConnected ? "SYNC" : "OFF")
-                        .font(NothingTheme.mono(9, weight: .medium))
-                        .foregroundStyle(NothingTheme.textSecondary)
+                    Text(store.deviceState.isConnected ? "SYNC" : "IDLE")
+                        .font(NothingType.label(9))
+                        .foregroundStyle(p.textDisabled)
                 }
             }
         }
         .padding(.horizontal, 14)
-        .frame(width: 248, height: 34)
+        .frame(width: 256, height: 34)
         .background(
             UnevenRoundedRectangle(
                 topLeadingRadius: 0,
-                bottomLeadingRadius: 16,
-                bottomTrailingRadius: 16,
+                bottomLeadingRadius: 14,
+                bottomTrailingRadius: 14,
                 topTrailingRadius: 0
             )
-            .fill(NothingTheme.obsidian)
+            .fill(p.black)
             .overlay(
                 UnevenRoundedRectangle(
                     topLeadingRadius: 0,
-                    bottomLeadingRadius: 16,
-                    bottomTrailingRadius: 16,
+                    bottomLeadingRadius: 14,
+                    bottomTrailingRadius: 14,
                     topTrailingRadius: 0
                 )
-                .stroke(NothingTheme.border, lineWidth: 0.75)
+                .stroke(pendingCount > 0 ? p.accent : p.borderVisible, lineWidth: 1)
             )
         )
         .contentShape(Rectangle())
@@ -92,494 +98,595 @@ public struct NotchCockpitView: View {
 
     private var expandedCockpit: some View {
         VStack(spacing: 0) {
-            // Top Header & Tab Switcher
             HStack(spacing: 8) {
-                HStack(spacing: 4) {
+                HStack(spacing: 2) {
                     ForEach(CockpitTab.allCases) { tab in
+                        let active = store.selectedTab == tab
                         Button {
                             store.selectedTab = tab
                         } label: {
                             Text(tab.rawValue)
-                                .font(NothingTheme.mono(10, weight: .bold))
-                                .foregroundStyle(store.selectedTab == tab ? NothingTheme.obsidian : NothingTheme.textSecondary)
+                                .font(NothingType.label(10, weight: active ? .bold : .regular))
+                                .tracking(0.8)
+                                .foregroundStyle(active ? p.black : p.textSecondary)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
-                                .background(
-                                    Capsule()
-                                        .fill(store.selectedTab == tab ? NothingTheme.textPrimary : Color.clear)
-                                )
+                                .background(Capsule().fill(active ? p.textDisplay : Color.clear))
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(3)
-                .background(Capsule().fill(NothingTheme.surface))
+                .padding(2)
+                .background(Capsule().fill(p.surface).overlay(Capsule().stroke(p.border, lineWidth: 1)))
 
                 Spacer()
+
+                Button {
+                    store.isDarkMode.toggle()
+                } label: {
+                    Text(store.isDarkMode ? "LIGHT" : "DARK")
+                        .font(NothingType.label(9))
+                        .tracking(0.8)
+                        .foregroundStyle(p.textSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
 
                 Button {
                     store.isExpanded = false
                     onExpandChanged(false)
                 } label: {
                     Image(systemName: "chevron.up")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(NothingTheme.textSecondary)
-                        .frame(width: 26, height: 26)
-                        .background(Circle().fill(NothingTheme.surface))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(p.textSecondary)
+                        .frame(width: 24, height: 24)
+                        .overlay(Circle().stroke(p.borderVisible, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 16)
             .padding(.top, 14)
-            .padding(.bottom, 10)
+            .padding(.bottom, 12)
 
-            DotDivider()
+            Rectangle().fill(p.border).frame(height: 1)
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 20) {
                     switch store.selectedTab {
-                    case .nothingX:
-                        nothingXTab
-                    case .agents:
-                        agentsTab
-                    case .audio:
-                        audioTab
+                    case .agents: agentsTab
+                    case .nothingX: nothingXTab
+                    case .audio: audioAndAFKTab
                     }
                 }
                 .padding(16)
             }
         }
-        .frame(width: 440, height: 360)
+        .frame(width: 460, height: 420)
         .background(
-            UnevenRoundedRectangle(
-                topLeadingRadius: 0,
-                bottomLeadingRadius: 24,
-                bottomTrailingRadius: 24,
-                topTrailingRadius: 0
+            ZStack {
+                p.black
+                DotMatrixBackground(dotColor: p.border)
+            }
+            .clipShape(
+                UnevenRoundedRectangle(
+                    topLeadingRadius: 0,
+                    bottomLeadingRadius: 16,
+                    bottomTrailingRadius: 16,
+                    topTrailingRadius: 0
+                )
             )
-            .fill(NothingTheme.obsidian)
             .overlay(
                 UnevenRoundedRectangle(
                     topLeadingRadius: 0,
-                    bottomLeadingRadius: 24,
-                    bottomTrailingRadius: 24,
+                    bottomLeadingRadius: 16,
+                    bottomTrailingRadius: 16,
                     topTrailingRadius: 0
                 )
-                .stroke(NothingTheme.border, lineWidth: 1)
+                .stroke(p.borderVisible, lineWidth: 1)
             )
         )
     }
 
-    // MARK: - Tab 2: Nothing X Hardware Controls
+    // MARK: - Tab 1: Agents
+
+    private var agentsTab: some View {
+        let pending = store.agentSnapshot.pendingApprovals
+        return VStack(alignment: .leading, spacing: 20) {
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("PENDING APPROVALS")
+                        .font(NothingType.label(10))
+                        .tracking(1.0)
+                        .foregroundStyle(p.textSecondary)
+                    Text(String(format: "%02d", pending.count))
+                        .font(NothingType.display(48))
+                        .foregroundStyle(pending.isEmpty ? p.textDisplay : p.accent)
+                }
+
+                Spacer()
+
+                VStack(alignment: .trailing, spacing: 6) {
+                    metaRow("SESSIONS", "\(store.agentSnapshot.sessions.count)")
+                    metaRow("PRESENCE", store.presenceState.rawValue)
+                    metaRow("STATUS", store.statusMessage)
+                }
+            }
+            .padding(.bottom, 12)
+            .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
+
+            if pending.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("[NO PENDING APPROVALS — AGENTS CLEAR]")
+                        .font(NothingType.label(10))
+                        .tracking(0.8)
+                        .foregroundStyle(p.textDisabled)
+
+                    HStack(spacing: 8) {
+                        actionPill("SIMULATE SAFE", filled: false) { store.simulateApproval(critical: false) }
+                        actionPill("SIMULATE CRITICAL", filled: false, isDanger: true) { store.simulateApproval(critical: true) }
+                    }
+                }
+            } else {
+                ForEach(pending) { item in
+                    approvalCard(item)
+                }
+            }
+
+            if !store.agentSnapshot.sessions.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("ACTIVE SESSIONS")
+                        .font(NothingType.label(10))
+                        .tracking(1.0)
+                        .foregroundStyle(p.textSecondary)
+
+                    ForEach(store.agentSnapshot.sessions) { session in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(session.agentName) · \(session.repoName)")
+                                    .font(NothingType.body(12, weight: .medium))
+                                    .foregroundStyle(p.textPrimary)
+                                Text(session.lastSummary.isEmpty ? session.status.rawValue.uppercased() : session.lastSummary)
+                                    .font(NothingType.label(9))
+                                    .foregroundStyle(p.textSecondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Text(session.status.rawValue.uppercased())
+                                .font(NothingType.label(9))
+                                .foregroundStyle(session.status == .errored ? p.accent : p.success)
+                        }
+                        .padding(.vertical, 6)
+                        .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func approvalCard(_ item: PendingApproval) -> some View {
+        let isCritical = item.riskTier == .critical
+        let isPinchLive = store.activePinchApprovalID == item.id
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("\(item.agentName.uppercased()) // \(item.repoName.uppercased())")
+                    .font(NothingType.label(9))
+                    .tracking(0.8)
+                    .foregroundStyle(p.textSecondary)
+                Spacer()
+                Text(item.riskTier.displayBadge)
+                    .font(NothingType.label(9, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(riskColor(item.riskTier))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(isCritical ? p.accentSubtle : Color.clear)
+                    .overlay(Capsule().stroke(riskColor(item.riskTier), lineWidth: 1))
+            }
+
+            Text(item.humanizedSummary)
+                .font(NothingType.body(13, weight: .medium))
+                .foregroundStyle(p.textDisplay)
+
+            Text(item.rawCommand)
+                .font(NothingType.label(10))
+                .foregroundStyle(p.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 6).fill(p.surfaceRaised))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.border, lineWidth: 1))
+
+            if isPinchLive {
+                Text("[PINCH WINDOW ACTIVE — 2× APPROVE • 3× DENY]")
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.success)
+            } else if !item.riskTier.allowsPinchApproval {
+                Text("[SCREEN REVIEW REQUIRED — PINCH BLOCKED]")
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.warning)
+            }
+
+            TextField("Optional steering instruction...", text: Binding(
+                get: { steerDrafts[item.id] ?? "" },
+                set: { steerDrafts[item.id] = $0 }
+            ))
+            .textFieldStyle(.plain)
+            .font(NothingType.body(12))
+            .foregroundStyle(p.textPrimary)
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 6).fill(p.black))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.borderVisible, lineWidth: 1))
+
+            HStack(spacing: 8) {
+                actionPill("DENY", filled: false, isDanger: true) {
+                    let note = steerDrafts.removeValue(forKey: item.id)
+                    store.deny(item.id, steer: note?.isEmpty == true ? nil : note)
+                }
+                actionPill(isCritical ? "CONFIRM CRITICAL" : "APPROVE", filled: true) {
+                    let note = steerDrafts.removeValue(forKey: item.id)
+                    store.approve(item.id, steer: note?.isEmpty == true ? nil : note)
+                }
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 12).fill(p.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(isCritical ? p.accent : p.borderVisible, lineWidth: 1))
+    }
+
+    // MARK: - Tab 2: Nothing X Hardware
 
     private var nothingXTab: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Connection & Battery Card
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(connectionDotColor)
-                            .frame(width: 7, height: 7)
-                        Text(store.deviceState.deviceName ?? "SCANNING NOTHING / CMF...")
-                            .font(NothingTheme.dotHeader(12))
-                            .foregroundStyle(NothingTheme.textPrimary)
-                    }
-                    if case .contention(_, let msg) = store.deviceState.connection {
-                        Text(msg)
-                            .font(NothingTheme.mono(9))
-                            .foregroundStyle(NothingTheme.amber)
-                    } else if let fw = store.deviceState.firmwareVersion {
-                        Text("FW \(fw) • \(store.useSimulator ? "SIMULATOR" : "RFCOMM LIVE")")
-                            .font(NothingTheme.mono(9))
-                            .foregroundStyle(NothingTheme.textSecondary)
-                    } else {
-                        Text(store.useSimulator ? "SIMULATOR MODE" : "CONNECT BUDS IN MAC BLUETOOTH")
-                            .font(NothingTheme.mono(9))
-                            .foregroundStyle(NothingTheme.textSecondary)
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(store.deviceState.deviceName?.uppercased() ?? "SCANNING HARDWARE")
+                        .font(NothingType.label(10))
+                        .tracking(1.0)
+                        .foregroundStyle(p.textSecondary)
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text(store.deviceState.battery.lowestPrimaryLevel.map { "\($0)" } ?? "--")
+                            .font(NothingType.display(48))
+                            .foregroundStyle(p.textDisplay)
+                        Text("%")
+                            .font(NothingType.label(12))
+                            .foregroundStyle(p.textSecondary)
                     }
                 }
 
                 Spacer()
 
-                Button("RECONNECT") {
-                    store.reconnect()
+                VStack(alignment: .trailing, spacing: 6) {
+                    metaRow("TRANSPORT", store.useSimulator ? "SIMULATOR" : "RFCOMM")
+                    metaRow("FIRMWARE", store.deviceState.firmwareVersion ?? "--")
+                    Button("RECONNECT") { store.reconnect() }
+                        .font(NothingType.label(9, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(p.interactive)
+                        .buttonStyle(.plain)
                 }
-                .font(NothingTheme.mono(9, weight: .bold))
-                .foregroundStyle(NothingTheme.textPrimary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(NothingTheme.surfaceElevated))
-                .buttonStyle(.plain)
             }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 14).fill(NothingTheme.surface))
+            .padding(.bottom, 12)
+            .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
 
-            // Battery Row
+            if case .contention(_, let msg) = store.deviceState.connection {
+                Text("[RFCOMM BUSY: \(msg)]")
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.warning)
+            }
+
             if store.deviceState.isConnected {
-                HStack(spacing: 8) {
-                    batteryTile(label: "LEFT", part: store.deviceState.battery.left)
-                    batteryTile(label: "RIGHT", part: store.deviceState.battery.right)
-                    batteryTile(label: "CASE", part: store.deviceState.battery.caseUnit)
+                HStack(spacing: 12) {
+                    segmentedBattery("LEFT", store.deviceState.battery.left)
+                    segmentedBattery("RIGHT", store.deviceState.battery.right)
+                    segmentedBattery("CASE", store.deviceState.battery.caseUnit)
                 }
 
-                // Noise Control
                 if let caps = store.deviceState.capabilities, caps.supportsANC || caps.supportsTransparency {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text("NOISE CONTROL")
-                                .font(NothingTheme.mono(9, weight: .bold))
-                                .foregroundStyle(NothingTheme.textSecondary)
+                                .font(NothingType.label(10))
+                                .tracking(1.0)
+                                .foregroundStyle(p.textSecondary)
                             Spacer()
                             if store.deviceState.noiseControl?.mode == .anc {
-                                Button("TEST ANC TAP") {
-                                    store.triggerANCTap()
-                                }
-                                .font(NothingTheme.mono(9, weight: .bold))
-                                .foregroundStyle(NothingTheme.nothingRed)
-                                .buttonStyle(.plain)
+                                Button("TEST ANC TAP") { store.triggerANCTap() }
+                                    .font(NothingType.label(9, weight: .bold))
+                                    .foregroundStyle(p.accent)
+                                    .buttonStyle(.plain)
                             }
                         }
 
                         HStack(spacing: 6) {
-                            noiseButton(title: "ANC", mode: .anc)
-                            noiseButton(title: "TRANSPARENCY", mode: .transparency)
-                            noiseButton(title: "OFF", mode: .off)
-                        }
-
-                        if store.deviceState.noiseControl?.mode == .anc, !caps.ancStrengths.isEmpty {
-                            HStack(spacing: 6) {
-                                ForEach(caps.ancStrengths, id: \.self) { strength in
-                                    ancStrengthPill(strength)
-                                }
-                                if caps.supportsAdaptiveANC {
-                                    ancStrengthPill(.adaptive)
-                                }
+                            modeSegment("ANC", active: store.deviceState.noiseControl?.mode == .anc) {
+                                store.setNoiseMode(.anc, strength: store.deviceState.noiseControl?.strength ?? .high)
+                            }
+                            modeSegment("TRANSPARENCY", active: store.deviceState.noiseControl?.mode == .transparency) {
+                                store.setNoiseMode(.transparency)
+                            }
+                            modeSegment("OFF", active: store.deviceState.noiseControl?.mode == .off) {
+                                store.setNoiseMode(.off)
                             }
                         }
                     }
                 }
 
-                // Ultra Bass / Bass Enhance
                 if let caps = store.deviceState.capabilities, caps.bassSteps > 0 {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             Text(caps.brand == .cmf ? "ULTRA BASS" : "BASS ENHANCE")
-                                .font(NothingTheme.mono(9, weight: .bold))
-                                .foregroundStyle(NothingTheme.textSecondary)
+                                .font(NothingType.label(10))
+                                .tracking(1.0)
+                                .foregroundStyle(p.textSecondary)
                             Spacer()
                             let isOn = store.deviceState.bass?.isEnabled ?? false
-                            Text(isOn ? "LEVEL \(store.deviceState.bass?.level ?? 1)" : "OFF")
-                                .font(NothingTheme.mono(9, weight: .bold))
-                                .foregroundStyle(isOn ? NothingTheme.nothingRed : NothingTheme.textSecondary)
+                            Text(isOn ? "LVL \(store.deviceState.bass?.level ?? 1)" : "OFF")
+                                .font(NothingType.label(10))
+                                .foregroundStyle(p.textPrimary)
                         }
-
                         HStack(spacing: 6) {
-                            bassPill(title: "OFF", enabled: false, level: 1)
+                            modeSegment("OFF", active: store.deviceState.bass?.isEnabled == false) {
+                                store.setBass(enabled: false, level: 1)
+                            }
                             let maxLevel = caps.bassSteps == 3 ? 2 : 5
                             ForEach(1...maxLevel, id: \.self) { lvl in
-                                bassPill(title: "\(lvl)", enabled: true, level: lvl)
-                            }
-                        }
-                    }
-                }
-
-                // EQ / Listening Mode Presets
-                if let caps = store.deviceState.capabilities {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(caps.brand == .cmf ? "DIRAC / EQ PRESETS" : "EQUALIZER")
-                            .font(NothingTheme.mono(9, weight: .bold))
-                            .foregroundStyle(NothingTheme.textSecondary)
-
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], spacing: 6) {
-                            ForEach(caps.eq.presets) { preset in
-                                let active = store.deviceState.eqPresetID == preset.id
-                                Button {
-                                    store.setEQPreset(id: preset.id)
-                                } label: {
-                                    Text(preset.label.uppercased())
-                                        .font(NothingTheme.mono(9, weight: .bold))
-                                        .lineLimit(1)
-                                        .foregroundStyle(active ? NothingTheme.obsidian : NothingTheme.textPrimary)
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 6)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 8)
-                                                .fill(active ? NothingTheme.textPrimary : NothingTheme.surface)
-                                        )
+                                modeSegment("\(lvl)", active: store.deviceState.bass?.isEnabled == true && store.deviceState.bass?.level == lvl) {
+                                    store.setBass(enabled: true, level: lvl)
                                 }
-                                .buttonStyle(.plain)
                             }
                         }
                     }
                 }
 
-                // Quick Toggles + Find My Buds
-                HStack(spacing: 8) {
-                    toggleChip(
-                        title: "LOW LATENCY",
-                        isOn: store.deviceState.lowLatencyEnabled ?? false
-                    ) {
+                if let caps = store.deviceState.capabilities {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(caps.brand == .cmf ? "DIRAC / EQ PRESETS" : "EQUALIZER")
+                            .font(NothingType.label(10))
+                            .tracking(1.0)
+                            .foregroundStyle(p.textSecondary)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 6)], spacing: 6) {
+                            ForEach(caps.eq.presets) { preset in
+                                modeSegment(preset.label.uppercased(), active: store.deviceState.eqPresetID == preset.id) {
+                                    store.setEQPreset(id: preset.id)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    modeSegment("LOW LAT", active: store.deviceState.lowLatencyEnabled == true) {
                         store.setLowLatency(!(store.deviceState.lowLatencyEnabled ?? false))
                     }
-
                     if store.deviceState.capabilities?.supportsInEarDetection == true {
-                        toggleChip(
-                            title: "IN-EAR",
-                            isOn: store.deviceState.inEarDetectionEnabled ?? false
-                        ) {
+                        modeSegment("IN-EAR", active: store.deviceState.inEarDetectionEnabled == true) {
                             store.setInEarDetection(!(store.deviceState.inEarDetectionEnabled ?? false))
                         }
                     }
-
-                    toggleChip(
-                        title: isRingingLeft ? "STOP L" : "RING L",
-                        isOn: isRingingLeft
-                    ) {
+                    modeSegment(isRingingLeft ? "STOP L" : "RING L", active: isRingingLeft) {
                         isRingingLeft.toggle()
                         store.ring(side: .left, on: isRingingLeft)
                     }
-
-                    toggleChip(
-                        title: isRingingRight ? "STOP R" : "RING R",
-                        isOn: isRingingRight
-                    ) {
+                    modeSegment(isRingingRight ? "STOP R" : "RING R", active: isRingingRight) {
                         isRingingRight.toggle()
                         store.ring(side: .right, on: isRingingRight)
                     }
                 }
             }
 
-            // Desktop Superpowers Row
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("MIC-LOCK (ANTI-HFP GUARD)")
-                        .font(NothingTheme.mono(9, weight: .bold))
-                        .foregroundStyle(NothingTheme.textPrimary)
-                    Text("Locked to: \(store.lockedMicName)")
-                        .font(NothingTheme.mono(9))
-                        .foregroundStyle(NothingTheme.textSecondary)
-                }
-                Spacer()
-                Toggle("", isOn: $store.micLockEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(NothingTheme.nothingRed)
-            }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 12).fill(NothingTheme.surface))
-
-            // Hardware Simulator Toggle
-            HStack {
-                Text("CMF BUDS SIMULATOR MODE")
-                    .font(NothingTheme.mono(9, weight: .medium))
-                    .foregroundStyle(NothingTheme.textSecondary)
-                Spacer()
-                Toggle("", isOn: Binding(
+            VStack(spacing: 10) {
+                settingRow("MIC-LOCK (ANTI-HFP)", detail: store.lockedMicName, isOn: $store.micLockEnabled)
+                settingRow("CMF BUDS SIMULATOR", detail: "Hardware-free UI preview", isOn: Binding(
                     get: { store.useSimulator },
                     set: { store.toggleSimulator($0) }
                 ))
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .tint(NothingTheme.nothingRed)
             }
-            .padding(.horizontal, 4)
         }
     }
 
-    // MARK: - Tab 1: Agents (Preview — wired in Issue #3)
+    // MARK: - Tab 3: Audio, Voice & Mobile AFK Pairing
 
-    private var agentsTab: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("AI AGENT COCKPIT")
-                        .font(NothingTheme.dotHeader(12))
-                        .foregroundStyle(NothingTheme.textPrimary)
-                    Text("Claude Code, Codex & MCP bridge — Issue #3 next")
-                        .font(NothingTheme.mono(10))
-                        .foregroundStyle(NothingTheme.textSecondary)
-                }
-                Spacer()
-                Circle()
-                    .fill(NothingTheme.safeGreen)
-                    .frame(width: 8, height: 8)
-            }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 14).fill(NothingTheme.surface))
-
-            VStack(alignment: .leading, spacing: 6) {
+    private var audioAndAFKTab: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text("EARBUD SIGNALING MODE")
-                    .font(NothingTheme.mono(9, weight: .bold))
-                    .foregroundStyle(NothingTheme.textSecondary)
+                    .font(NothingType.label(10))
+                    .tracking(1.0)
+                    .foregroundStyle(p.textSecondary)
                 HStack(spacing: 6) {
                     ForEach(EarbudAudioMode.allCases) { mode in
-                        Button {
+                        modeSegment(mode.rawValue, active: store.audioMode == mode) {
                             store.audioMode = mode
-                        } label: {
-                            Text(mode.rawValue.uppercased())
-                                .font(NothingTheme.mono(9, weight: .bold))
-                                .foregroundStyle(store.audioMode == mode ? NothingTheme.obsidian : NothingTheme.textPrimary)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 7)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 8)
-                                        .fill(store.audioMode == mode ? NothingTheme.textPrimary : NothingTheme.surface)
-                                )
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
-        }
-    }
 
-    // MARK: - Tab 3: Audio & AFK
-
-    private var audioTab: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            toggleRow(title: "A1: SPATIAL EARCONS", subtitle: "Left = Done • Right = Approval • Center = Risk", isOn: $store.spatialEarconsEnabled)
-            toggleRow(title: "A2: PHYSICAL ANC TAP", subtitle: "Brief 1.5s Transparency pulse on urgent approval", isOn: $store.physicalANCTapEnabled)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("LOCAL FREE TTS ENGINE")
-                    .font(NothingTheme.mono(9, weight: .bold))
-                    .foregroundStyle(NothingTheme.textPrimary)
-                Text("macOS Neural AVSpeechSynthesizer (Default) • Kokoro-82M (Phase 2)")
-                    .font(NothingTheme.mono(9))
-                    .foregroundStyle(NothingTheme.textSecondary)
+            VStack(spacing: 10) {
+                settingRow("A1: SPATIAL EARCONS", detail: "L = Done • R = Approval • C = Risk", isOn: $store.spatialEarconsEnabled)
+                settingRow("A2: PHYSICAL ANC TAP", detail: "1.5s Transparency pulse on approval", isOn: $store.physicalANCTapEnabled)
+                settingRow("FORCE PHONE AFK MODE", detail: "Route alerts to Phone Companion", isOn: $store.forcePhoneMode)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack(spacing: 6) {
+                actionPill("EARCON L", filled: false) { store.playTestEarcon(.agentDoneLeft) }
+                actionPill("EARCON R", filled: false) { store.playTestEarcon(.approvalRight) }
+                actionPill("TEST LOCAL TTS", filled: false) { store.testLocalTTS() }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("VOICE STEERING INTENT (LOCAL)")
+                    .font(NothingType.label(10))
+                    .tracking(1.0)
+                    .foregroundStyle(p.textSecondary)
+                HStack(spacing: 6) {
+                    TextField("Try: 'status', 'approve all safe', 'tell Claude to use Postgres'", text: $voiceCommandInput)
+                        .textFieldStyle(.plain)
+                        .font(NothingType.body(12))
+                        .foregroundStyle(p.textPrimary)
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(p.surface))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.borderVisible, lineWidth: 1))
+                    Button("RUN") {
+                        store.handleVoiceTranscript(voiceCommandInput)
+                        voiceCommandInput = ""
+                    }
+                    .font(NothingType.label(10, weight: .bold))
+                    .foregroundStyle(p.black)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(p.textDisplay))
+                    .buttonStyle(.plain)
+                }
+            }
+
+            HStack(spacing: 14) {
+                if let qr = generateQRCode(from: store.pairing.localCompanionURL) {
+                    Image(nsImage: qr)
+                        .interpolation(.none)
+                        .resizable()
+                        .frame(width: 84, height: 84)
+                        .padding(6)
+                        .background(Color.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("PHONE COMPANION (QR)")
+                        .font(NothingType.label(10, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(p.textDisplay)
+                    Text("Scan on same Wi-Fi to open Nothing Pilot AFK on iOS or Android. E2EE key embedded.")
+                        .font(NothingType.body(11))
+                        .foregroundStyle(p.textSecondary)
+                    Text("ID: \(store.pairing.deviceID) • :\(store.pairing.port)/mobile")
+                        .font(NothingType.label(9))
+                        .foregroundStyle(p.textDisabled)
+                }
+            }
             .padding(12)
-            .background(RoundedRectangle(cornerRadius: 12).fill(NothingTheme.surface))
+            .background(RoundedRectangle(cornerRadius: 12).fill(p.surface))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(p.borderVisible, lineWidth: 1))
         }
     }
 
-    // MARK: - Helpers
+    // MARK: - Components
 
-    private var connectionDotColor: Color {
-        switch store.deviceState.connection {
-        case .connected: return NothingTheme.safeGreen
-        case .contention: return NothingTheme.amber
-        case .scanning: return NothingTheme.textSecondary
-        case .disconnected: return NothingTheme.nothingRed
+    private var ancShortCode: String {
+        switch store.deviceState.noiseControl?.mode {
+        case .anc: return "ANC"
+        case .transparency: return "TRN"
+        case .off: return "OFF"
+        case nil: return "—"
         }
     }
 
-    private func batteryTile(label: String, part: BatteryPart?) -> some View {
-        VStack(spacing: 4) {
+    private func metaRow(_ label: String, _ value: String) -> some View {
+        HStack(spacing: 8) {
             Text(label)
-                .font(NothingTheme.mono(8, weight: .bold))
-                .foregroundStyle(NothingTheme.textSecondary)
-            if let part {
-                HStack(spacing: 2) {
-                    Text("\(part.level)%")
-                        .font(NothingTheme.mono(13, weight: .bold))
-                        .foregroundStyle(part.level <= 15 ? NothingTheme.nothingRed : NothingTheme.textPrimary)
-                    if part.isCharging {
-                        Image(systemName: "bolt.fill")
-                            .font(.system(size: 9))
-                            .foregroundStyle(NothingTheme.safeGreen)
-                    }
-                }
-            } else {
-                Text("—")
-                    .font(NothingTheme.mono(13))
-                    .foregroundStyle(NothingTheme.textSecondary)
+                .font(NothingType.label(9))
+                .tracking(0.6)
+                .foregroundStyle(p.textSecondary)
+            Text(value)
+                .font(NothingType.label(10, weight: .bold))
+                .foregroundStyle(p.textPrimary)
+                .lineLimit(1)
+        }
+    }
+
+    private func segmentedBattery(_ label: String, _ part: BatteryPart?) -> some View {
+        let level = part?.level ?? 0
+        let segments = part == nil ? 0 : Int((Double(level) / 10.0).rounded())
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(label)
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.textSecondary)
+                Spacer()
+                Text(part.map { "\($0.level)%" } ?? "--")
+                    .font(NothingType.label(10, weight: .bold))
+                    .foregroundStyle(level > 0 && level <= 15 ? p.accent : p.textDisplay)
             }
+            SegmentedBar(
+                filledSegments: segments,
+                totalSegments: 10,
+                activeColor: (level > 0 && level <= 15) ? p.accent : p.textDisplay,
+                emptyColor: p.borderVisible
+            )
         }
+        .padding(10)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 10).fill(NothingTheme.surface))
+        .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
     }
 
-    private func noiseButton(title: String, mode: NoiseControlMode) -> some View {
-        let active = store.deviceState.noiseControl?.mode == mode
-        return Button {
-            store.setNoiseMode(mode, strength: store.deviceState.noiseControl?.strength ?? .high)
-        } label: {
-            Text(title)
-                .font(NothingTheme.mono(9, weight: .bold))
-                .foregroundStyle(active ? .white : NothingTheme.textPrimary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 7)
-                .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(active ? NothingTheme.nothingRed : NothingTheme.surface)
-                )
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func ancStrengthPill(_ strength: ANCStrength) -> some View {
-        let active = store.deviceState.noiseControl?.strength == strength
-        return Button {
-            store.setNoiseMode(.anc, strength: strength)
-        } label: {
-            Text(strength.rawValue.uppercased())
-                .font(NothingTheme.mono(8, weight: .bold))
-                .foregroundStyle(active ? NothingTheme.obsidian : NothingTheme.textSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
-                .background(
-                    Capsule()
-                        .fill(active ? NothingTheme.textPrimary : NothingTheme.surface)
-                )
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func bassPill(title: String, enabled: Bool, level: Int) -> some View {
-        let current = store.deviceState.bass
-        let active = enabled ? (current?.isEnabled == true && current?.level == level) : (current?.isEnabled == false)
-        return Button {
-            store.setBass(enabled: enabled, level: level)
-        } label: {
-            Text(title)
-                .font(NothingTheme.mono(9, weight: .bold))
-                .foregroundStyle(active ? NothingTheme.obsidian : NothingTheme.textPrimary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(active ? NothingTheme.textPrimary : NothingTheme.surface)
-                )
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func toggleChip(title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+    private func modeSegment(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(NothingTheme.mono(8, weight: .bold))
-                .foregroundStyle(isOn ? .white : NothingTheme.textSecondary)
+                .font(NothingType.label(9, weight: active ? .bold : .regular))
+                .tracking(0.6)
+                .lineLimit(1)
+                .foregroundStyle(active ? p.black : p.textPrimary)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 7)
-                .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(isOn ? NothingTheme.nothingRed : NothingTheme.surface)
-                )
+                .background(RoundedRectangle(cornerRadius: 6).fill(active ? p.textDisplay : p.surface))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(active ? p.textDisplay : p.borderVisible, lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
 
-    private func toggleRow(title: String, subtitle: String, isOn: Binding<Bool>) -> some View {
+    private func actionPill(_ title: String, filled: Bool, isDanger: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(NothingType.label(9, weight: .bold))
+                .tracking(0.8)
+                .foregroundStyle(filled ? p.black : (isDanger ? p.accent : p.textPrimary))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(filled ? p.textDisplay : Color.clear))
+                .overlay(Capsule().stroke(isDanger ? p.accent : (filled ? p.textDisplay : p.borderVisible), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func settingRow(_ title: String, detail: String, isOn: Binding<Bool>) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(NothingTheme.mono(9, weight: .bold))
-                    .foregroundStyle(NothingTheme.textPrimary)
-                Text(subtitle)
-                    .font(NothingTheme.mono(9))
-                    .foregroundStyle(NothingTheme.textSecondary)
+                    .font(NothingType.label(10, weight: .bold))
+                    .tracking(0.6)
+                    .foregroundStyle(p.textPrimary)
+                Text(detail)
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.textSecondary)
             }
             Spacer()
             Toggle("", isOn: isOn)
                 .labelsHidden()
                 .toggleStyle(.switch)
-                .tint(NothingTheme.nothingRed)
+                .tint(p.accent)
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12).fill(NothingTheme.surface))
+        .padding(.vertical, 8)
+        .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
+    }
+
+    private func riskColor(_ tier: RiskTier) -> Color {
+        switch tier {
+        case .safe: return p.success
+        case .standard: return p.textPrimary
+        case .elevated: return p.warning
+        case .critical: return p.accent
+        }
+    }
+
+    private func generateQRCode(from string: String) -> NSImage? {
+        let context = CIContext()
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(string.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: 6, y: 6))
+        guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+        return NSImage(cgImage: cgImage, size: NSSize(width: 84, height: 84))
     }
 }

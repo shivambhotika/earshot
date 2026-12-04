@@ -2,6 +2,8 @@ import Foundation
 import SwiftUI
 import Observation
 import NothingProtocol
+import AgentBridge
+import AudioEngine
 
 public enum CockpitTab: String, CaseIterable, Identifiable {
     case agents = "AGENTS"
@@ -12,9 +14,9 @@ public enum CockpitTab: String, CaseIterable, Identifiable {
 }
 
 public enum EarbudAudioMode: String, CaseIterable, Identifiable {
-    case silent = "Silent"
-    case earcons = "Earcons"
-    case fullTTS = "TTS + Pinch"
+    case silent = "SILENT"
+    case earcons = "EARCONS"
+    case fullTTS = "TTS + PINCH"
 
     public var id: String { rawValue }
 }
@@ -22,83 +24,105 @@ public enum EarbudAudioMode: String, CaseIterable, Identifiable {
 @MainActor
 @Observable
 public final class PilotStore {
+    // Hardware state
     public var deviceState = NothingDeviceState()
-    public var isExpanded = false
-    public var selectedTab: CockpitTab = .nothingX
     public var useSimulator = false
 
-    // Desktop enhancements
+    // UI state (Nothing Design System v3.0 — Dark & Light both first-class)
+    public var isDarkMode = true
+    public var isExpanded = false
+    public var selectedTab: CockpitTab = .agents
+
+    // Agent Bridge state
+    public var agentSnapshot = AgentBridgeSnapshot()
+    public var activePinchApprovalID: String?
+    public var statusMessage: String = "[BRIDGE :47321 READY]"
+
+    // Desktop & Audio UX settings
     public var micLockEnabled = true {
         didSet { micLock.isEnabled = micLockEnabled }
     }
-    public var lockedMicName: String {
-        micLock.lockedMicName ?? "MacBook Mic"
-    }
+    public var lockedMicName: String { micLock.lockedMicName ?? "MacBook Mic" }
 
-    // Audio / Agent UX settings (wired in Issues #3 & #4)
     public var audioMode: EarbudAudioMode = .fullTTS
     public var spatialEarconsEnabled = true
     public var physicalANCTapEnabled = true
+    public var forcePhoneMode = false
+    public var presenceState: PresenceState = .atDesk
+
+    // Pairing credentials (E2EE QR)
+    public let pairing: PairingCredentials
 
     private var client: NothingDeviceClient
     private let micLock = MicLockManager()
+    private let agentServer: AgentBridgeServer
+    private let earcons = SpatialEarconEngine()
+    private let tts = LocalTTSEngine()
+    private let pinch = PinchApprovalController()
+    private var presenceTimer: Timer?
+
+    public var palette: NothingPalette { NothingPalette(isDark: isDarkMode) }
 
     public init(useSimulator: Bool = false) {
         self.useSimulator = useSimulator
+        self.pairing = PairingCredentials(port: 47321)
+
+        // Locate sibling mobile/ directory for LAN PWA serving
+        let repoMobileURL = Self.discoverMobileDirectory()
+        self.agentServer = AgentBridgeServer(port: 47321, mobileAssetsDirectory: repoMobileURL)
+
         if useSimulator {
             self.client = NothingDeviceClient(transport: MockNothingTransport(deviceName: "CMF Buds"))
         } else {
             self.client = NothingDeviceClient(transport: IOBluetoothRFCOMMTransport())
         }
+
         bindClient()
+        bindAgentBridge()
+        bindPinchController()
+
         micLock.start()
         client.start()
+
+        do {
+            try agentServer.start()
+            statusMessage = "[BRIDGE :47321 LIVE]"
+        } catch {
+            statusMessage = "[BRIDGE ERR: \(error.localizedDescription)]"
+        }
+
+        presenceTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.presenceState = PresenceDetector.evaluate(
+                    earbudsConnectedToMac: self.deviceState.isConnected,
+                    forcePhoneMode: self.forcePhoneMode
+                )
+            }
+        }
     }
+
+    // MARK: - Hardware Controls
 
     public func toggleSimulator(_ enabled: Bool) {
         guard enabled != useSimulator else { return }
         useSimulator = enabled
         client.stop()
-        if enabled {
-            client = NothingDeviceClient(transport: MockNothingTransport(deviceName: "CMF Buds"))
-        } else {
-            client = NothingDeviceClient(transport: IOBluetoothRFCOMMTransport())
-        }
+        client = enabled
+            ? NothingDeviceClient(transport: MockNothingTransport(deviceName: "CMF Buds"))
+            : NothingDeviceClient(transport: IOBluetoothRFCOMMTransport())
         bindClient()
         client.start()
     }
 
-    public func reconnect() {
-        client.reconnect()
-    }
-
-    public func setNoiseMode(_ mode: NoiseControlMode, strength: ANCStrength = .high) {
-        client.setNoiseMode(mode, strength: strength)
-    }
-
-    public func triggerANCTap() {
-        client.triggerANCTap(duration: 1.5)
-    }
-
-    public func setBass(enabled: Bool, level: Int) {
-        client.setBass(enabled: enabled, level: level)
-    }
-
-    public func setEQPreset(id: UInt8) {
-        client.setEQPreset(id: id)
-    }
-
-    public func setInEarDetection(_ enabled: Bool) {
-        client.setInEarDetection(enabled)
-    }
-
-    public func setLowLatency(_ enabled: Bool) {
-        client.setLowLatency(enabled)
-    }
-
-    public func ring(side: RingSide, on: Bool) {
-        client.ring(side: side, on: on)
-    }
+    public func reconnect() { client.reconnect() }
+    public func setNoiseMode(_ mode: NoiseControlMode, strength: ANCStrength = .high) { client.setNoiseMode(mode, strength: strength) }
+    public func triggerANCTap() { client.triggerANCTap(duration: 1.5) }
+    public func setBass(enabled: Bool, level: Int) { client.setBass(enabled: enabled, level: level) }
+    public func setEQPreset(id: UInt8) { client.setEQPreset(id: id) }
+    public func setInEarDetection(_ enabled: Bool) { client.setInEarDetection(enabled) }
+    public func setLowLatency(_ enabled: Bool) { client.setLowLatency(enabled) }
+    public func ring(side: RingSide, on: Bool) { client.ring(side: side, on: on) }
 
     public func cycleNoiseMode() {
         let current = deviceState.noiseControl?.mode ?? .off
@@ -109,11 +133,180 @@ public final class PilotStore {
         }
     }
 
+    // MARK: - Agent & Audio Actions
+
+    public func approve(_ id: String, steer: String? = nil, by: String = "mac") {
+        pinch.cancelWindow()
+        activePinchApprovalID = nil
+        agentServer.resolveApproval(id: id, resolution: .allow, steerMessage: steer, decidedBy: by)
+        if spatialEarconsEnabled { earcons.play(.approvedClick) }
+        statusMessage = "[APPROVED BY \(by.uppercased())]"
+    }
+
+    public func deny(_ id: String, steer: String? = nil, by: String = "mac") {
+        pinch.cancelWindow()
+        activePinchApprovalID = nil
+        agentServer.resolveApproval(id: id, resolution: .deny, steerMessage: steer, decidedBy: by)
+        if spatialEarconsEnabled { earcons.play(.deniedTick) }
+        statusMessage = "[DENIED BY \(by.uppercased())]"
+    }
+
+    public func simulateApproval(critical: Bool) {
+        if critical {
+            agentServer.enqueueApproval(
+                sessionID: "sim-claude-1",
+                agentName: "Claude Code",
+                repoName: "nothing-pilot",
+                toolName: "Bash",
+                command: "rm -rf ./dist && git push origin main --force"
+            )
+        } else {
+            agentServer.enqueueApproval(
+                sessionID: "sim-claude-1",
+                agentName: "Claude Code",
+                repoName: "nothing-pilot",
+                toolName: "Bash",
+                command: "swift test"
+            )
+        }
+    }
+
+    public func playTestEarcon(_ cue: EarconCue) {
+        earcons.play(cue)
+    }
+
+    public func testLocalTTS() {
+        tts.speakNow("Nothing Pilot local voice ready. Zero cloud APIs.")
+    }
+
+    public func handleVoiceTranscript(_ transcript: String) {
+        let intent = VoiceIntentParser.parse(transcript)
+        switch intent {
+        case .status:
+            let pending = agentSnapshot.pendingApprovals.count
+            let active = agentSnapshot.sessions.count
+            let msg = "\(active) sessions active, \(pending) approvals pending."
+            tts.speakNow(msg, interrupt: true)
+            statusMessage = "[VOICE: STATUS]"
+        case .approve:
+            if let first = agentSnapshot.pendingApprovals.first, first.riskTier.allowsVoiceApproval {
+                approve(first.id, by: "voice")
+                tts.speakNow("Approved.", interrupt: true)
+            } else {
+                tts.speakNow("High-risk action requires screen approval.", interrupt: true)
+                statusMessage = "[VOICE BLOCKED: HIGH RISK]"
+            }
+        case .deny:
+            if let first = agentSnapshot.pendingApprovals.first {
+                deny(first.id, by: "voice")
+                tts.speakNow("Denied.", interrupt: true)
+            }
+        case .approveAllSafe:
+            let count = agentServer.approveAllSafe(decidedBy: "voice")
+            tts.speakNow("Approved \(count) safe requests.", interrupt: true)
+            statusMessage = "[APPROVED \(count) SAFE]"
+        case .steer(_, let instruction):
+            if let first = agentSnapshot.pendingApprovals.first {
+                approve(first.id, steer: instruction, by: "voice")
+                tts.speakNow("Steering sent.", interrupt: true)
+            }
+        case .unknown(let raw):
+            statusMessage = "[VOICE UNMATCHED: \(raw)]"
+        }
+    }
+
+    // MARK: - Private Wiring
+
     private func bindClient() {
         client.onStateChange = { [weak self] newState in
             Task { @MainActor [weak self] in
                 self?.deviceState = newState
             }
         }
+    }
+
+    private func bindAgentBridge() {
+        agentServer.onEvent = { [weak self] event in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                switch event {
+                case .snapshotUpdated(let snap):
+                    self.agentSnapshot = snap
+                case .approvalRequested(let approval):
+                    self.handleIncomingApproval(approval)
+                case .approvalResolved:
+                    self.activePinchApprovalID = nil
+                case .agentCompleted(let agent, let repo, _):
+                    if self.audioMode != .silent && self.presenceState == .atDesk {
+                        if self.spatialEarconsEnabled { self.earcons.play(.agentDoneLeft) }
+                        if self.audioMode == .fullTTS {
+                            self.tts.announceCompletion(agentName: agent, repoName: repo)
+                        }
+                    }
+                case .agentErrored(let agent, let repo, _):
+                    if self.audioMode != .silent && self.presenceState == .atDesk {
+                        if self.spatialEarconsEnabled { self.earcons.play(.riskCenter) }
+                        if self.audioMode == .fullTTS {
+                            self.tts.speakNow("Error in \(repo) from \(agent).")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func handleIncomingApproval(_ approval: PendingApproval) {
+        guard presenceState == .atDesk else {
+            statusMessage = "[ROUTED TO PHONE AFK]"
+            return
+        }
+
+        let isHighRisk = approval.riskTier == .elevated || approval.riskTier == .critical
+        if self.audioMode != .silent {
+            if spatialEarconsEnabled {
+                earcons.play(isHighRisk ? .riskCenter : .approvalRight)
+            }
+            if physicalANCTapEnabled && deviceState.isConnected {
+                client.triggerANCTap(duration: isHighRisk ? 2.0 : 1.5)
+            }
+            if audioMode == .fullTTS {
+                tts.speakNow(approval.humanizedSummary, interrupt: isHighRisk)
+            }
+        }
+
+        if approval.riskTier.allowsPinchApproval && audioMode == .fullTTS {
+            activePinchApprovalID = approval.id
+            pinch.beginWindow(for: approval.id, duration: 15.0)
+        }
+    }
+
+    private func bindPinchController() {
+        pinch.onAction = { [weak self] action in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                switch action {
+                case .approve(let id):
+                    self.approve(id, by: "pinch")
+                    self.tts.speakNow("Approved.", interrupt: true)
+                case .deny(let id):
+                    self.deny(id, by: "pinch")
+                    self.tts.speakNow("Denied.", interrupt: true)
+                case .readDetails(let id):
+                    if let item = self.agentSnapshot.pendingApprovals.first(where: { $0.id == id }) {
+                        self.tts.speakNow("Command: \(item.rawCommand)", interrupt: true)
+                    }
+                case .timedOut:
+                    self.activePinchApprovalID = nil
+                }
+            }
+        }
+    }
+
+    private static func discoverMobileDirectory() -> URL? {
+        let candidates = [
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("mobile"),
+            URL(fileURLWithPath: "/Users/shivambhotika/Desktop/antigravity projects/nothing-pilot/mobile")
+        ]
+        return candidates.first { FileManager.default.fileExists(atPath: $0.appendingPathComponent("index.html").path) }
     }
 }

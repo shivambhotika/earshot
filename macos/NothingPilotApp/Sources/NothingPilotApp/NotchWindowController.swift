@@ -1,13 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// Borderless, floating NSPanel anchored flush to the MacBook notch (or top-center on external displays).
+/// Borderless, flat NSPanel anchored flush to the MacBook notch (Nothing Design System v3.0: no shadows, ease-out only).
 @MainActor
 public final class NotchWindowController {
     private let panel: NSPanel
     private let store: PilotStore
-    private let collapsedSize = NSSize(width: 248, height: 34)
-    private let expandedSize = NSSize(width: 440, height: 360)
+    private let collapsedSize = NSSize(width: 256, height: 34)
+    private let expandedSize = NSSize(width: 460, height: 420)
 
     public init(store: PilotStore) {
         self.store = store
@@ -21,7 +21,7 @@ public final class NotchWindowController {
         panel.level = .statusBar
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         panel.isMovable = false
         panel.hidesOnDeactivate = false
@@ -56,14 +56,13 @@ public final class NotchWindowController {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         let frame = screen.frame
         let x = frame.midX - (size.width / 2.0)
-        // Flush with the top edge of the screen so it merges seamlessly with the MacBook notch.
         let y = frame.maxY - size.height
         let targetRect = NSRect(x: x, y: y, width: size.width, height: size.height)
 
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.22
-                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                ctx.duration = 0.20
+                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1.0)
                 panel.animator().setFrame(targetRect, display: true)
             }
         } else {
