@@ -1,21 +1,22 @@
 package com.nothingpilot.mobile;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
-import android.view.Gravity;
 import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
-import android.widget.EditText;
 import android.widget.LinearLayout;
 import java.util.Locale;
 
@@ -23,20 +24,38 @@ import java.util.Locale;
  * Nothing Pilot — Native Android AFK Companion
  * OLED Black (#000000), connects directly to Mac AgentBridge (:47321/mobile),
  * supports Chrome intent:// extras + nothingpilot://pair deep links,
- * and exposes native Android TextToSpeech + app version to the WebView.
+ * shows a dedicated first-launch pairing screen when opened without a saved key,
+ * and exposes native Android TextToSpeech + PackageManager version to the WebView.
  */
 public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
     private static final String PREFS = "nothing_pilot_prefs";
     private static final String KEY_HOST = "mac_host";
     private static final String KEY_PAIRING = "pairing_key";
-    private static final String DEFAULT_HOST = "192.168.0.8:47321";
-    private static final String APP_VERSION_NAME = "1.0.1";
-    private static final int APP_VERSION_CODE = 2;
 
     private WebView webView;
-    private EditText hostInput;
     private TextToSpeech tts;
     private boolean ttsReady = false;
+
+    public static String resolveVersionName(Context ctx) {
+        try {
+            PackageInfo info = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            if (info.versionName != null && !info.versionName.isEmpty()) {
+                return info.versionName;
+            }
+        } catch (Exception ignored) {}
+        return "1.0.1";
+    }
+
+    public static int resolveVersionCode(Context ctx) {
+        try {
+            PackageInfo info = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            if (Build.VERSION.SDK_INT >= 28) {
+                return (int) info.getLongVersionCode();
+            }
+            return info.versionCode;
+        } catch (Exception ignored) {}
+        return 2;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -49,51 +68,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         applyPairingFromIntent(getIntent(), prefs);
-        String savedHost = prefs.getString(KEY_HOST, DEFAULT_HOST);
-
-        maybeStartWatcher(prefs);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.BLACK);
-
-        // Minimal Nothing-styled Mac Host Bar
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setBackgroundColor(Color.parseColor("#0A0A0A"));
-        bar.setPadding(24, 18, 24, 18);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-
-        hostInput = new EditText(this);
-        hostInput.setText(savedHost);
-        hostInput.setTextColor(Color.parseColor("#E8E8E8"));
-        hostInput.setHint("Mac IP:47321");
-        hostInput.setHintTextColor(Color.parseColor("#666666"));
-        hostInput.setTypeface(Typeface.MONOSPACE);
-        hostInput.setTextSize(12);
-        hostInput.setSingleLine(true);
-        hostInput.setBackgroundColor(Color.parseColor("#111111"));
-        hostInput.setPadding(20, 14, 20, 14);
-        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        bar.addView(hostInput, inputParams);
-
-        Button connectBtn = new Button(this);
-        connectBtn.setText("LINK");
-        connectBtn.setTextColor(Color.BLACK);
-        connectBtn.setBackgroundColor(Color.WHITE);
-        connectBtn.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        connectBtn.setTextSize(11);
-        LinearLayout.LayoutParams btnParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        btnParams.setMargins(16, 0, 0, 0);
-        connectBtn.setOnClickListener(v -> {
-            String target = hostInput.getText().toString().trim();
-            if (!target.isEmpty()) {
-                prefs.edit().putString(KEY_HOST, target).apply();
-                loadHost(target);
-            }
-        });
-        bar.addView(connectBtn, btnParams);
-        root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.BLACK);
@@ -103,10 +81,11 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         webView.setWebViewClient(new WebViewClient());
         webView.addJavascriptInterface(new PilotBridge(), "AndroidPilot");
 
-        root.addView(webView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(webView, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
 
-        loadHost(savedHost);
+        routeCurrentState(prefs);
     }
 
     @Override
@@ -115,11 +94,19 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         setIntent(intent);
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         if (applyPairingFromIntent(intent, prefs)) {
-            String updatedHost = prefs.getString(KEY_HOST, DEFAULT_HOST);
-            if (hostInput != null) hostInput.setText(updatedHost);
-            maybeStartWatcher(prefs);
-            loadHost(updatedHost);
+            routeCurrentState(prefs);
         }
+    }
+
+    private void routeCurrentState(SharedPreferences prefs) {
+        String host = prefs.getString(KEY_HOST, "");
+        String key = prefs.getString(KEY_PAIRING, "");
+        if (host.isEmpty() || key.isEmpty()) {
+            showFirstLaunchPairScreen();
+            return;
+        }
+        maybeStartWatcher(prefs);
+        loadHost(host, key);
     }
 
     private boolean applyPairingFromIntent(Intent intent, SharedPreferences prefs) {
@@ -164,23 +151,59 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     }
 
     private void maybeStartWatcher(SharedPreferences prefs) {
-        if (!prefs.getString(KEY_PAIRING, "").isEmpty()) {
+        if (!prefs.getString(KEY_PAIRING, "").isEmpty() && !prefs.getString(KEY_HOST, "").isEmpty()) {
             try {
                 startForegroundService(new Intent(this, PilotWatcherService.class));
             } catch (Exception ignored) {}
         }
     }
 
-    private void loadHost(String hostAndPort) {
+    private void loadHost(String hostAndPort, String key) {
         String url = hostAndPort.startsWith("http")
                 ? hostAndPort
                 : "http://" + hostAndPort + "/mobile";
-        // Hand the pairing key to the web companion via URL fragment (#key=...)
-        String key = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_PAIRING, "");
         if (!url.contains("#") && key != null && !key.isEmpty()) {
             url = url + "#key=" + Uri.encode(key);
         }
         webView.loadUrl(url);
+    }
+
+    private void showFirstLaunchPairScreen() {
+        String html = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'/>"
+                + "<meta name='viewport' content='width=device-width,initial-scale=1'/>"
+                + "<style>"
+                + "body{margin:0;background:#000;color:#E8E8E8;font-family:sans-serif;padding:40px 24px;display:flex;flex-direction:column;gap:16px;min-height:100vh;box-sizing:border-box;}"
+                + ".lbl{font-family:monospace;font-size:12px;font-weight:700;letter-spacing:.08em;color:#FFF;}"
+                + "p{margin:0;font-size:15px;line-height:1.5;color:#999;}"
+                + "input{width:100%;box-sizing:border-box;background:#111;color:#E8E8E8;border:1px solid #333;border-radius:8px;padding:14px 12px;font-family:monospace;font-size:13px;}"
+                + ".row{display:flex;gap:10px;}"
+                + "button{flex:1;min-height:48px;border-radius:999px;font-family:monospace;font-size:11px;font-weight:700;letter-spacing:.08em;cursor:pointer;}"
+                + ".pri{background:#FFF;color:#000;border:1px solid #FFF;}"
+                + ".sec{background:transparent;color:#E8E8E8;border:1px solid #333;}"
+                + "#err{color:#D71921;font-family:monospace;font-size:11px;min-height:16px;}"
+                + "</style></head><body>"
+                + "<div class='lbl'>PAIR WITH YOUR MAC</div>"
+                + "<p>Scan the code on your Mac with your camera app, then tap OPEN PILOT on the page that opens. Or paste the link here.</p>"
+                + "<input id='inp' placeholder='http://192.168.x.x:47321/mobile#key=...' autocomplete='off' autocapitalize='off' spellcheck='false'/>"
+                + "<div id='err'></div>"
+                + "<div class='row'>"
+                + "<button class='sec' type='button' onclick='pasteFromClip()'>PASTE LINK</button>"
+                + "<button class='pri' type='button' onclick='submitLink()'>PAIR</button>"
+                + "</div>"
+                + "<script>"
+                + "function pasteFromClip(){"
+                + "  var c = window.AndroidPilot ? AndroidPilot.readClipboard() : '';"
+                + "  if(c){ document.getElementById('inp').value = c; submitLink(); }"
+                + "  else { document.getElementById('err').textContent = 'Clipboard is empty.'; }"
+                + "}"
+                + "function submitLink(){"
+                + "  var raw = document.getElementById('inp').value.trim();"
+                + "  if(!raw){ document.getElementById('err').textContent = 'Paste the link from your Mac first.'; return; }"
+                + "  var ok = window.AndroidPilot ? AndroidPilot.pairWithLink(raw) : false;"
+                + "  if(!ok){ document.getElementById('err').textContent = 'Link must look like http://192.168.x.x:47321/mobile#key=...'; }"
+                + "}"
+                + "</script></body></html>";
+        webView.loadDataWithBaseURL("https://local.nothingpilot/", html, "text/html", "utf-8", null);
     }
 
     @Override
@@ -210,12 +233,54 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
         @JavascriptInterface
         public String getAppVersion() {
-            return APP_VERSION_NAME;
+            return resolveVersionName(MainActivity.this);
         }
 
         @JavascriptInterface
         public int getVersionCode() {
-            return APP_VERSION_CODE;
+            return resolveVersionCode(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String readClipboard() {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null && cm.hasPrimaryClip()) {
+                    ClipData clip = cm.getPrimaryClip();
+                    if (clip != null && clip.getItemCount() > 0 && clip.getItemAt(0).getText() != null) {
+                        return clip.getItemAt(0).getText().toString().trim();
+                    }
+                }
+            } catch (Exception ignored) {}
+            return "";
+        }
+
+        @JavascriptInterface
+        public boolean pairWithLink(String rawLink) {
+            if (rawLink == null) return false;
+            try {
+                Uri uri = Uri.parse(rawLink.trim());
+                String host = uri.getHost();
+                int port = uri.getPort() > 0 ? uri.getPort() : 47321;
+                String frag = uri.getFragment();
+                String key = "";
+                if (frag != null) {
+                    for (String part : frag.split("&")) {
+                        if (part.startsWith("key=")) {
+                            key = Uri.decode(part.substring(4));
+                            break;
+                        }
+                    }
+                }
+                if (host == null || host.isEmpty() || key.isEmpty()) return false;
+                String combined = host + ":" + port;
+                SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+                prefs.edit().putString(KEY_HOST, combined).putString(KEY_PAIRING, key).apply();
+                runOnUiThread(() -> routeCurrentState(prefs));
+                return true;
+            } catch (Exception ignored) {
+                return false;
+            }
         }
 
         @JavascriptInterface

@@ -97,7 +97,7 @@ public class PilotWatcherService extends Service {
             conn.setReadTimeout(3000);
             conn.setRequestProperty("X-Pilot-Ts", tsStr);
             conn.setRequestProperty("X-Pilot-Sig", sig);
-            conn.setRequestProperty("X-Pilot-Client", "android/1.0.1");
+            conn.setRequestProperty("X-Pilot-Client", "android/" + MainActivity.resolveVersionName(this));
 
             int code = conn.getResponseCode();
             if (code == 401) {
