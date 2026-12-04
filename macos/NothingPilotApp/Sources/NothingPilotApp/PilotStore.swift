@@ -57,13 +57,20 @@ public final class PilotStore {
     public var claudeHookSetupMessage: String? = nil
     public var focusPinnedSteerTrigger: Int = 0
     public var isHoldingKeyboardApprove: Bool = false
+    public var hasUserClickedNotchSinceExpand: Bool = false
+    public var pinnedApprovalShownAt: Date = .distantPast
+    private var lastPinnedApprovalID: String? = nil
     private var keyboardHoldWorkItem: DispatchWorkItem?
     public var isExpanded = false {
         didSet {
             media.isNotchExpanded = isExpanded
-            if !isExpanded && activeScreen == .pairing {
-                activeScreen = .main
-                pairingStatusOverride = nil
+            if !isExpanded {
+                hasUserClickedNotchSinceExpand = false
+                cancelKeyboardApproveHold()
+                if activeScreen == .pairing {
+                    activeScreen = .main
+                    pairingStatusOverride = nil
+                }
             }
         }
     }
@@ -368,6 +375,21 @@ public final class PilotStore {
                 Task { @MainActor [weak self] in
                     self?.claudeHookSetupMessage = "Failed to run installer: \(error.localizedDescription)"
                 }
+            }
+        }
+    }
+
+    public var canAcceptKeyboardApprove: Bool {
+        guard hasUserClickedNotchSinceExpand, currentApproval != nil else { return false }
+        return Date().timeIntervalSince(pinnedApprovalShownAt) >= 0.6
+    }
+
+    private func refreshPinnedApprovalTimestamp() {
+        let currentID = currentApproval?.id
+        if currentID != lastPinnedApprovalID {
+            lastPinnedApprovalID = currentID
+            if currentID != nil {
+                pinnedApprovalShownAt = Date()
             }
         }
     }
@@ -765,12 +787,14 @@ public final class PilotStore {
                 switch event {
                 case .snapshotUpdated(let snap):
                     self.agentSnapshot = snap
+                    self.refreshPinnedApprovalTimestamp()
                 case .approvalRequested(let approval):
                     if self.activeScreen == .pairing {
                         self.activeScreen = .main
                         self.pairingStatusOverride = nil
                     }
                     self.handleIncomingApproval(approval)
+                    self.refreshPinnedApprovalTimestamp()
                 case .phoneConnected(let info):
                     if !self.hasEverPairedPhone {
                         self.hasEverPairedPhone = true

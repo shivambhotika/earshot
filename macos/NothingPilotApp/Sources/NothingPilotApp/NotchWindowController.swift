@@ -22,11 +22,30 @@ public struct NotchGeometry: Equatable, Sendable {
     }
 }
 
+/// Borderless non-activating panel that can become key ONLY when explicitly clicked by the user.
+/// Auto-expanding on an incoming approval NEVER steals keyboard focus from Terminal/IDE.
+final class NotchPanel: NSPanel {
+    var onUserClickInside: (() -> Void)?
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown {
+            onUserClickInside?()
+            if !isKeyWindow {
+                makeKey()
+            }
+        }
+        super.sendEvent(event)
+    }
+}
+
 /// Borderless, flat NSPanel anchored flush to the MacBook hardware notch.
 /// Uses a fixed-width top canvas during expansion for fluid, zero-jitter animation + click-outside collapse.
 @MainActor
 public final class NotchWindowController {
-    private let panel: NSPanel
+    private let panel: NotchPanel
     private let store: PilotStore
     private let geometry: NotchGeometry
     private var outsideClickMonitor: Any?
@@ -53,12 +72,17 @@ public final class NotchWindowController {
             ? NSSize(width: geometry.cutoutWidth + 196, height: max(34, geometry.notchHeight))
             : NSSize(width: 280, height: 34)
 
-        let panel = NSPanel(
+        let panel = NotchPanel(
             contentRect: NSRect(origin: .zero, size: startSize),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
+        panel.onUserClickInside = { [weak store] in
+            Task { @MainActor in
+                store?.hasUserClickedNotchSinceExpand = true
+            }
+        }
         panel.level = .statusBar
         panel.backgroundColor = .clear
         panel.isOpaque = false
@@ -143,6 +167,9 @@ public final class NotchWindowController {
                 return event
             }
 
+            // Only handle shortcuts when this panel is actually key (user clicked inside notch)
+            guard self.panel.isKeyWindow else { return event }
+
             // Esc always closes pairing view or collapses notch
             if event.keyCode == 53 {
                 Task { @MainActor [weak self] in
@@ -162,11 +189,12 @@ public final class NotchWindowController {
             }
 
             guard self.store.activeScreen == .main,
-                  let pinned = self.store.agentSnapshot.pendingApprovals.first else {
+                  let pinned = self.store.currentApproval else {
                 return event
             }
 
-            if event.keyCode == 36 { // Return
+            if event.keyCode == 36 { // Return (requires click inside notch + 600ms guard)
+                guard self.store.canAcceptKeyboardApprove else { return nil }
                 let isHighRisk = pinned.riskTier == .elevated || pinned.riskTier == .critical
                 if isHighRisk {
                     if !event.isARepeat {

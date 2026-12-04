@@ -55,6 +55,9 @@ for script in install-claude-hooks.sh claude-hook.sh; do
   fi
 done
 
+# Strip any Finder/resource-fork xattrs before codesign
+xattr -cr "$APP_BUNDLE" 2>/dev/null || true
+
 # Ad-hoc sign so macOS TCC Bluetooth permission sticks cleanly across launches
 codesign --force --deep --sign - "$APP_BUNDLE"
 

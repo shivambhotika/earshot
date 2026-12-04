@@ -110,8 +110,8 @@ public struct NotchCockpitView: View {
                     // Main Content
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 16) {
-                            // Approvals win over tabs: oldest pending approval always pinned at top
-                            if let pinned = store.agentSnapshot.pendingApprovals.first {
+                            // Approvals win over tabs: canonical currentApproval always pinned at top
+                            if let pinned = store.currentApproval {
                                 pinnedApprovalCard(
                                     pinned,
                                     extraCount: max(0, store.agentSnapshot.pendingApprovals.count - 1)
@@ -541,7 +541,8 @@ public struct NotchCockpitView: View {
                     }
                 }
             } else if pending.count > 1 {
-                ForEach(Array(pending.dropFirst())) { item in
+                let pinnedID = store.currentApproval?.id
+                ForEach(pending.filter { $0.id != pinnedID }) { item in
                     approvalCard(item)
                 }
             }
