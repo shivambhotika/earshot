@@ -55,6 +55,11 @@ public final class PilotStore {
     public var isListeningVoice = false
     public var liveTranscript = ""
 
+    // Delight states
+    public var isHoveringDormant = false
+    public var showConnectionGlide = false
+    private var wasPreviouslyConnected = false
+
     // Sweet-spot user-configurable timings
     public var approvalWindowSeconds: TimeInterval = 30.0 // 15 / 30 / 60
     public var voiceSilenceSeconds: TimeInterval = 2.5    // 2.0 / 2.5 / 3.5
@@ -197,6 +202,14 @@ public final class PilotStore {
         agentServer.resolveApproval(id: id, resolution: .allow, steerMessage: steer, decidedBy: by)
         if spatialEarconsEnabled { earcons.play(.approvedClick) }
         statusMessage = "[APPROVED BY \(by.uppercased())]"
+    }
+
+    public func alwaysAllow(_ id: String) {
+        pinch.cancelWindow()
+        activePinchApprovalID = nil
+        agentServer.alwaysAllow(id: id, decidedBy: "mac")
+        if spatialEarconsEnabled { earcons.play(.approvedClick) }
+        statusMessage = "[ALWAYS ALLOWED]"
     }
 
     public func deny(_ id: String, steer: String? = nil, by: String = "mac") {
@@ -355,8 +368,17 @@ public final class PilotStore {
         client.onStateChange = { [weak self] newState in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                let newlyConnected = newState.isConnected && !self.wasPreviouslyConnected
+                self.wasPreviouslyConnected = newState.isConnected
                 self.deviceState = newState
                 self.agentServer.setApproveGesturePhrase(self.controlStyle.approveGestureLabel)
+
+                if newlyConnected && !self.isExpanded {
+                    self.showConnectionGlide = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) { [weak self] in
+                        self?.showConnectionGlide = false
+                    }
+                }
             }
         }
     }

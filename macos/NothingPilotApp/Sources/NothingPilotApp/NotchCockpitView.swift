@@ -195,8 +195,27 @@ public struct NotchCockpitView: View {
         }
         .padding(.horizontal, 16)
         .contentShape(Rectangle())
+        .onHover { hovering in
+            store.isHoveringDormant = hovering
+        }
         .onTapGesture {
             onExpandChanged(true)
+        }
+        .overlay(alignment: .bottom) {
+            if store.showConnectionGlide, let name = store.deviceState.deviceName {
+                Text("\(name.uppercased()) CONNECTED")
+                    .font(NothingType.label(8, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(p.success)
+                    .padding(.bottom, 2)
+            } else if store.isHoveringDormant && store.media.state.hasMedia {
+                Text(store.media.state.title)
+                    .font(NothingType.label(8))
+                    .foregroundStyle(p.textSecondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: 160)
+                    .padding(.bottom, 2)
+            }
         }
     }
 
@@ -482,6 +501,12 @@ public struct NotchCockpitView: View {
                 actionPill("DENY", filled: false, isDanger: true) {
                     let note = steerDrafts.removeValue(forKey: item.id)
                     store.deny(item.id, steer: note?.isEmpty == true ? nil : note)
+                }
+                if item.riskTier == .safe || item.riskTier == .standard {
+                    actionPill("ALWAYS", filled: false) {
+                        steerDrafts.removeValue(forKey: item.id)
+                        store.alwaysAllow(item.id)
+                    }
                 }
                 actionPill(isCritical ? "CONFIRM CRITICAL" : "APPROVE", filled: true) {
                     let note = steerDrafts.removeValue(forKey: item.id)

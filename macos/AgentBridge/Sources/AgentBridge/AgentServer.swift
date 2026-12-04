@@ -42,6 +42,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
     private var sessions: [String: AgentSession] = [:]
     private var pendingApprovals: [PendingApproval] = []
     private var waitingConnections: [String: NWConnection] = [:]
+    /// Per-repo "Always Allow" safe command prefixes (Aria-style 1-click whitelist).
+    private var alwaysAllowedByRepo: [String: Set<String>] = [:]
     private let encoder: JSONEncoder = {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
@@ -159,6 +161,21 @@ public final class AgentBridgeServer: @unchecked Sendable {
         }
     }
 
+    /// Approves a Safe/Standard request AND adds its command prefix to the per-repo Always-Allow list.
+    public func alwaysAllow(id: String, decidedBy: String = "mac") {
+        queue.async {
+            guard let item = self.pendingApprovals.first(where: { $0.id == id }) else { return }
+            guard item.riskTier == .safe || item.riskTier == .standard else { return }
+            let prefix = item.rawCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !prefix.isEmpty {
+                var set = self.alwaysAllowedByRepo[item.repoName] ?? []
+                set.insert(prefix)
+                self.alwaysAllowedByRepo[item.repoName] = set
+            }
+        }
+        resolveApproval(id: id, resolution: .allow, decidedBy: "\(decidedBy)-always")
+    }
+
     /// Approves all currently queued Tier-1 SAFE requests (used by Voice Steering "Approve all safe").
     public func approveAllSafe(decidedBy: String = "voice") -> Int {
         let safeIDs: [String] = queue.sync {
@@ -251,6 +268,21 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 return
             }
             let assessment = RiskClassifier.classify(toolName: req.toolName, command: req.command)
+            // Auto-approve if previously whitelisted via Always Allow (never bypasses Elevated/Critical!)
+            if (assessment.tier == .safe || assessment.tier == .standard),
+               let allowed = alwaysAllowedByRepo[req.repoName],
+               allowed.contains(req.command.trimmingCharacters(in: .whitespacesAndNewlines)) {
+                let autoDecision = ApprovalDecision(
+                    approvalID: UUID().uuidString,
+                    resolution: .allow,
+                    steerMessage: nil,
+                    decidedBy: "always-allow"
+                )
+                upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .running, summary: "Auto-allowed: \(req.command)")
+                emitSnapshot()
+                sendJSON(autoDecision, status: "200 OK", on: connection)
+                return
+            }
             let summary = CommandHumanizer.humanize(
                 agentName: req.agentName,
                 repoName: req.repoName,

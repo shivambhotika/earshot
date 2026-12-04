@@ -28,11 +28,17 @@ themeToggleEl.addEventListener("click", () => {
 });
 
 function speakIfNew(approval) {
-  if (!ttsEnabled || spokenIDs.has(approval.id) || !("speechSynthesis" in window)) return;
+  if (!ttsEnabled || spokenIDs.has(approval.id)) return;
   spokenIDs.add(approval.id);
-  const utter = new SpeechSynthesisUtterance(approval.humanizedSummary);
-  utter.rate = 1.02;
-  window.speechSynthesis.speak(utter);
+  if (window.AndroidPilot && typeof window.AndroidPilot.speak === "function") {
+    window.AndroidPilot.speak(approval.humanizedSummary);
+    return;
+  }
+  if ("speechSynthesis" in window) {
+    const utter = new SpeechSynthesisUtterance(approval.humanizedSummary);
+    utter.rate = 1.02;
+    window.speechSynthesis.speak(utter);
+  }
 }
 
 async function decide(id, resolution) {

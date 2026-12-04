@@ -100,6 +100,12 @@
 - **Human Gesture Naming:** Replaced technical AVRCP labels (`NEXT TRACK`, `PREV TRACK`) with native human language (`SKIP FORWARD`, `SKIP BACK`, `PLAY / PAUSE`) + `TRY A TAP (30s)`.
 - **Native Mobile Tooling Verified:** Confirmed both Xcode 26.6 (`xcodebuild`) and Android SDK (`java`, `gradle`, `adb`, `~/Library/Android/sdk`) are installed on this Mac for building the native iOS app and distributable Android APK next.
 
+### D-017: System-Wide Bug Fixes, Mac Delight Touches, Native iOS App & Compiled Signed Android APK (2026-12-05)
+- **Critical Bug Fixed:** `mobile/index.html` used relative `styles.css` / `app.js` which 404'd when opened at `/mobile` without trailing slash. Fixed to `/mobile/styles.css`, `/mobile/app.js`, `/mobile/manifest.json` and verified all 3 return `200 OK` over LAN (`192.168.0.8:47321`).
+- **Mac Notch Delight Pass:** Added Aria-style 1-tap **`ALWAYS`** allow (per-repo safe/standard whitelist in `AgentBridgeServer`, never bypassing Elevated/Critical), AirPods-style 3.2s **`CONNECTED`** glide banner on earbud link, and **Hover-to-Peek** active track title on the dormant pill.
+- **Native Android APK (`mobile/android/`):** Built native `MainActivity.java` (OLED `#000000`, `nothingpilot://pair` deep link, native Android `TextToSpeech` JS bridge into Dual-Connected CMF Buds) + `build-apk.sh` compiling and signing a verified **`mobile/android/dist/NothingPilot.apk`** with Android SDK 35.
+- **Native iOS App (`mobile/ios/`):** Built `NothingPilotMobileApp.swift` (SwiftUI iOS 17+ Nothing Design v3.0, live polling, Approve/Deny, `AVSpeechSynthesizer` AFK earbud TTS, Dark/Light mode) alongside `PilotLiveActivity.swift`.
+
 ---
 
 ## Open Items / Blockers
