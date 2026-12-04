@@ -50,12 +50,19 @@
 - **Decision:** Built `macos/NothingProtocol` as a standalone Swift Package (macOS 14+, zero third-party deps, links native `IOBluetooth` + `CoreBluetooth`), referencing verified `0x55 0x60` framing, CRC-16/Modbus, UUID `aeac4a03-dff5-498f-843a-34487cf133eb`, and 20-model capability profiles from `ear-web` and `nothing-x-mac`.
 - **Bonus:** Included `nothing-cli` executable target for immediate hardware verification on the user's **CMF Buds** (`status`, `anc`, `anc-tap`, `bass`, `low-latency`, `ring`) plus `MockNothingTransport` for deterministic unit testing and hardware-free UI development.
 
+### D-009: `NothingPilotApp` Native macOS `.app` Bundle & Notch Cockpit (2026-12-04)
+- **Decision:** Built `macos/NothingPilotApp` as a native SwiftUI + AppKit `NSPanel` Notch Cockpit packaged into a real signed `.app` bundle (`Nothing Pilot.app` via `scripts/build-app.sh`) with `LSUIElement = true` and `NSBluetoothAlwaysUsageDescription`.
+- **Why `.app` bundle:** On macOS 26.x, TCC enforces Bluetooth permissions against the responsible app bundle; a standalone CLI subprocess inherits the parent terminal's TCC identity, whereas `Nothing Pilot.app` gets its own clean Bluetooth permission prompt.
+- **Included:** Dormant Notch Pill, Expanded 3-Tab Cockpit (Nothing monochrome/red-dot aesthetic), full Nothing/CMF hardware controls (Battery, ANC/Transparency, Ultra Bass, Dirac/EQ Presets, In-Ear, Low Latency, Find My Buds, A2 ANC Tap test), `MicLockManager` (CoreAudio anti-HFP guard), global shortcuts (`⌥⇧Space`, `⌥⇧A`), and a live CMF Buds Simulator toggle.
+
 ---
 
 ## Open Items / Blockers
 - [x] **GitHub Repo & Issues:** Created private repo `https://github.com/shivambhotika/nothing-pilot`, pushed `main`, and seeded Phase 1–3 GitHub Milestones & Epic Issues.
 - [x] **User Device Confirmation:** User has **CMF Buds** on hand for Phase 1 hardware testing.
 - [x] **Issue #1 (`[NP-1..4]`):** `NothingProtocol` Swift Package, 20-model Nothing/CMF catalog, RFCOMM + Mock transports, A2 ANC Tap, `nothing-cli`, and 7/7 unit tests passing.
+- [x] **Issue #2 (`[NP-5..8]`):** `Nothing Pilot.app` Notch Cockpit, Nothing X controls, `MicLockManager`, global hotkeys, and signed `.app` bundle build script.
+- [ ] **Next — Issue #3 (`[NP-9..12]`):** AI Agent Control Engine (local Unix socket/HTTP server, 4-tier Risk Classifier, Command Humanizer, Claude Code hook installer, live Agents tab).
 
 ---
 
@@ -64,3 +71,4 @@
 - **2026-12-04:** Verified `/opt/homebrew/bin/gh` (needs `gh auth login`), switched issue tracking plan from Linear to GitHub Milestones & Issues (`D-007`).
 - **2026-12-04:** Created private GitHub repo `shivambhotika/nothing-pilot`, pushed `main`, and created Phase 1–3 Milestones, labels, and Epic Issues.
 - **2026-12-04:** Built `macos/NothingProtocol` (`Frame`, `Commands`, `DeviceCatalog`, `DeviceState`, `BluetoothTransport`, `NothingDeviceClient`, `nothing-cli`, and `NothingProtocolTests`) — 7/7 unit tests passing (`D-008`).
+- **2026-12-04:** Built `macos/NothingPilotApp` (`NotchWindowController`, `NotchCockpitView`, `PilotStore`, `MicLockManager`, `NothingTheme`, `build-app.sh`) and packaged `Nothing Pilot.app` (`D-009`).
