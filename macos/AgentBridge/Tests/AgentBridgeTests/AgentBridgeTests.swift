@@ -102,6 +102,10 @@ final class AgentBridgeTests: XCTestCase {
         XCTAssertTrue(AgentBridgeServer.isPublicMobileAsset("android/dist/latest.json"))
         XCTAssertFalse(AgentBridgeServer.isPublicMobileAsset("android/dist/other.apk"))
         XCTAssertFalse(AgentBridgeServer.isPublicMobileAsset("android/dist/NothingPilot-../evil.apk"))
+        XCTAssertTrue(AgentBridgeServer.isPublicMobileAsset("fonts/space-mono-400.woff2"))
+        XCTAssertEqual(AgentBridgeServer.mimeType(for: "fonts/space-mono-400.woff2"), "font/woff2")
+        XCTAssertFalse(AgentBridgeServer.isPublicMobileAsset("fonts/evil.txt"))
+        XCTAssertFalse(AgentBridgeServer.isPublicMobileAsset("fonts/sub/doto.woff2"))
         // …but native sources, build output and anything nested are not
         XCTAssertFalse(AgentBridgeServer.isPublicMobileAsset("android/src/com/nothingpilot/mobile/MainActivity.java"))
         XCTAssertFalse(AgentBridgeServer.isPublicMobileAsset("ios/NothingPilotMobileApp.swift"))

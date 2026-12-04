@@ -689,6 +689,9 @@ public final class AgentBridgeServer: @unchecked Sendable {
         if relative.hasPrefix("icons/"), !relative.dropFirst("icons/".count).contains("/") {
             return relative.hasSuffix(".png") || relative.hasSuffix(".svg")
         }
+        if relative.hasPrefix("fonts/"), !relative.dropFirst("fonts/".count).contains("/") {
+            return relative.hasSuffix(".woff2")
+        }
         return false
     }
 
@@ -700,6 +703,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
         if relative.hasSuffix(".json") { return "application/json; charset=utf-8" }
         if relative.hasSuffix(".png") { return "image/png" }
         if relative.hasSuffix(".svg") { return "image/svg+xml" }
+        if relative.hasSuffix(".woff2") { return "font/woff2" }
         if relative.hasSuffix(".apk") { return "application/vnd.android.package-archive" }
         return "application/octet-stream"
     }
@@ -731,8 +735,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
             extraHeaders = "Content-Disposition: attachment; filename=\"\(filename)\"\r\nCache-Control: no-store\r\n"
         } else if safeRelative == "android/dist/latest.json" {
             extraHeaders = "Cache-Control: no-store\r\n"
-        } else if safeRelative.hasPrefix("icons/") {
-            extraHeaders = "Cache-Control: public, max-age=86400\r\n"
+        } else if safeRelative.hasPrefix("icons/") || safeRelative.hasPrefix("fonts/") {
+            extraHeaders = "Cache-Control: public, max-age=604800\r\n"
         }
 
         let header = "HTTP/1.1 200 OK\r\nContent-Type: \(mime)\r\nContent-Length: \(data.count)\r\n\(extraHeaders)Connection: close\r\n\r\n"

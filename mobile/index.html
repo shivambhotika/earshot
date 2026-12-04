@@ -12,23 +12,27 @@
   <link rel="icon" type="image/svg+xml" href="/mobile/icons/favicon.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="/mobile/icons/favicon-32.png" />
   <link rel="apple-touch-icon" href="/mobile/icons/apple-touch-icon.png" />
-  <!-- Nothing Design System v3.0 Font Stack: Doto (Display), Space Grotesk (UI), Space Mono (Data/Labels) -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Doto:wght@500;700&family=Space+Grotesk:wght@300;400;500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/mobile/styles.css" />
 </head>
 <body class="dot-grid-subtle">
   <header class="topbar">
     <div class="brand">
-      <span class="signal-dot" id="connDot"></span>
-      <span class="label">PILOT</span>
+      <span class="signal-dot" id="connDot" aria-hidden="true"></span>
+      <span class="label brand-name">PILOT</span>
+      <span class="header-feedback" id="headerFeedback" hidden></span>
     </div>
     <div class="topbar-actions">
-      <button class="pill-btn" id="ttsToggle" type="button">VOICE ON</button>
-      <button class="pill-btn" id="themeToggle" type="button">DARK</button>
+      <button class="pill-btn" id="ttsToggle" type="button" aria-label="Toggle voice alerts">VOICE ON</button>
+      <button class="pill-btn" id="themeToggle" type="button" aria-label="Cycle theme mode">AUTO</button>
     </div>
   </header>
+
+  <div class="offline-banner" id="offlineBanner" role="status" hidden>
+    <span class="offline-badge">[OFFLINE — RETRYING]</span>
+    <span class="offline-copy">Is your Mac awake and on the same Wi-Fi?</span>
+  </div>
+
+  <div id="liveAnnouncer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
   <main class="shell">
     <!-- In-app Android update banner -->
@@ -50,7 +54,7 @@
     <section class="fullscreen-screen" id="pairCard" hidden>
       <span class="label welcome-title" id="pairTitle">PAIR WITH YOUR MAC</span>
       <p class="pair-copy" id="pairBody">On your Mac, click the QR icon in the notch and scan the code.</p>
-      <input class="steer-input" id="pairInput" placeholder="http://192.168.x.x:47321/mobile#key=…" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      <input class="steer-input" id="pairInput" placeholder="http://192.168.x.x:47321/mobile#key=…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Mac pairing link" />
       <p class="pair-error" id="pairError" hidden></p>
       <div class="btn-row full">
         <button class="btn primary" id="pairButton" type="button">PAIR</button>
@@ -62,13 +66,9 @@
       <section class="hero">
         <div class="hero-left">
           <span class="label">PENDING APPROVALS</span>
-          <div class="hero-number" id="pendingCount">00</div>
+          <div class="hero-number clear" id="pendingCount">ALL CLEAR</div>
         </div>
         <div class="hero-right">
-          <div class="stat-row">
-            <span class="label">LINK</span>
-            <span class="value" id="connStatus">CONNECTING</span>
-          </div>
           <div class="stat-row">
             <span class="label">AGENTS</span>
             <span class="value" id="agentCount">0</span>
@@ -84,7 +84,7 @@
       <section class="section">
         <div class="section-head">
           <span class="label">APPROVAL QUEUE</span>
-          <span class="label" id="lastSync">[SYNCING...]</span>
+          <span class="label" id="lastSync">SYNCING</span>
         </div>
         <div id="approvalsList" class="stack">
           <div class="empty-state">[ALL CLEAR]</div>
@@ -102,6 +102,9 @@
       </section>
     </div>
   </main>
+
+  <!-- Sticky thumb-zone bar for the oldest pending approval -->
+  <div class="thumb-bar" id="thumbBar" hidden></div>
 
   <script src="/mobile/app.js"></script>
 </body>

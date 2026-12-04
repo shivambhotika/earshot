@@ -45,19 +45,53 @@ const approvalsListEl = document.getElementById("approvalsList");
 const sessionsListEl = document.getElementById("sessionsList");
 const ttsToggleEl = document.getElementById("ttsToggle");
 const themeToggleEl = document.getElementById("themeToggle");
+const headerFeedbackEl = document.getElementById("headerFeedback");
+const offlineBannerEl = document.getElementById("offlineBanner");
+const liveAnnouncerEl = document.getElementById("liveAnnouncer");
+const thumbBarEl = document.getElementById("thumbBar");
 let currentPendingCount = 0;
+let lastSyncAt = 0;
+let consecutiveFailures = 0;
+let feedbackTimer = null;
+const announcedIDs = new Set();
+const expandedCmds = new Set();
+const openSteers = new Set();
 
 ttsToggleEl.addEventListener("click", () => {
   ttsEnabled = !ttsEnabled;
   ttsToggleEl.textContent = ttsEnabled ? "VOICE ON" : "VOICE OFF";
 });
 
+// Theme mode: AUTO (follows prefers-color-scheme) -> DARK -> LIGHT -> AUTO
+const themeMedia = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+let themeMode = "auto";
+try {
+  const saved = localStorage.getItem("np_theme_mode");
+  if (saved === "auto" || saved === "dark" || saved === "light") themeMode = saved;
+} catch {}
+
+function applyTheme() {
+  const resolved = themeMode === "auto"
+    ? (themeMedia && !themeMedia.matches ? "light" : "dark")
+    : themeMode;
+  document.documentElement.setAttribute("data-theme", resolved);
+  themeToggleEl.textContent = themeMode.toUpperCase();
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute("content", resolved === "dark" ? "#000000" : "#F5F5F5");
+}
+
+if (themeMedia && typeof themeMedia.addEventListener === "function") {
+  themeMedia.addEventListener("change", () => {
+    if (themeMode === "auto") applyTheme();
+  });
+}
+
 themeToggleEl.addEventListener("click", () => {
-  const html = document.documentElement;
-  const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
-  html.setAttribute("data-theme", next);
-  themeToggleEl.textContent = next === "dark" ? "DARK" : "LIGHT";
+  themeMode = themeMode === "auto" ? "dark" : (themeMode === "dark" ? "light" : "auto");
+  try { localStorage.setItem("np_theme_mode", themeMode); } catch {}
+  applyTheme();
 });
+applyTheme();
 
 // Pure-JS SHA-256 + HMAC-SHA256 (works on plain http://192.168.x.x where crypto.subtle is unavailable)
 function sha256Bytes(bytes) {
@@ -160,20 +194,69 @@ function speakIfNew(approval, presence) {
   }
 }
 
+function flashHeaderFeedback(text) {
+  if (!headerFeedbackEl) return;
+  headerFeedbackEl.textContent = text;
+  headerFeedbackEl.hidden = false;
+  if (feedbackTimer) clearTimeout(feedbackTimer);
+  feedbackTimer = setTimeout(() => {
+    headerFeedbackEl.hidden = true;
+  }, 1500);
+}
+
+function updateAppBadge(count) {
+  try {
+    if (count > 0 && typeof navigator.setAppBadge === "function") {
+      navigator.setAppBadge(count).catch(() => {});
+    } else if (count === 0 && typeof navigator.clearAppBadge === "function") {
+      navigator.clearAppBadge().catch(() => {});
+    }
+  } catch {}
+}
+
+function formatRelativeSync() {
+  if (!lastSyncAt) return "SYNCING";
+  const sec = Math.max(0, Math.floor((Date.now() - lastSyncAt) / 1000));
+  if (sec < 3) return "now";
+  if (sec < 60) return `${sec}s ago`;
+  const min = Math.floor(sec / 60);
+  return `${min}m ago`;
+}
+
+setInterval(() => {
+  if (lastSyncAt && lastSyncEl) {
+    lastSyncEl.textContent = formatRelativeSync();
+  }
+}, 1000);
+
 async function decide(id, resolution) {
   const note = (steerDrafts.get(id) || "").trim();
   const steerMessage = note.length > 0 ? note : null;
   // Steering notes must send `deny` so Claude Code reads permissionDecisionReason
   const effectiveResolution = steerMessage ? "deny" : resolution;
   steerDrafts.delete(id);
+  openSteers.delete(id);
+
+  // Haptic feedback on Android
+  if (phonePlatform() === "android" && typeof navigator.vibrate === "function") {
+    try { navigator.vibrate(10); } catch {}
+  }
+
+  // 160ms fade-out collapse on the card
+  const cardEl = document.querySelector(`article[data-approval-id="${CSS.escape(id)}"]`);
+  if (cardEl) cardEl.classList.add("dismissing");
+  flashHeaderFeedback(effectiveResolution === "allow" ? "[APPROVED]" : "[DENIED]");
 
   const path = `/v1/approvals/${encodeURIComponent(id)}/decide`;
   const bodyStr = JSON.stringify({ resolution: effectiveResolution, steerMessage, decidedBy: "phone" });
-  await fetch(`${API_BASE}${path}`, {
-    method: "POST",
-    headers: signedHeaders("POST", path, bodyStr),
-    body: bodyStr,
-  });
+  await Promise.all([
+    fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      headers: signedHeaders("POST", path, bodyStr),
+      body: bodyStr,
+    }),
+    new Promise((r) => setTimeout(r, 160)),
+  ]);
   lastApprovalsSignature = ""; // force immediate refresh
   await poll();
 }
@@ -206,28 +289,98 @@ function escapeHTML(str) {
   }[c]));
 }
 
+function toggleCommand(id) {
+  if (expandedCmds.has(id)) expandedCmds.delete(id);
+  else expandedCmds.add(id);
+  lastApprovalsSignature = "";
+  if (lastRenderedSnapshot) render(lastRenderedSnapshot);
+}
+
+function toggleSteer(id) {
+  if (openSteers.has(id)) openSteers.delete(id);
+  else openSteers.add(id);
+  lastApprovalsSignature = "";
+  if (lastRenderedSnapshot) render(lastRenderedSnapshot);
+  if (openSteers.has(id)) {
+    const ta = document.querySelector(`textarea[data-steer-id="${CSS.escape(id)}"]`);
+    if (ta) ta.focus();
+  }
+}
+
+let lastRenderedSnapshot = null;
+
+function renderThumbBar(approvals) {
+  if (!thumbBarEl) return;
+  if (activeView !== "dashboard" || approvals.length === 0) {
+    thumbBarEl.hidden = true;
+    document.body.classList.remove("has-thumb-bar");
+    return;
+  }
+  const oldest = approvals[0];
+  const isHighRisk = oldest.riskTier === "elevated" || oldest.riskTier === "critical";
+  const safeID = escapeHTML(oldest.id);
+  const approveBtn = isHighRisk
+    ? `<button class="btn primary" type="button" aria-label="Hold 1.5 seconds to approve oldest request"
+         onpointerdown="window.__pilotHoldStart(this, '${safeID}')"
+         onpointerup="window.__pilotHoldCancel(this, '${safeID}')"
+         onpointerleave="window.__pilotHoldCancel(this, '${safeID}')"
+         onpointercancel="window.__pilotHoldCancel(this, '${safeID}')">HOLD 1.5S TO APPROVE</button>`
+    : `<button class="btn primary" type="button" aria-label="Approve oldest request" onclick="window.__pilotDecide('${safeID}', 'allow')">APPROVE</button>`;
+
+  thumbBarEl.innerHTML = `
+    <div class="thumb-bar-inner">
+      <div class="thumb-bar-meta">${escapeHTML(oldest.agentName.toUpperCase())} // ${escapeHTML(oldest.repoName.toUpperCase())} · ${escapeHTML(oldest.riskTier.toUpperCase())}</div>
+      <div class="btn-row">
+        ${approveBtn}
+        <button class="btn danger" type="button" aria-label="Deny oldest request" onclick="window.__pilotDecide('${safeID}', 'deny')">DENY</button>
+      </div>
+    </div>
+  `;
+  thumbBarEl.hidden = false;
+  document.body.classList.add("has-thumb-bar");
+}
+
 function render(snapshot) {
+  lastRenderedSnapshot = snapshot;
   const approvals = snapshot.pendingApprovals || [];
   const sessions = snapshot.sessions || [];
   const presence = snapshot.presence || "AT DESK";
   currentPendingCount = approvals.length;
+  lastSyncAt = Date.now();
 
-  pendingCountEl.textContent = String(approvals.length).padStart(2, "0");
-  pendingCountEl.classList.toggle("urgent", approvals.length > 0);
+  if (approvals.length === 0) {
+    pendingCountEl.textContent = "ALL CLEAR";
+    pendingCountEl.classList.add("clear");
+    pendingCountEl.classList.remove("urgent");
+  } else {
+    pendingCountEl.textContent = String(approvals.length).padStart(2, "0");
+    pendingCountEl.classList.remove("clear");
+    pendingCountEl.classList.add("urgent");
+  }
+
   connDotEl.className = `signal-dot ${approvals.length > 0 ? "urgent" : "live"}`;
-  connStatusEl.textContent = "LINKED";
+  if (connStatusEl) connStatusEl.textContent = "LINKED";
   if (presenceModeEl) {
     presenceModeEl.textContent = presence === "AFK → PHONE" ? "AWAY" : "AT DESK";
   }
   agentCountEl.textContent = String(sessions.length);
-  lastSyncEl.textContent = `[SYNC ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}]`;
+  lastSyncEl.textContent = formatRelativeSync();
+  updateAppBadge(approvals.length);
 
   for (const a of approvals) {
     speakIfNew(a, presence);
+    if (!announcedIDs.has(a.id)) {
+      announcedIDs.add(a.id);
+      if (liveAnnouncerEl) {
+        liveAnnouncerEl.textContent = `New ${a.riskTier} approval: ${a.humanizedSummary}`;
+      }
+    }
   }
 
+  renderThumbBar(approvals);
+
   // Only re-render approvals DOM when the queue actually changes (prevents wiping user's steer input!)
-  const approvalSig = approvals.map((a) => a.id).join(",");
+  const approvalSig = approvals.map((a) => `${a.id}:${expandedCmds.has(a.id)}:${openSteers.has(a.id)}`).join(",");
   if (approvalSig !== lastApprovalsSignature) {
     lastApprovalsSignature = approvalSig;
     if (approvals.length === 0) {
@@ -235,30 +388,42 @@ function render(snapshot) {
     } else {
       approvalsListEl.innerHTML = approvals.map((a) => {
         const isHighRisk = a.riskTier === "elevated" || a.riskTier === "critical";
+        const cmdExpanded = a.riskTier === "critical" || expandedCmds.has(a.id);
+        const steerOpen = openSteers.has(a.id) || (steerDrafts.get(a.id) || "").length > 0;
         const draft = escapeHTML(steerDrafts.get(a.id) || "");
         const safeID = escapeHTML(a.id);
         const approveBtn = isHighRisk
-          ? `<button class="btn primary"
+          ? `<button class="btn primary" type="button" aria-label="Hold 1.5 seconds to approve"
                onpointerdown="window.__pilotHoldStart(this, '${safeID}')"
                onpointerup="window.__pilotHoldCancel(this, '${safeID}')"
                onpointerleave="window.__pilotHoldCancel(this, '${safeID}')"
                onpointercancel="window.__pilotHoldCancel(this, '${safeID}')">HOLD 1.5S TO APPROVE</button>`
-          : `<button class="btn primary" onclick="window.__pilotDecide('${safeID}', 'allow')">APPROVE</button>`;
+          : `<button class="btn primary" type="button" aria-label="Approve" onclick="window.__pilotDecide('${safeID}', 'allow')">APPROVE</button>`;
 
         return `
-          <article class="card ${a.riskTier}">
+          <article class="card ${a.riskTier}" data-approval-id="${safeID}">
             <div class="card-meta">
-              <span class="label">${escapeHTML(a.agentName)} // ${escapeHTML(a.repoName)}</span>
               <span class="risk-tag ${a.riskTier}">${escapeHTML(a.riskTier.toUpperCase())}</span>
+              <span class="card-agent-line">${escapeHTML(a.agentName)} // ${escapeHTML(a.repoName)}</span>
             </div>
             <div class="card-summary">${escapeHTML(a.humanizedSummary)}</div>
-            <pre class="cmd-box">${escapeHTML(a.rawCommand)}</pre>
-            <textarea rows="2" class="steer-input"
-              oninput="window.__pilotDraft('${safeID}', this.value)"
-              placeholder="Tell the agent what to do instead">${draft}</textarea>
+            <button class="cmd-toggle" type="button" aria-expanded="${cmdExpanded}" onclick="window.__pilotToggleCmd('${safeID}')">
+              ${cmdExpanded ? "HIDE COMMAND ▴" : "SHOW COMMAND ▾"}
+            </button>
+            <pre class="cmd-box" ${cmdExpanded ? "" : "hidden"}>${escapeHTML(a.rawCommand)}</pre>
             <div class="btn-row">
-              <button class="btn danger" onclick="window.__pilotDecide('${safeID}', 'deny')">DENY</button>
               ${approveBtn}
+              <button class="btn danger" type="button" aria-label="Deny" onclick="window.__pilotDecide('${safeID}', 'deny')">DENY</button>
+            </div>
+            <button class="steer-toggle" type="button" aria-expanded="${steerOpen}" onclick="window.__pilotToggleSteer('${safeID}')">
+              ${steerOpen ? "HIDE STEER" : "STEER"}
+            </button>
+            <div class="steer-wrap" ${steerOpen ? "" : "hidden"}>
+              <textarea rows="2" class="steer-input" data-steer-id="${safeID}"
+                aria-label="Steering instruction"
+                oninput="window.__pilotDraft('${safeID}', this.value)"
+                placeholder="Tell the agent what to do instead">${draft}</textarea>
+              <button class="btn" type="button" onclick="window.__pilotDecide('${safeID}', 'deny')">SEND STEER</button>
             </div>
           </article>
         `;
@@ -302,6 +467,8 @@ window.__pilotDecide = decide;
 window.__pilotHoldStart = startHoldApprove;
 window.__pilotHoldCancel = cancelHoldApprove;
 window.__pilotDraft = (id, val) => steerDrafts.set(id, val);
+window.__pilotToggleCmd = toggleCommand;
+window.__pilotToggleSteer = toggleSteer;
 
 const welcomeEl = document.getElementById("welcome");
 const welcomeTitleEl = document.getElementById("welcomeTitle");
@@ -351,6 +518,10 @@ function showScreen(view) {
   welcomeEl.hidden = view !== "welcome";
   pairCardEl.hidden = view !== "pair";
   dashboardEl.hidden = view !== "dashboard";
+  if (view !== "dashboard" && thumbBarEl) {
+    thumbBarEl.hidden = true;
+    document.body.classList.remove("has-thumb-bar");
+  }
   // Keep #key= in the address bar only while iPhone welcome is showing (so Add to Home Screen starts paired)
   if (view === "welcome" && phonePlatform() === "ios" && PAIRING_KEY) {
     history.replaceState(null, "", `${window.location.pathname}#key=${encodeURIComponent(PAIRING_KEY)}`);
@@ -538,6 +709,8 @@ async function poll() {
     }
     if (!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
+    consecutiveFailures = 0;
+    if (offlineBannerEl) offlineBannerEl.hidden = true;
     welcomeVerified = true;
     if (activeView === "welcome") {
       welcomeCheckEl.hidden = false;
@@ -548,9 +721,12 @@ async function poll() {
     }
     render(data);
   } catch {
+    consecutiveFailures += 1;
     connDotEl.className = "signal-dot";
     if (connStatusEl) connStatusEl.textContent = "OFFLINE";
-    lastSyncEl.textContent = "[RECONNECTING...]";
+    if (consecutiveFailures >= 2 && offlineBannerEl) {
+      offlineBannerEl.hidden = false;
+    }
   }
 }
 

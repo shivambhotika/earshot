@@ -26,6 +26,9 @@ if [ -d "$APP_ROOT/../../mobile" ]; then
   mkdir -p "$MOBILE_DST"
   cp "$MOBILE_SRC"/index.html "$MOBILE_SRC"/app.js "$MOBILE_SRC"/styles.css "$MOBILE_SRC"/manifest.json "$MOBILE_DST/"
   cp -R "$MOBILE_SRC/icons" "$MOBILE_DST/icons"
+  if [ -d "$MOBILE_SRC/fonts" ]; then
+    cp -R "$MOBILE_SRC/fonts" "$MOBILE_DST/fonts"
+  fi
   if [ -d "$MOBILE_SRC/android/dist" ]; then
     mkdir -p "$MOBILE_DST/android/dist"
     for apk in "$MOBILE_SRC"/android/dist/NothingPilot*.apk; do
