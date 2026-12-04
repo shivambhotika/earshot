@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import CoreImage.CIFilterBuiltins
 import NothingProtocol
 import AgentBridge
@@ -61,6 +62,7 @@ public struct NotchCockpitView: View {
     @State private var voiceCommandInput: String = ""
     @State private var isRingingLeft = false
     @State private var isRingingRight = false
+    @State private var copiedPhoneLink = false
 
     private var p: NothingPalette { store.palette }
     private var topBarHeight: CGFloat { max(34, geometry.notchHeight) }
@@ -943,17 +945,28 @@ public struct NotchCockpitView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("PHONE COMPANION (QR)")
+                Text("PAIR YOUR PHONE")
                     .font(NothingType.label(10, weight: .bold))
                     .tracking(0.8)
                     .foregroundStyle(p.textDisplay)
-                Text("Scan on same Wi-Fi to open Nothing Pilot AFK on iOS or Android.")
+                Text("Scan with your phone's camera on the same Wi-Fi, then add Pilot to your home screen.")
                     .font(NothingType.body(11))
                     .foregroundStyle(p.textSecondary)
-                Text("http://\(store.pairing.localHost):\(store.pairing.port)/mobile")
-                    .font(NothingType.label(9))
-                    .foregroundStyle(p.interactive)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
+                // The link carries the pairing key, so it works when pasted on the phone too
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(store.pairing.localCompanionURL, forType: .string)
+                    copiedPhoneLink = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { copiedPhoneLink = false }
+                } label: {
+                    Text(copiedPhoneLink ? "[LINK COPIED]" : "COPY PHONE LINK")
+                        .font(NothingType.label(9, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(p.interactive)
+                }
+                .buttonStyle(.plain)
+                .help("Copies the link with your pairing key. Only share it with your own phone.")
             }
         }
         .padding(10)

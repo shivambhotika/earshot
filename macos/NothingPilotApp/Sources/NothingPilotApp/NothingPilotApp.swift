@@ -32,7 +32,15 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate {
     private func setupMenuBar() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            button.image = NSImage(systemSymbolName: "earbuds", accessibilityDescription: "Nothing Pilot")
+            // Ear Prompt mark as a template image, so macOS tints it for light/dark menu bars
+            if let mark = Bundle.main.image(forResource: "MenuBarIcon") {
+                mark.isTemplate = true
+                mark.size = NSSize(width: 18, height: 18)
+                mark.accessibilityDescription = "Nothing Pilot"
+                button.image = mark
+            } else {
+                button.image = NSImage(systemSymbolName: "earbuds", accessibilityDescription: "Nothing Pilot")
+            }
         }
 
         let menu = NSMenu()

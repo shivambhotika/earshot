@@ -300,3 +300,87 @@ body {
   color: var(--text-disabled);
   padding: 20px 0;
 }
+
+/* Pairing + install cards */
+[hidden] { display: none !important; }
+
+.pair-copy {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.pair-error {
+  margin: 0;
+  font-family: "Space Mono", monospace;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+
+.install-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.install-icon {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 13px;
+  border: 1px solid var(--border-visible);
+}
+
+.install-title {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--text-display);
+  margin-bottom: 4px;
+}
+
+.install-close {
+  margin-left: auto;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid var(--border-visible);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.install-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.install-steps .glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 4px;
+  margin: 0 2px;
+  border: 1px solid var(--border-visible);
+  border-radius: 6px;
+  font-family: "Space Mono", monospace;
+  font-size: 12px;
+  vertical-align: -5px;
+}
+
+a.btn {
+  text-align: center;
+  text-decoration: none;
+}

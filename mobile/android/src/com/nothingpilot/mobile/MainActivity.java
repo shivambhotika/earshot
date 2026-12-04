@@ -27,6 +27,7 @@ import java.util.Locale;
 public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
     private static final String PREFS = "nothing_pilot_prefs";
     private static final String KEY_HOST = "mac_host";
+    private static final String KEY_PAIRING = "pairing_key";
     private static final String DEFAULT_HOST = "192.168.0.8:47321";
 
     private WebView webView;
@@ -52,9 +53,14 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             Uri uri = intent.getData();
             String h = uri.getQueryParameter("host");
             String p = uri.getQueryParameter("port");
+            String k = uri.getQueryParameter("key");
             if (h != null && !h.isEmpty()) {
                 savedHost = h + ":" + (p != null ? p : "47321");
                 prefs.edit().putString(KEY_HOST, savedHost).apply();
+            }
+            // The Mac's bridge rejects requests without the pairing key, so keep it from the QR link
+            if (k != null && !k.isEmpty()) {
+                prefs.edit().putString(KEY_PAIRING, k).apply();
             }
         }
 
@@ -118,6 +124,11 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         String url = hostAndPort.startsWith("http")
                 ? hostAndPort
                 : "http://" + hostAndPort + "/mobile";
+        // Hand the pairing key to the web companion (it reads #key= and keeps it in localStorage)
+        String key = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_PAIRING, "");
+        if (!url.contains("#") && key != null && !key.isEmpty()) {
+            url = url + "#key=" + Uri.encode(key);
+        }
         webView.loadUrl(url);
     }
 

@@ -26,7 +26,7 @@ function extractPairingKey() {
   return localStorage.getItem("np_pairing_key") || "";
 }
 
-const PAIRING_KEY = extractPairingKey();
+let PAIRING_KEY = extractPairingKey();
 
 const pendingCountEl = document.getElementById("pendingCount");
 const agentCountEl = document.getElementById("agentCount");
@@ -184,11 +184,24 @@ function render(snapshot) {
             <div class="session-title">${escapeHTML(s.agentName)} · ${escapeHTML(s.repoName)}</div>
             <div class="label">${escapeHTML(s.lastSummary || s.status)}</div>
           </div>
-          <span class="label">${escapeHTML(s.status.toUpperCase())}</span>
+          <span class="label">${escapeHTML(statusLabel(s.status))}</span>
         </div>
       `).join("");
     }
   }
+}
+
+// Session states arrive as enum names ("waitingApproval"); show them as words
+const STATUS_LABELS = {
+  running: "RUNNING",
+  waitingApproval: "NEEDS YOU",
+  waitingInput: "WAITING",
+  completed: "DONE",
+  errored: "ERROR",
+  idle: "IDLE",
+};
+function statusLabel(status) {
+  return STATUS_LABELS[status] || String(status || "").replace(/([a-z])([A-Z])/g, "$1 $2").toUpperCase();
 }
 
 window.__pilotDecide = decide;
@@ -199,8 +212,9 @@ window.__pilotDraft = (id, val) => steerDrafts.set(id, val);
 async function poll() {
   if (!PAIRING_KEY) {
     connDotEl.className = "signal-dot";
-    connStatusEl.textContent = "SCAN QR TO PAIR";
-    lastSyncEl.textContent = "[PAIRING KEY REQUIRED]";
+    connStatusEl.textContent = "NOT PAIRED";
+    lastSyncEl.textContent = "[SCAN THE QR ON YOUR MAC]";
+    showPairCard("");
     return;
   }
   try {
@@ -209,8 +223,10 @@ async function poll() {
       connDotEl.className = "signal-dot";
       connStatusEl.textContent = "KEY MISMATCH";
       lastSyncEl.textContent = "[RESCAN QR FROM NOTCH]";
+      showPairCard("This phone's key doesn't match your Mac. Scan the QR code again.");
       return;
     }
+    hidePairCard();
     if (!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
     render(data);
@@ -221,5 +237,159 @@ async function poll() {
   }
 }
 
+// ---------- Pairing fallback ----------
+// A home-screen app on iOS has its own storage, separate from Safari. If it opens without
+// the key, the user can paste the phone link instead of being stuck on "NOT PAIRED".
+
+const pairCardEl = document.getElementById("pairCard");
+const pairInputEl = document.getElementById("pairInput");
+const pairErrorEl = document.getElementById("pairError");
+
+function showPairCard(message) {
+  pairCardEl.hidden = false;
+  pairErrorEl.hidden = !message;
+  pairErrorEl.textContent = message || "";
+}
+
+function hidePairCard() {
+  pairCardEl.hidden = true;
+}
+
+document.getElementById("pairButton").addEventListener("click", () => {
+  const raw = pairInputEl.value.trim();
+  if (!raw) {
+    showPairCard("Paste the phone link from your Mac first.");
+    return;
+  }
+  let key = raw;
+  const match = raw.match(/#key=([^&]+)/);
+  if (match) {
+    try {
+      const url = new URL(raw);
+      if (url.origin !== window.location.origin) {
+        // The link points at the Mac's current address: go there, it carries the key
+        window.location.href = raw;
+        return;
+      }
+    } catch { /* not a full URL: fall through and use the key */ }
+    key = decodeURIComponent(match[1]);
+  }
+  try { localStorage.setItem("np_pairing_key", key); } catch { /* storage blocked */ }
+  PAIRING_KEY = key;
+  pairInputEl.value = "";
+  hidePairCard();
+  poll().then(renderInstallCard);
+});
+
+// ---------- Add to home screen ----------
+
+const INSTALL_DISMISSED_AT = "np_install_dismissed_at";
+const INSTALL_SNOOZE_MS = 14 * 24 * 60 * 60 * 1000;
+const installCardEl = document.getElementById("installCard");
+const installStepsEl = document.getElementById("installSteps");
+const installActionsEl = document.getElementById("installActions");
+let deferredInstallPrompt = null;
+
+const SHARE_GLYPH = `<span class="glyph" aria-label="Share"><svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M6 1v8M3 4l3-3 3 3M2 6.5H1v6.5h10V6.5h-1"/></svg></span>`;
+const MENU_GLYPH = `<span class="glyph" aria-label="Menu">⋮</span>`;
+const PLUS_GLYPH = `<span class="glyph" aria-hidden="true">+</span>`;
+
+function phonePlatform() {
+  const ua = navigator.userAgent || "";
+  if (/Android/.test(ua)) return "android";
+  if (/iPhone|iPad|iPod/.test(ua)) return "ios";
+  // iPadOS reports itself as a Mac; a touch screen gives it away
+  if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return "ios";
+  return "other";
+}
+
+function isInstalled() {
+  return window.matchMedia("(display-mode: standalone)").matches
+    || window.navigator.standalone === true
+    || Boolean(window.AndroidPilot); // already inside the Android app
+}
+
+function installSnoozed() {
+  try {
+    const at = Number(localStorage.getItem(INSTALL_DISMISSED_AT) || 0);
+    return at > 0 && Date.now() - at < INSTALL_SNOOZE_MS;
+  } catch {
+    return false;
+  }
+}
+
+function appDeepLink() {
+  const { hostname, port } = window.location;
+  return `nothingpilot://pair?host=${encodeURIComponent(hostname)}&port=${encodeURIComponent(port || "80")}&key=${encodeURIComponent(PAIRING_KEY)}`;
+}
+
+function renderInstallCard() {
+  const platform = phonePlatform();
+  if (!PAIRING_KEY || isInstalled() || installSnoozed() || platform === "other") {
+    installCardEl.hidden = true;
+    return;
+  }
+
+  let steps = [];
+  let actions = "";
+  if (platform === "ios") {
+    steps = [
+      `Tap ${SHARE_GLYPH} Share in the browser toolbar.`,
+      `Scroll down and tap ${PLUS_GLYPH} <strong>Add to Home Screen</strong>.`,
+      `Tap <strong>Add</strong>. Pilot opens paired, no QR needed.`,
+    ];
+    // The home-screen app opens the URL it was added from, and iOS gives it fresh storage,
+    // so keep the pairing key in the address while the user is adding it.
+    history.replaceState(null, "", `${window.location.pathname}#key=${encodeURIComponent(PAIRING_KEY)}`);
+  } else {
+    if (deferredInstallPrompt) {
+      actions += `<button class="btn primary" id="installNow" type="button">INSTALL</button>`;
+      steps = [`Tap <strong>Install</strong>, then confirm.`];
+    } else {
+      steps = [
+        `Tap ${MENU_GLYPH} in Chrome's top-right corner.`,
+        `Tap <strong>Add to Home screen</strong>, then <strong>Add</strong>.`,
+      ];
+    }
+    actions += `<a class="btn" href="/mobile/android/dist/NothingPilot.apk" download>GET ANDROID APP</a>`;
+    actions += `<a class="btn" href="${escapeHTML(appDeepLink())}">OPEN IN APP</a>`;
+  }
+
+  installStepsEl.innerHTML = steps.map((step) => `<li>${step}</li>`).join("");
+  installActionsEl.innerHTML = actions;
+  installActionsEl.hidden = actions === "";
+  installCardEl.hidden = false;
+
+  const installNow = document.getElementById("installNow");
+  if (installNow) {
+    installNow.addEventListener("click", async () => {
+      const promptEvent = deferredInstallPrompt;
+      deferredInstallPrompt = null;
+      if (!promptEvent) return;
+      promptEvent.prompt();
+      await promptEvent.userChoice.catch(() => null);
+      renderInstallCard();
+    });
+  }
+}
+
+document.getElementById("installClose").addEventListener("click", () => {
+  try { localStorage.setItem(INSTALL_DISMISSED_AT, String(Date.now())); } catch { /* storage blocked */ }
+  installCardEl.hidden = true;
+  if (phonePlatform() === "ios") history.replaceState(null, "", window.location.pathname);
+});
+
+// Chrome only fires this on HTTPS; over the Mac's local http:// address the manual steps show instead
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  renderInstallCard();
+});
+
+window.addEventListener("appinstalled", () => {
+  installCardEl.hidden = true;
+});
+
+renderInstallCard();
 poll();
 setInterval(poll, 2000);

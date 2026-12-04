@@ -21,11 +21,13 @@ javac -source 11 -target 11 \
 # 2. Convert bytecode -> Android DEX (space-safe paths!)
 (cd "$BUILD_DIR/classes" && "$BUILD_TOOLS/d8" --lib "$PLATFORM" --output "$BUILD_DIR/dex" com/nothingpilot/mobile/*.class)
 
-# 3. Package AndroidManifest + resources into base APK
+# 3. Compile resources (Ear Prompt launcher icons) and package them with the manifest
+"$BUILD_TOOLS/aapt2" compile --dir "$SCRIPT_DIR/res" -o "$BUILD_DIR/res.zip"
 "$BUILD_TOOLS/aapt2" link \
   -o "$BUILD_DIR/unaligned.apk" \
   -I "$PLATFORM" \
   --manifest "$SCRIPT_DIR/AndroidManifest.xml" \
+  "$BUILD_DIR/res.zip" \
   --min-sdk-version 26 \
   --target-sdk-version 35
 

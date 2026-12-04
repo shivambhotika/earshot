@@ -90,4 +90,20 @@ final class AgentBridgeTests: XCTestCase {
         XCTAssertEqual(remaining[0].id, crit1.id)
         XCTAssertNotEqual(remaining[0].id, safe1.id)
     }
+
+    func testMobileAssetAllowlist() {
+        // The web companion and its icons are public…
+        XCTAssertTrue(AgentBridgeServer.isPublicMobileAsset("index.html"))
+        XCTAssertTrue(AgentBridgeServer.isPublicMobileAsset("manifest.json"))
+        XCTAssertTrue(AgentBridgeServer.isPublicMobileAsset("icons/apple-touch-icon.png"))
+        XCTAssertTrue(AgentBridgeServer.isPublicMobileAsset("icons/favicon.svg"))
+        XCTAssertTrue(AgentBridgeServer.isPublicMobileAsset("android/dist/NothingPilot.apk"))
+        // …but native sources, build output and anything nested are not
+        XCTAssertFalse(AgentBridgeServer.isPublicMobileAsset("android/src/com/nothingpilot/mobile/MainActivity.java"))
+        XCTAssertFalse(AgentBridgeServer.isPublicMobileAsset("ios/NothingPilotMobileApp.swift"))
+        XCTAssertFalse(AgentBridgeServer.isPublicMobileAsset("icons/../app.js"))
+        XCTAssertFalse(AgentBridgeServer.isPublicMobileAsset("icons/sub/x.png"))
+        XCTAssertEqual(AgentBridgeServer.mimeType(for: "icons/icon-192.png"), "image/png")
+        XCTAssertEqual(AgentBridgeServer.mimeType(for: "manifest.json"), "application/manifest+json; charset=utf-8")
+    }
 }

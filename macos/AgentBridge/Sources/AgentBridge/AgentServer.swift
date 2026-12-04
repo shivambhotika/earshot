@@ -504,6 +504,28 @@ public final class AgentBridgeServer: @unchecked Sendable {
         }
     }
 
+    static func isPublicMobileAsset(_ relative: String) -> Bool {
+        let rootFiles: Set<String> = ["index.html", "app.js", "styles.css", "manifest.json"]
+        if rootFiles.contains(relative) { return true }
+        if relative == "android/dist/NothingPilot.apk" { return true }
+        if relative.hasPrefix("icons/"), !relative.dropFirst("icons/".count).contains("/") {
+            return relative.hasSuffix(".png") || relative.hasSuffix(".svg")
+        }
+        return false
+    }
+
+    static func mimeType(for relative: String) -> String {
+        if relative.hasSuffix(".html") { return "text/html; charset=utf-8" }
+        if relative.hasSuffix(".css") { return "text/css; charset=utf-8" }
+        if relative.hasSuffix(".js") { return "application/javascript; charset=utf-8" }
+        if relative == "manifest.json" { return "application/manifest+json; charset=utf-8" }
+        if relative.hasSuffix(".json") { return "application/json; charset=utf-8" }
+        if relative.hasSuffix(".png") { return "image/png" }
+        if relative.hasSuffix(".svg") { return "image/svg+xml" }
+        if relative.hasSuffix(".apk") { return "application/vnd.android.package-archive" }
+        return "application/octet-stream"
+    }
+
     private func serveMobileAsset(path: String, connection: NWConnection) {
         guard let base = mobileAssetsDirectory else {
             sendText("Mobile companion assets not configured", status: "404 Not Found", on: connection)
@@ -513,19 +535,26 @@ public final class AgentBridgeServer: @unchecked Sendable {
             ? "index.html"
             : String(path.dropFirst("/mobile/".count))
         let safeRelative = relative.replacingOccurrences(of: "..", with: "")
+        // Only serve what the phone needs. When running from the repo, `mobile/` also holds
+        // the Android/iOS sources and build output, which must not be readable over Wi-Fi.
+        guard Self.isPublicMobileAsset(safeRelative) else {
+            sendText("Not Found", status: "404 Not Found", on: connection)
+            return
+        }
         let fileURL = base.appendingPathComponent(safeRelative)
         guard let data = try? Data(contentsOf: fileURL) else {
             sendText("Not Found", status: "404 Not Found", on: connection)
             return
         }
-        let mime: String
-        if safeRelative.hasSuffix(".html") { mime = "text/html; charset=utf-8" }
-        else if safeRelative.hasSuffix(".css") { mime = "text/css; charset=utf-8" }
-        else if safeRelative.hasSuffix(".js") { mime = "application/javascript; charset=utf-8" }
-        else if safeRelative.hasSuffix(".json") { mime = "application/json; charset=utf-8" }
-        else { mime = "application/octet-stream" }
+        let mime = Self.mimeType(for: safeRelative)
+        var extraHeaders = ""
+        if safeRelative.hasSuffix(".apk") {
+            extraHeaders = "Content-Disposition: attachment; filename=\"NothingPilot.apk\"\r\n"
+        } else if safeRelative.hasPrefix("icons/") {
+            extraHeaders = "Cache-Control: public, max-age=86400\r\n"
+        }
 
-        let header = "HTTP/1.1 200 OK\r\nContent-Type: \(mime)\r\nContent-Length: \(data.count)\r\nConnection: close\r\n\r\n"
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: \(mime)\r\nContent-Length: \(data.count)\r\n\(extraHeaders)Connection: close\r\n\r\n"
         var response = Data(header.utf8)
         response.append(data)
         connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })

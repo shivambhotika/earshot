@@ -6,8 +6,12 @@
   <meta name="theme-color" content="#000000" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>NOTHING PILOT — AFK</title>
+  <meta name="apple-mobile-web-app-title" content="Pilot" />
+  <title>Nothing Pilot</title>
   <link rel="manifest" href="/mobile/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/mobile/icons/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/mobile/icons/favicon-32.png" />
+  <link rel="apple-touch-icon" href="/mobile/icons/apple-touch-icon.png" />
   <!-- Nothing Design System v3.0 Font Stack: Doto (Display), Space Grotesk (UI), Space Mono (Data/Labels) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -27,6 +31,30 @@
   </header>
 
   <main class="shell">
+    <!-- Pairing: shown when this phone has no key yet (or the Mac rejected it) -->
+    <section class="card pair-card" id="pairCard" hidden>
+      <span class="label">PAIR WITH YOUR MAC</span>
+      <p class="pair-copy">On your Mac, open the notch, go to BUDS and scan the QR code. Or paste the phone link here.</p>
+      <input class="steer-input" id="pairInput" placeholder="http://192.168.x.x:47321/mobile#key=…" autocomplete="off" autocapitalize="off" spellcheck="false" />
+      <p class="pair-error" id="pairError" hidden></p>
+      <div class="btn-row">
+        <button class="btn primary" id="pairButton" type="button">PAIR</button>
+      </div>
+    </section>
+
+    <!-- Install: add to home screen, with per-platform steps -->
+    <section class="card install-card" id="installCard" hidden>
+      <div class="install-head">
+        <img class="install-icon" src="/mobile/icons/install-badge.png" width="56" height="56" alt="" />
+        <div>
+          <div class="install-title">Add Pilot to your home screen</div>
+          <p class="pair-copy">Opens full screen, like an app, so approvals are one tap away.</p>
+        </div>
+        <button class="install-close" id="installClose" type="button" aria-label="Dismiss">×</button>
+      </div>
+      <ol class="install-steps" id="installSteps"></ol>
+      <div class="btn-row" id="installActions"></div>
+    </section>
     <!-- Layer 1: Primary Asymmetric Hero -->
     <section class="hero">
       <div class="hero-left">
