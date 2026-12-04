@@ -306,4 +306,32 @@ final class AgentBridgeTests: XCTestCase {
         XCTAssertEqual(CommandHumanizer.shortActivity(toolName: "Bash", command: "swift test --filter Foo"), "Running tests")
         XCTAssertEqual(CommandHumanizer.shortActivity(toolName: "Edit", command: "/Users/me/.env"), "Editing a file")
     }
+
+    func testKeyRotationThenValidRePairFromSameIP() {
+        let oldKey = "old-pairing-key-1"
+        let newKey = "new-pairing-key-2"
+        let server = AgentBridgeServer(port: 0, agentToken: "tok", pairingKey: oldKey)
+        let ip = "192.168.1.99"
+        let ts = String(Int(Date().timeIntervalSince1970))
+
+        // Initial valid poll with old key
+        let sig1 = BridgeSecurity.hmacSignatureHex(key: oldKey, method: "GET", path: "/v1/state", timestamp: ts, body: Data())
+        XCTAssertEqual(server.evaluatePhoneAuthStatus(method: "GET", path: "/v1/state", headers: ["x-pilot-ts": ts, "x-pilot-sig": sig1], remoteIP: ip), 200)
+
+        // Rotate key on Mac
+        server.updatePairingKey(newKey)
+
+        // Simulate old client hammering 12 times with old key
+        for i in 1...12 {
+            let t = String(Int(Date().timeIntervalSince1970) + i)
+            let badSig = BridgeSecurity.hmacSignatureHex(key: oldKey, method: "GET", path: "/v1/state", timestamp: t, body: Data())
+            let code = server.evaluatePhoneAuthStatus(method: "GET", path: "/v1/state", headers: ["x-pilot-ts": t, "x-pilot-sig": badSig], remoteIP: ip)
+            XCTAssertEqual(code, i < 10 ? 401 : 429)
+        }
+
+        // Re-pair from the SAME IP with the NEW key -> succeeds on first try (200)
+        let tNew = String(Int(Date().timeIntervalSince1970) + 13)
+        let newSig = BridgeSecurity.hmacSignatureHex(key: newKey, method: "GET", path: "/v1/state", timestamp: tNew, body: Data())
+        XCTAssertEqual(server.evaluatePhoneAuthStatus(method: "GET", path: "/v1/state", headers: ["x-pilot-ts": tNew, "x-pilot-sig": newSig], remoteIP: ip), 200)
+    }
 }

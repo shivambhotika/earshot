@@ -144,6 +144,9 @@
 - **One-QR Phone Landing & Versioned APK:** Added full-screen `#welcome` (Android APK download + Chrome `intent://` handoff with `pilot_host`/`pilot_port`/`pilot_key` extras, iPhone Safari vs non-Safari Add to Home Screen keeping `#key=`, Desktop fallback) and full-screen `#pairCard` (with `401` unpaired copy); versioned `NothingPilot-1.0.1.apk` + `latest.json` + daily in-app update banner + `NP_KEYSTORE`/`NP_KEYSTORE_PASS` release signing.
 - **Phone & Mac UI Polish:** Self-hosted OFL woff2 fonts in `mobile/fonts/` (allowlisted as `font/woff2`), approval card hierarchy (`SHOW COMMAND ▾`, 48px buttons, collapsible `STEER`), sticky bottom thumb bar, `ALL CLEAR` hero, 2-failure offline banner + relative sync time, `AUTO/DARK/LIGHT` theme, `aria-live`, haptics, app badge; Mac top bar reduced to 4 icons, pinned oldest approval across all tabs with keyboard shortcuts (`⏎`/`⌫`/`S`/`Esc`), empty-state CTAs (`SET UP CLAUDE CODE`, `OPEN BLUETOOTH SETTINGS`), `accessibilityReduceMotion`, `.accessibilityLabel`, and uniform 8pt card corners.
 
+### D-025: Phase 1 Verification of Round-3 Pairing & UI Fixes (2026-12-05)
+- **Verified:** Added `testKeyRotationThenValidRePairFromSameIP` proving key rotation + 12 old-key polls + immediate new-key re-pair from the same IP returns `200` on the first try; verified `CommandHumanizer.shortActivity` never leaks secrets and mobile page has zero horizontal overflow (`scrollWidth === clientWidth`); verified Android first-launch paste-to-pair screen (`MainActivity.java`), `NotchPanel` click-to-focus + 600ms Return guard, and unified `PilotStore.currentApproval`.
+
 ---
 
 ## Open Items / Blockers
