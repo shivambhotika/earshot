@@ -1,0 +1,20 @@
+# macOS
+.DS_Store
+*.swp
+*~
+
+# Xcode & SwiftPM
+.build/
+.swiftpm/
+DerivedData/
+*.xcuserdata
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+Package.resolved
+
+# Local models / secrets
+*.onnx
+*.safetensors
+.env
+.env.local
