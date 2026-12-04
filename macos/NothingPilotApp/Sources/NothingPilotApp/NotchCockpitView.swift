@@ -94,6 +94,9 @@ public struct NotchCockpitView: View {
                 // Main Content
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 16) {
+                        if store.showQRDrawer {
+                            phonePairingCard
+                        }
                         switch store.selectedTab {
                         case .agents: pilotTab
                         case .nothingX: budsTab
@@ -274,8 +277,16 @@ public struct NotchCockpitView: View {
                 Spacer().frame(width: geometry.cutoutWidth)
             }
 
-            // Right of Camera Cutout: Minimal Monoline Icon Controls
-            HStack(spacing: 12) {
+            // Right of Camera Cutout: Minimal Monoline Icon Controls (QR • Voice • Theme • Hide)
+            HStack(spacing: 10) {
+                iconButton(
+                    systemName: "qrcode",
+                    tint: store.showQRDrawer ? p.textDisplay : p.textSecondary,
+                    help: "Pair Phone Companion (QR)"
+                ) {
+                    store.showQRDrawer.toggle()
+                }
+
                 iconButton(
                     systemName: store.isListeningVoice ? "waveform" : "mic",
                     tint: store.isListeningVoice ? p.accent : p.textSecondary,
@@ -415,20 +426,17 @@ public struct NotchCockpitView: View {
             .padding(.bottom, 10)
             .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
 
-            // Autonomous / YOLO Permission Mode (for --dangerously-skip-permissions power users!)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("AGENT PERMISSION MODE")
-                    .font(NothingType.label(9, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(p.textSecondary)
-                HStack(spacing: 6) {
-                    ForEach(GuardMode.allCases) { mode in
-                        modeSegment(mode.rawValue, active: store.guardMode == mode) {
-                            store.guardMode = mode
-                        }
-                    }
-                }
-            }
+            // Clean 2-way toggle: Approval Gates ON (catch approvals) vs OFF (pure Monitor & Voice Announcements)
+            settingRow(
+                "APPROVAL GATES",
+                detail: store.guardMode == .monitorOnly
+                    ? "OFF — Pure Monitor (never blocks agents; announces done/errors)"
+                    : "ON — Catches approvals from Devin, Cursor, Claude & Codex",
+                isOn: Binding(
+                    get: { store.guardMode != .monitorOnly },
+                    set: { store.guardMode = $0 ? .guardAll : .monitorOnly }
+                )
+            )
 
             if pending.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
@@ -695,16 +703,9 @@ public struct NotchCockpitView: View {
                 }
             }
 
-            // Phone Companion QR integrated right alongside Nothing hardware controls
-            phonePairingCard
-
             VStack(spacing: 8) {
                 settingRow("AUTO-HIDE NOTCH", detail: "Hides flush in bezel until hover or alert", isOn: $store.autoHideNotch)
                 settingRow("MIC-LOCK (ANTI-HFP)", detail: store.lockedMicName, isOn: $store.micLockEnabled)
-                settingRow("CMF BUDS SIMULATOR", detail: "Hardware-free UI preview", isOn: Binding(
-                    get: { store.useSimulator },
-                    set: { store.toggleSimulator($0) }
-                ))
             }
         }
     }
@@ -713,25 +714,18 @@ public struct NotchCockpitView: View {
 
     private var voiceTab: some View {
         VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("SIGNALING MODE")
-                        .font(NothingType.label(10))
-                        .tracking(1.0)
-                        .foregroundStyle(p.textSecondary)
-                    Spacer()
-                    Text("[\(store.controlStyle.shortControlBadge)]")
-                        .font(NothingType.label(8))
-                        .foregroundStyle(p.textDisabled)
-                }
-                HStack(spacing: 6) {
-                    ForEach(EarbudAudioMode.allCases) { mode in
-                        let label = mode == .fullTTS ? store.controlStyle.shortModeTitle : mode.rawValue
-                        modeSegment(label, active: store.audioMode == mode) {
-                            store.audioMode = mode
-                        }
-                    }
-                }
+            VStack(spacing: 8) {
+                settingRow(
+                    "SPOKEN VOICE ALERTS",
+                    detail: "Reads agent completions & approvals aloud via local TTS",
+                    isOn: Binding(
+                        get: { store.audioMode == .fullTTS },
+                        set: { store.audioMode = $0 ? .fullTTS : .earcons }
+                    )
+                )
+                settingRow("SPATIAL EARCONS (A1)", detail: "L = Done • R = Approval • C = Risk", isOn: $store.spatialEarconsEnabled)
+                settingRow("PHYSICAL ANC TAP (A2)", detail: "1.5s Transparency pulse on approval", isOn: $store.physicalANCTapEnabled)
+                settingRow("FORCE PHONE AFK", detail: "Route alerts to Phone Companion", isOn: $store.forcePhoneMode)
             }
 
             // Human-Friendly Earbud Gesture Mapping + Live Calibration
@@ -905,12 +899,6 @@ public struct NotchCockpitView: View {
                     .background(Capsule().fill(p.textDisplay))
                     .buttonStyle(.plain)
                 }
-            }
-
-            VStack(spacing: 8) {
-                settingRow("SPATIAL EARCONS (A1)", detail: "L = Done • R = Approval • C = Risk", isOn: $store.spatialEarconsEnabled)
-                settingRow("PHYSICAL ANC TAP (A2)", detail: "1.5s Transparency pulse on approval", isOn: $store.physicalANCTapEnabled)
-                settingRow("FORCE PHONE AFK", detail: "Route alerts to Phone Companion", isOn: $store.forcePhoneMode)
             }
 
             VStack(alignment: .leading, spacing: 4) {

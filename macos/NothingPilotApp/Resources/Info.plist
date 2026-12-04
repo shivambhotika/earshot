@@ -30,6 +30,8 @@
     <string>Nothing Pilot uses your microphone for 100% on-device voice steering and hands-free AI agent commands.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>Nothing Pilot uses Apple's on-device speech recognition to understand local voice commands like approve, deny, status, or steer.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Nothing Pilot reads active media playback (Spotify, Apple Music, Chrome, Brave, Safari) to display Now Playing controls and per-app media volume in the Notch.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

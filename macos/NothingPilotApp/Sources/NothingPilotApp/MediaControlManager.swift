@@ -215,15 +215,18 @@ public final class MediaControlManager {
     }
 
     private func queryChromiumBrowser(appName: String, appEnum: ActiveMediaApp) -> NowPlayingState? {
+        // Scans ALL tabs across ALL windows (so background YouTube tabs still appear in the Notch!)
         let script = """
         tell application "\(appName)"
             if (count of windows) is 0 then return ""
-            set t to active tab of front window
-            set u to URL of t
-            set nm to title of t
-            if u contains "youtube.com/watch" or u contains "music.youtube.com" or u contains "twitch.tv" or u contains "soundcloud.com" then
-                return nm & "|||" & u
-            end if
+            repeat with w in windows
+                repeat with t in tabs of w
+                    set u to URL of t
+                    if u contains "youtube.com/watch" or u contains "music.youtube.com" or u contains "twitch.tv" or u contains "soundcloud.com" then
+                        return (title of t) & "|||" & u
+                    end if
+                end repeat
+            end repeat
             return ""
         end tell
         """
@@ -249,12 +252,14 @@ public final class MediaControlManager {
         let script = """
         tell application "Safari"
             if (count of windows) is 0 then return ""
-            set t to current tab of front window
-            set u to URL of t
-            set nm to name of t
-            if u contains "youtube.com/watch" or u contains "music.youtube.com" or u contains "twitch.tv" then
-                return nm & "|||" & u
-            end if
+            repeat with w in windows
+                repeat with t in tabs of w
+                    set u to URL of t
+                    if u contains "youtube.com/watch" or u contains "music.youtube.com" or u contains "twitch.tv" then
+                        return (name of t) & "|||" & u
+                    end if
+                end repeat
+            end repeat
             return ""
         end tell
         """
@@ -281,7 +286,20 @@ public final class MediaControlManager {
 
     private func runBrowserJS(appName: String, js: String) {
         let escaped = js.replacingOccurrences(of: "\"", with: "\\\"")
-        runAppleScript("tell application \"\(appName)\" to execute active tab of front window javascript \"\(escaped)\"")
+        let script = """
+        tell application "\(appName)"
+            repeat with w in windows
+                repeat with t in tabs of w
+                    set u to URL of t
+                    if u contains "youtube.com/watch" or u contains "music.youtube.com" or u contains "twitch.tv" or u contains "soundcloud.com" then
+                        execute t javascript "\(escaped)"
+                        return
+                    end if
+                end repeat
+            end repeat
+        end tell
+        """
+        runAppleScript(script)
     }
 
     private func runSafariJS(_ js: String) {

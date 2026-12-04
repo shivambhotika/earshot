@@ -111,6 +111,12 @@
 - **Icon-First Dormant Pill:** Removed redundant `PILOT` text. Left wing shows clean monoline icon (`earbuds` + status dot, album art when playing, or red count on pending approval); right wing shows monoline ANC icon + 4-segment micro battery bar + `%`.
 - **YOLO / Autonomous Guard (`GuardMode`):** Added 3 modes in `PILOT` (`GUARD ALL` • `YOLO GUARD` • `MONITOR`) so power users running `--dangerously-skip-permissions` / full-auto agents let Safe/Standard actions fly uninterrupted while keeping a hard circuit-breaker on Critical/Elevated commands (or pure ambient narration in `MONITOR`).
 
+### D-019: Signed Android APK Compiled, Top-Bar QR Icon, Multi-Tab YouTube Detection & Ruthless UI Simplification (2026-12-05)
+- **Android APK Compiled:** Installed `openjdk@17` and compiled + verified signed `mobile/android/dist/NothingPilot.apk` (Android SDK 35).
+- **Top-Bar QR Icon:** Moved Phone Companion QR to a `qrcode` monoline icon right alongside `mic`, `sun.max`/`moon`, and `chevron.up` in the top-right notch row.
+- **Multi-Tab Browser YouTube Detection:** Upgraded `MediaControlManager` to scan **all tabs across all windows** of Google Chrome, Brave, Arc, and Safari (plus added `NSAppleEventsUsageDescription` to `Info.plist`) so background YouTube tabs show up with thumbnail + per-tab volume.
+- **UI Subtraction:** Removed confusing dev-only `CMF BUDS SIMULATOR` toggle, replaced cryptic 3-button signaling mode with plain **`SPOKEN VOICE ALERTS`** + **`SPATIAL EARCONS`** switches, and simplified 3-way Guard bar into a single **`APPROVAL GATES`** toggle (`ON` = catch approvals for Devin/Cursor/Claude/Codex; `OFF` = pure Monitor & Voice Announcements only).
+
 ---
 
 ## Open Items / Blockers
