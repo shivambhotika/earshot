@@ -55,6 +55,13 @@ public final class PilotStore {
     public var isListeningVoice = false
     public var liveTranscript = ""
 
+    // Customizable Earbud Tap Mapping & Live Calibration
+    public var gestureMapping = EarbudGestureMapping() {
+        didSet { pinch.mapping = gestureMapping }
+    }
+    public var isCalibratingTap = false
+    public var lastDetectedTapText = ""
+
     // Auto-discovered local STT/TTS models & installed AI agent harnesses
     public var discoveredModels: [DiscoveredModel] = []
     public var installedHarnesses: [String] = []
@@ -229,6 +236,35 @@ public final class PilotStore {
         installedHarnesses = ModelOrchestrator.detectInstalledHarnesses()
     }
 
+    public func toggleTapCalibration() {
+        if isCalibratingTap {
+            pinch.cancelWindow()
+            isCalibratingTap = false
+            lastDetectedTapText = ""
+        } else {
+            isCalibratingTap = true
+            lastDetectedTapText = "Tap Left or Right bud now (12s)..."
+            pinch.beginCalibration(duration: 12.0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12.2) { [weak self] in
+                guard let self, self.isCalibratingTap else { return }
+                self.isCalibratingTap = false
+            }
+        }
+    }
+
+    public func cycleMapping(for command: AVRCPCommandKind) {
+        let order = GestureMappedAction.allCases
+        func next(_ cur: GestureMappedAction) -> GestureMappedAction {
+            let idx = order.firstIndex(of: cur) ?? 0
+            return order[(idx + 1) % order.count]
+        }
+        switch command {
+        case .nextTrack: gestureMapping.nextTrack = next(gestureMapping.nextTrack)
+        case .previousTrack: gestureMapping.previousTrack = next(gestureMapping.previousTrack)
+        case .playPause: gestureMapping.playPause = next(gestureMapping.playPause)
+        }
+    }
+
     public func toggleVoiceListening() {
         if isListeningVoice {
             voiceListener.stopListening()
@@ -254,6 +290,15 @@ public final class PilotStore {
                 self.isListeningVoice = false
                 self.liveTranscript = text
                 self.handleVoiceTranscript(text)
+            }
+        }
+        voiceListener.onStopped = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isListeningVoice = false
+                if self.liveTranscript.isEmpty && self.statusMessage == "[LISTENING ON-DEVICE...]" {
+                    self.statusMessage = "[NO SPEECH DETECTED]"
+                }
             }
         }
         voiceListener.onError = { [weak self] err in
@@ -399,6 +444,9 @@ public final class PilotStore {
                     }
                 case .timedOut:
                     self.activePinchApprovalID = nil
+                case .calibrationDetected(let command, let mapped):
+                    self.lastDetectedTapText = "DETECTED: \(command.rawValue) → \(mapped.rawValue)"
+                    if self.spatialEarconsEnabled { self.earcons.play(.approvedClick) }
                 }
             }
         }

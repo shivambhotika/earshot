@@ -2,22 +2,62 @@ import Foundation
 import AVFoundation
 import MediaPlayer
 
+public enum AVRCPCommandKind: String, CaseIterable, Identifiable, Sendable {
+    case nextTrack = "NEXT TRACK"
+    case previousTrack = "PREV TRACK"
+    case playPause = "PLAY / PAUSE"
+
+    public var id: String { rawValue }
+}
+
+public enum GestureMappedAction: String, CaseIterable, Identifiable, Sendable {
+    case approve = "APPROVE"
+    case deny = "DENY"
+    case readDetails = "READ DETAILS"
+    case ignore = "OFF"
+
+    public var id: String { rawValue }
+}
+
+public struct EarbudGestureMapping: Equatable, Sendable {
+    public var nextTrack: GestureMappedAction
+    public var previousTrack: GestureMappedAction
+    public var playPause: GestureMappedAction
+
+    public init(
+        nextTrack: GestureMappedAction = .approve,
+        previousTrack: GestureMappedAction = .deny,
+        playPause: GestureMappedAction = .readDetails
+    ) {
+        self.nextTrack = nextTrack
+        self.previousTrack = previousTrack
+        self.playPause = playPause
+    }
+
+    public func action(for command: AVRCPCommandKind) -> GestureMappedAction {
+        switch command {
+        case .nextTrack: return nextTrack
+        case .previousTrack: return previousTrack
+        case .playPause: return playPause
+        }
+    }
+}
+
 public enum PinchAction: Equatable, Sendable {
     case approve(approvalID: String)
     case deny(approvalID: String)
     case readDetails(approvalID: String)
     case timedOut(approvalID: String)
+    case calibrationDetected(command: AVRCPCommandKind, mappedAction: GestureMappedAction)
 }
 
-/// Captures universal Bluetooth earbud AVRCP gestures (CMF Buds: Double-tap = Next Track, Triple-tap = Previous Track;
-/// Nothing Ear: Double-pinch = Next Track, Triple-pinch = Previous Track) strictly during an active approval window.
-///
-/// Key macOS requirement: To receive AVRCP media remote events instead of Spotify/Chrome stealing them,
-/// the app MUST claim `MPNowPlayingInfoCenter` + play a silent audio keep-alive buffer during the window,
-/// then release both immediately when resolved or timed out.
+/// Captures universal Bluetooth earbud AVRCP gestures (Next Track / Previous Track / Play-Pause)
+/// with user-customizable mapping AND a live Tap Calibration Test mode.
 public final class PinchApprovalController: @unchecked Sendable {
     public var onAction: ((PinchAction) -> Void)?
+    public var mapping = EarbudGestureMapping()
     public private(set) var activeApprovalID: String?
+    public private(set) var isCalibrating = false
 
     private let queue = DispatchQueue(label: "com.nothingpilot.audio.pinch")
     private var timeoutWorkItem: DispatchWorkItem?
@@ -25,7 +65,6 @@ public final class PinchApprovalController: @unchecked Sendable {
     private var prevTarget: Any?
     private var playPauseTarget: Any?
 
-    // Silent keep-alive audio engine so macOS routes Bluetooth AVRCP taps directly to Nothing Pilot
     private let keepAliveEngine = AVAudioEngine()
     private let keepAlivePlayer = AVAudioPlayerNode()
     private var isKeepAliveWired = false
@@ -35,43 +74,20 @@ public final class PinchApprovalController: @unchecked Sendable {
     public func beginWindow(for approvalID: String, title: String = "Nothing Pilot Approval", duration: TimeInterval = 15.0) {
         queue.async {
             self.endWindowLocked(emitTimeout: false)
+            self.isCalibrating = false
             self.activeApprovalID = approvalID
-            self.startSilentKeepAlive()
+            self.activateMediaSession(title: title, subtitle: "Tap earbud to respond", duration: duration)
+        }
+    }
 
-            DispatchQueue.main.async {
-                let infoCenter = MPNowPlayingInfoCenter.default()
-                infoCenter.nowPlayingInfo = [
-                    MPMediaItemPropertyTitle: title,
-                    MPMediaItemPropertyArtist: "Double-tap Approve • Triple-tap Deny",
-                    MPNowPlayingInfoPropertyPlaybackRate: 1.0,
-                    MPMediaItemPropertyPlaybackDuration: duration
-                ]
-                infoCenter.playbackState = .playing
-
-                let center = MPRemoteCommandCenter.shared()
-                center.nextTrackCommand.isEnabled = true
-                center.previousTrackCommand.isEnabled = true
-                center.togglePlayPauseCommand.isEnabled = true
-
-                self.nextTarget = center.nextTrackCommand.addTarget { [weak self] _ in
-                    self?.handleGesture(.approve)
-                    return .success
-                }
-                self.prevTarget = center.previousTrackCommand.addTarget { [weak self] _ in
-                    self?.handleGesture(.deny)
-                    return .success
-                }
-                self.playPauseTarget = center.togglePlayPauseCommand.addTarget { [weak self] _ in
-                    self?.handleGesture(.readDetails)
-                    return .success
-                }
-            }
-
-            let timeout = DispatchWorkItem { [weak self] in
-                self?.endWindowLocked(emitTimeout: true)
-            }
-            self.timeoutWorkItem = timeout
-            self.queue.asyncAfter(deadline: .now() + duration, execute: timeout)
+    /// Opens a 12-second live Tap Calibration window so users can tap Left or Right bud
+    /// and immediately see which AVRCP signal that bud sends to macOS!
+    public func beginCalibration(duration: TimeInterval = 12.0) {
+        queue.async {
+            self.endWindowLocked(emitTimeout: false)
+            self.isCalibrating = true
+            self.activeApprovalID = "calibration"
+            self.activateMediaSession(title: "Nothing Pilot Tap Test", subtitle: "Tap Left or Right bud now", duration: duration)
         }
     }
 
@@ -81,12 +97,56 @@ public final class PinchApprovalController: @unchecked Sendable {
         }
     }
 
-    private enum GestureKind { case approve, deny, readDetails }
+    private func activateMediaSession(title: String, subtitle: String, duration: TimeInterval) {
+        startSilentKeepAlive()
 
-    private func handleGesture(_ kind: GestureKind) {
+        DispatchQueue.main.async {
+            let infoCenter = MPNowPlayingInfoCenter.default()
+            infoCenter.nowPlayingInfo = [
+                MPMediaItemPropertyTitle: title,
+                MPMediaItemPropertyArtist: subtitle,
+                MPNowPlayingInfoPropertyPlaybackRate: 1.0,
+                MPMediaItemPropertyPlaybackDuration: duration
+            ]
+            infoCenter.playbackState = .playing
+
+            let center = MPRemoteCommandCenter.shared()
+            center.nextTrackCommand.isEnabled = true
+            center.previousTrackCommand.isEnabled = true
+            center.togglePlayPauseCommand.isEnabled = true
+
+            self.nextTarget = center.nextTrackCommand.addTarget { [weak self] _ in
+                self?.handleAVRCP(.nextTrack)
+                return .success
+            }
+            self.prevTarget = center.previousTrackCommand.addTarget { [weak self] _ in
+                self?.handleAVRCP(.previousTrack)
+                return .success
+            }
+            self.playPauseTarget = center.togglePlayPauseCommand.addTarget { [weak self] _ in
+                self?.handleAVRCP(.playPause)
+                return .success
+            }
+        }
+
+        let timeout = DispatchWorkItem { [weak self] in
+            self?.endWindowLocked(emitTimeout: true)
+        }
+        self.timeoutWorkItem = timeout
+        self.queue.asyncAfter(deadline: .now() + duration, execute: timeout)
+    }
+
+    private func handleAVRCP(_ command: AVRCPCommandKind) {
         queue.async {
             guard let id = self.activeApprovalID else { return }
-            switch kind {
+            let mapped = self.mapping.action(for: command)
+
+            if self.isCalibrating {
+                self.onAction?(.calibrationDetected(command: command, mappedAction: mapped))
+                return
+            }
+
+            switch mapped {
             case .approve:
                 self.endWindowLocked(emitTimeout: false)
                 self.onAction?(.approve(approvalID: id))
@@ -95,6 +155,8 @@ public final class PinchApprovalController: @unchecked Sendable {
                 self.onAction?(.deny(approvalID: id))
             case .readDetails:
                 self.onAction?(.readDetails(approvalID: id))
+            case .ignore:
+                break
             }
         }
     }
@@ -117,9 +179,7 @@ public final class PinchApprovalController: @unchecked Sendable {
             keepAlivePlayer.stop()
             keepAlivePlayer.scheduleBuffer(buffer, at: nil, options: .loops, completionHandler: nil)
             keepAlivePlayer.play()
-        } catch {
-            // Headless environment without audio hardware
-        }
+        } catch {}
     }
 
     private func stopSilentKeepAlive() {
@@ -133,7 +193,9 @@ public final class PinchApprovalController: @unchecked Sendable {
         timeoutWorkItem?.cancel()
         timeoutWorkItem = nil
         let previousID = activeApprovalID
+        let wasCalibrating = isCalibrating
         activeApprovalID = nil
+        isCalibrating = false
         stopSilentKeepAlive()
 
         DispatchQueue.main.async {
@@ -150,7 +212,7 @@ public final class PinchApprovalController: @unchecked Sendable {
             infoCenter.nowPlayingInfo = nil
         }
 
-        if emitTimeout, let previousID {
+        if emitTimeout, let previousID, !wasCalibrating {
             onAction?(.timedOut(approvalID: previousID))
         }
     }

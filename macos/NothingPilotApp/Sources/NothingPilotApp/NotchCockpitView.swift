@@ -673,6 +673,49 @@ public struct NotchCockpitView: View {
                 }
             }
 
+            // Customizable Earbud Tap Setup + Live Tap Test (Explains Left vs Right bud clearly!)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("EARBUD GESTURE MAPPING")
+                        .font(NothingType.label(9, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(p.textSecondary)
+                    Spacer()
+                    Button(store.isCalibratingTap ? "STOP TEST" : "TEST BUDS TAP") {
+                        store.toggleTapCalibration()
+                    }
+                    .font(NothingType.label(9, weight: .bold))
+                    .foregroundStyle(store.isCalibratingTap ? p.accent : p.interactive)
+                    .buttonStyle(.plain)
+                }
+
+                Text("Each bud sends a Bluetooth media signal (configured in Nothing X). Click any row to remap:")
+                    .font(NothingType.body(11))
+                    .foregroundStyle(p.textSecondary)
+
+                if !store.lastDetectedTapText.isEmpty {
+                    Text("[\(store.lastDetectedTapText)]")
+                        .font(NothingType.label(9, weight: .bold))
+                        .foregroundStyle(store.isCalibratingTap ? p.success : p.textPrimary)
+                }
+
+                HStack(spacing: 6) {
+                    gestureMapPill("NEXT TRACK", mapped: store.gestureMapping.nextTrack) {
+                        store.cycleMapping(for: .nextTrack)
+                    }
+                    gestureMapPill("PREV TRACK", mapped: store.gestureMapping.previousTrack) {
+                        store.cycleMapping(for: .previousTrack)
+                    }
+                    gestureMapPill("PLAY / PAUSE", mapped: store.gestureMapping.playPause) {
+                        store.cycleMapping(for: .playPause)
+                    }
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(store.isCalibratingTap ? p.success : p.border, lineWidth: 1))
+
             // Interactive Local Model Selector (TTS & STT)
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
@@ -880,17 +923,41 @@ public struct NotchCockpitView: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
     }
 
+    private func gestureMapPill(_ signal: String, mapped: GestureMappedAction, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Text(signal)
+                    .font(NothingType.label(8))
+                    .foregroundStyle(p.textSecondary)
+                Text(mapped.rawValue)
+                    .font(NothingType.label(9, weight: .bold))
+                    .foregroundStyle(mapped == .ignore ? p.textDisabled : (mapped == .deny ? p.accent : p.textDisplay))
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 6).fill(p.surfaceRaised))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.borderVisible, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
     private func modeSegment(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(NothingType.label(9, weight: active ? .bold : .regular))
-                .tracking(0.6)
-                .lineLimit(1)
-                .foregroundStyle(active ? p.black : p.textPrimary)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: 6).fill(active ? p.textDisplay : p.surface))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(active ? p.textDisplay : p.borderVisible, lineWidth: 1))
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(active ? p.accent : p.textDisabled.opacity(0.4))
+                    .frame(width: 5, height: 5)
+                Text(title)
+                    .font(NothingType.label(9, weight: active ? .bold : .regular))
+                    .tracking(0.6)
+                    .lineLimit(1)
+                    .foregroundStyle(active ? p.textDisplay : p.textSecondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 7)
+            .padding(.horizontal, 6)
+            .background(RoundedRectangle(cornerRadius: 6).fill(active ? p.surfaceRaised : p.black))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(active ? p.textDisplay : p.border, lineWidth: active ? 1.2 : 1))
         }
         .buttonStyle(.plain)
     }
@@ -921,13 +988,40 @@ public struct NotchCockpitView: View {
                     .foregroundStyle(p.textSecondary)
             }
             Spacer()
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .tint(p.accent)
+            nothingSwitch(isOn: isOn)
         }
         .padding(.vertical, 6)
         .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
+    }
+
+    /// Mechanical Nothing-OS switch with unmistakable ON (Red + white knob right) vs OFF (Dark + gray knob left) states.
+    private func nothingSwitch(isOn: Binding<Bool>) -> some View {
+        let on = isOn.wrappedValue
+        return Button {
+            isOn.wrappedValue.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                Text(on ? "ON" : "OFF")
+                    .font(NothingType.label(8, weight: .bold))
+                    .foregroundStyle(on ? p.textDisplay : p.textDisabled)
+                    .frame(width: 22, alignment: .trailing)
+
+                ZStack(alignment: on ? .trailing : .leading) {
+                    Capsule()
+                        .fill(on ? p.accent : p.surfaceRaised)
+                        .frame(width: 34, height: 18)
+                        .overlay(Capsule().stroke(on ? p.accent : p.borderVisible, lineWidth: 1))
+
+                    Circle()
+                        .fill(on ? Color.white : p.textSecondary)
+                        .frame(width: 12, height: 12)
+                        .padding(.horizontal, 3)
+                }
+                .animation(.easeOut(duration: 0.14), value: on)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func riskColor(_ tier: RiskTier) -> Color {

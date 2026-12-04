@@ -89,6 +89,11 @@
 - **Browser Media + Per-Tab Volume (`MediaControlManager.swift`):** Added Google Chrome, Arc, Brave, and Safari support for YouTube/Twitch/SoundCloud tabs—auto-extracts YouTube thumbnails (`i.ytimg.com`), controls Play/Pause/Next, and adjusts per-tab `video.volume` + mute.
 - **Pitch-Black Hardware Blend + Aria Auto-Expand:** True `Color.black` canvas with zero dormant border in Dark Mode (forged into the hardware notch), sleeker `580×376` proportions, and smooth auto-expand on Critical/Elevated approvals.
 
+### D-015: Customizable Earbud Tap Mapping + Calibration, Unmistakable Mechanical Switches, and Auto-Stopping Voice STT (2026-12-05)
+- **Earbud Gesture Mapping & Live Calibration:** Added `EarbudGestureMapping` (`NEXT TRACK`, `PREV TRACK`, `PLAY / PAUSE` → `APPROVE` / `DENY` / `READ DETAILS` / `OFF`) and a live **`TEST BUDS TAP`** 12s calibration mode in the `VOICE` tab so users immediately see which Bluetooth AVRCP signal their Left vs. Right bud sends and can remap it in 1 click.
+- **Unmistakable UI On/Off States:** Replaced native white macOS `Toggle`s with custom `nothingSwitch` (explicit `ON` + Red track + white knob right vs. `OFF` + dark track + gray knob left), and upgraded `modeSegment` to use a crisp leading red indicator dot + high-contrast border instead of glaring pure-white blocks.
+- **Voice Listening Auto-Stop Fix:** Fixed `LiveVoiceListener` getting stuck in `[LISTENING...]` by adding 1.6s end-of-speech silence auto-stop, hard 6s timeout, and a guaranteed `onStopped` cleanup callback on every exit path.
+
 ---
 
 ## Open Items / Blockers

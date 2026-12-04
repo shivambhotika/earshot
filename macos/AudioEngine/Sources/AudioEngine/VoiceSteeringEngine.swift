@@ -43,11 +43,12 @@ public enum VoiceIntentParser {
     }
 }
 
-/// 100% Free, On-Device macOS Speech-to-Text listener using Apple's built-in `SFSpeechRecognizer`
-/// (`requiresOnDeviceRecognition = true` — no cloud, no extra model download).
+/// 100% Free, On-Device macOS Speech-to-Text listener using Apple's built-in `SFSpeechRecognizer`.
+/// Features automatic end-of-speech silence stop (1.6s), hard 6s timeout, and guaranteed mic/state cleanup.
 public final class LiveVoiceListener: @unchecked Sendable {
     public var onPartialTranscript: ((String) -> Void)?
     public var onFinalTranscript: ((String) -> Void)?
+    public var onStopped: (() -> Void)?
     public var onError: ((String) -> Void)?
     public private(set) var isListening = false
 
@@ -55,7 +56,8 @@ public final class LiveVoiceListener: @unchecked Sendable {
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
-    private var silenceTimer: Timer?
+    private var maxDurationTimer: Timer?
+    private var endOfSpeechTimer: Timer?
     private var latestTranscript = ""
 
     public init() {}
@@ -65,7 +67,9 @@ public final class LiveVoiceListener: @unchecked Sendable {
             DispatchQueue.main.async {
                 guard let self else { return }
                 guard status == .authorized else {
-                    self.onError?("Speech recognition permission denied in System Settings.")
+                    self.isListening = false
+                    self.onError?("Allow Speech Recognition in System Settings → Privacy.")
+                    self.onStopped?()
                     return
                 }
                 self.beginAudioSession(maxDuration: maxDuration)
@@ -75,7 +79,7 @@ public final class LiveVoiceListener: @unchecked Sendable {
 
     public func stopListening() {
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.isListening else { return }
+            guard let self else { return }
             self.finishSession()
         }
     }
@@ -84,6 +88,7 @@ public final class LiveVoiceListener: @unchecked Sendable {
         stopIfNeeded()
         guard let recognizer, recognizer.isAvailable else {
             onError?("On-device speech recognizer unavailable.")
+            onStopped?()
             return
         }
 
@@ -107,47 +112,66 @@ public final class LiveVoiceListener: @unchecked Sendable {
             try audioEngine.start()
             isListening = true
         } catch {
+            stopIfNeeded()
             onError?("Microphone unavailable: \(error.localizedDescription)")
+            onStopped?()
             return
         }
 
         recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            guard let self else { return }
-            if let result {
-                let text = result.bestTranscription.formattedString
-                self.latestTranscript = text
-                DispatchQueue.main.async {
-                    self.onPartialTranscript?(text)
-                }
-                if result.isFinal {
-                    DispatchQueue.main.async {
+            DispatchQueue.main.async {
+                guard let self, self.isListening else { return }
+                if let result {
+                    let text = result.bestTranscription.formattedString
+                    if text != self.latestTranscript {
+                        self.latestTranscript = text
+                        self.onPartialTranscript?(text)
+                        // Auto-stop 1.6s after user stops speaking!
+                        self.scheduleEndOfSpeechStop()
+                    }
+                    if result.isFinal {
                         self.finishSession()
                     }
-                }
-            } else if error != nil {
-                DispatchQueue.main.async {
+                } else if error != nil {
                     self.finishSession()
                 }
             }
         }
 
-        silenceTimer?.invalidate()
-        silenceTimer = Timer.scheduledTimer(withTimeInterval: maxDuration, repeats: false) { [weak self] _ in
-            self?.finishSession()
+        maxDurationTimer?.invalidate()
+        maxDurationTimer = Timer.scheduledTimer(withTimeInterval: maxDuration, repeats: false) { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.finishSession()
+            }
+        }
+    }
+
+    private func scheduleEndOfSpeechStop() {
+        endOfSpeechTimer?.invalidate()
+        endOfSpeechTimer = Timer.scheduledTimer(withTimeInterval: 1.6, repeats: false) { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.finishSession()
+            }
         }
     }
 
     private func finishSession() {
+        let wasListening = isListening
         let final = latestTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
         stopIfNeeded()
-        if !final.isEmpty {
-            onFinalTranscript?(final)
+        if wasListening {
+            if !final.isEmpty {
+                onFinalTranscript?(final)
+            }
+            onStopped?()
         }
     }
 
     private func stopIfNeeded() {
-        silenceTimer?.invalidate()
-        silenceTimer = nil
+        maxDurationTimer?.invalidate()
+        maxDurationTimer = nil
+        endOfSpeechTimer?.invalidate()
+        endOfSpeechTimer = nil
         if audioEngine.isRunning {
             audioEngine.stop()
             audioEngine.inputNode.removeTap(onBus: 0)
