@@ -33,6 +33,73 @@ public struct RemoteDecisionPayload: Codable, Sendable {
     public let decidedBy: String?
 }
 
+public struct AskRequestPayload: Codable, Sendable {
+    public let question: String
+    public let options: [String]
+    public let agent: String?
+    public let repo: String?
+    public let timeoutSec: Double?
+
+    public init(question: String, options: [String], agent: String? = nil, repo: String? = nil, timeoutSec: Double? = nil) {
+        self.question = question
+        self.options = options
+        self.agent = agent
+        self.repo = repo
+        self.timeoutSec = timeoutSec
+    }
+}
+
+public struct AskAnswerPayload: Codable, Sendable {
+    public let choice: String
+    public let by: String?
+}
+
+public struct NotifyRequestPayload: Codable, Sendable {
+    public let text: String
+    public let level: String?
+}
+
+public struct MuteRequestPayload: Codable, Sendable {
+    public let muted: Bool
+}
+
+public struct SnoozeRequestPayload: Codable, Sendable {
+    public let minutes: Int
+}
+
+public struct BudsNoiseRequestPayload: Codable, Sendable {
+    public let mode: String
+}
+
+public struct BudsRingRequestPayload: Codable, Sendable {
+    public let side: String
+    public let on: Bool?
+
+    public init(side: String, on: Bool? = nil) {
+        self.side = side
+        self.on = on
+    }
+}
+
+public struct BudsCaptureRequestPayload: Codable, Sendable {
+    public let enabled: Bool
+}
+
+private struct BudsCaptureResponse: Encodable {
+    let ok: Bool
+    let path: String
+}
+
+private struct SnoozeResponse: Encodable {
+    let ok: Bool
+    let minutes: Int
+}
+
+private struct ApproveSafeResponse: Encodable {
+    let ok: Bool
+    let approved: Int
+}
+
 public enum GuardMode: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Holds approvals for explicit human decision.
     case guardAll = "GUARD ALL"
@@ -56,12 +123,23 @@ public final class AgentBridgeServer: @unchecked Sendable {
     public private(set) var pairingKey: String
     public var onEvent: (@Sendable (AgentBridgeEvent) -> Void)?
     public var mobileAssetsDirectory: URL?
+    public var statusProvider: (@Sendable () -> PilotStatusPayload)?
+    public var budsStateProvider: (@Sendable () -> BudsBridgeState)?
+    public var budsNoiseHandler: (@Sendable (String) -> Bool)?
+    public var budsRingHandler: (@Sendable (String, Bool) -> Bool)?
+    public var budsCaptureHandler: (@Sendable (Bool) -> String?)?
+    public var muteHandler: (@Sendable (Bool) -> Void)?
+    public var snoozeHandler: (@Sendable (Int) -> Void)?
 
     private let queue = DispatchQueue(label: "com.nothingpilot.agentbridge.server")
     private var listener: NWListener?
     private var sessions: [String: AgentSession] = [:]
     private var pendingApprovals: [PendingApproval] = []
+    private var pendingQuestions: [PendingQuestion] = []
+    private var resolvedQuestions: [String: QuestionAnswer] = [:]
+    private var questionWaiters: [String: [NWConnection]] = [:]
     private var waitingConnections: [String: NWConnection] = [:]
+    private var revision: UInt64 = 1
     private var alwaysAllowedByRepo: [String: Set<String>] = [:]
     private var approveGesturePhrase: String = "Double-tap"
     private var guardMode: GuardMode = .monitorOnly
@@ -194,9 +272,86 @@ public final class AgentBridgeServer: @unchecked Sendable {
             AgentBridgeSnapshot(
                 sessions: Array(sessions.values).sorted { $0.updatedAt > $1.updatedAt },
                 pendingApprovals: pendingApprovals,
-                presence: currentPresence
+                pendingQuestions: pendingQuestions,
+                presence: currentPresence,
+                lastPairedDevice: lastPairedDevice,
+                revision: revision
             )
         }
+    }
+
+    public static func isRiskyQuestion(_ question: String) -> Bool {
+        RiskClassifier.classify(toolName: "Bash", command: question).tier == .critical
+    }
+
+    @discardableResult
+    public func createQuestion(
+        question: String,
+        options: [String],
+        agentName: String = "CLI",
+        repoName: String = "workspace",
+        timeoutSec: Double = 60
+    ) -> PendingQuestion {
+        queue.sync {
+            let clamped = max(2, min(timeoutSec, 300))
+            let now = Date()
+            let item = PendingQuestion(
+                question: question,
+                options: options.isEmpty ? ["Yes", "No"] : options,
+                agentName: agentName,
+                repoName: repoName,
+                createdAt: now,
+                expiresAt: now.addingTimeInterval(clamped),
+                isRisky: Self.isRiskyQuestion(question)
+            )
+            pendingQuestions.append(item)
+            emitSnapshot()
+            onEvent?(.questionAsked(item))
+
+            let qID = item.id
+            queue.asyncAfter(deadline: .now() + clamped) { [weak self] in
+                self?.expireQuestionLocked(id: qID)
+            }
+            return item
+        }
+    }
+
+    @discardableResult
+    public func answerQuestion(id: String, choice: String, by: String = "mac") -> QuestionAnswer? {
+        queue.sync {
+            guard let idx = pendingQuestions.firstIndex(where: { $0.id == id }) else {
+                return resolvedQuestions[id]
+            }
+            let item = pendingQuestions.remove(at: idx)
+            // Block earbud/voice answers on risky questions
+            if item.isRisky && (by == "earbuds" || by == "voice") {
+                pendingQuestions.insert(item, at: idx)
+                return nil
+            }
+            let answer = QuestionAnswer(id: id, choice: choice, timedOut: false, answeredBy: by)
+            resolvedQuestions[id] = answer
+            if let waiters = questionWaiters.removeValue(forKey: id) {
+                for conn in waiters {
+                    sendJSON(answer, status: "200 OK", on: conn)
+                }
+            }
+            emitSnapshot()
+            onEvent?(.questionAnswered(answer))
+            return answer
+        }
+    }
+
+    private func expireQuestionLocked(id: String) {
+        guard let idx = pendingQuestions.firstIndex(where: { $0.id == id }) else { return }
+        pendingQuestions.remove(at: idx)
+        let answer = QuestionAnswer(id: id, choice: nil, timedOut: true, answeredBy: nil)
+        resolvedQuestions[id] = answer
+        if let waiters = questionWaiters.removeValue(forKey: id) {
+            for conn in waiters {
+                sendJSON(answer, status: "200 OK", on: conn)
+            }
+        }
+        emitSnapshot()
     }
 
     @discardableResult
@@ -511,10 +666,249 @@ public final class AgentBridgeServer: @unchecked Sendable {
             let snapshot = AgentBridgeSnapshot(
                 sessions: Array(sessions.values).sorted { $0.updatedAt > $1.updatedAt },
                 pendingApprovals: pendingApprovals,
+                pendingQuestions: pendingQuestions,
                 presence: currentPresence,
-                lastPairedDevice: lastPairedDevice
+                lastPairedDevice: lastPairedDevice,
+                revision: revision
             )
             sendJSON(snapshot, status: "200 OK", on: connection)
+            return
+        }
+
+        // CLI / Local Status (strictly loopback + agentToken)
+        if method == "GET" && rawPath == "/v1/status" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            let payload = statusProvider?() ?? PilotStatusPayload(
+                bridgeRunning: true,
+                port: port,
+                presence: currentPresence,
+                guardMode: guardMode,
+                muted: false,
+                snoozeRemainingMinutes: 0,
+                pendingApprovals: pendingApprovals.count,
+                pendingQuestions: pendingQuestions.count,
+                sessions: sessions.count,
+                phoneConnected: lastPairedDevice != nil,
+                phoneFamily: lastPairedDevice?.family,
+                buds: budsStateProvider?() ?? BudsBridgeState(),
+                meetingMode: "FREE"
+            )
+            sendJSON(payload, status: "200 OK", on: connection)
+            return
+        }
+
+        // CLI Buds State & Safe Known Controls (strictly loopback + agentToken; NO new opcodes!)
+        if method == "GET" && rawPath == "/v1/buds/state" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            sendJSON(budsStateProvider?() ?? BudsBridgeState(), status: "200 OK", on: connection)
+            return
+        }
+
+        if method == "POST" && rawPath == "/v1/buds/noise" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            guard let req = try? decoder.decode(BudsNoiseRequestPayload.self, from: body) else {
+                sendText("Invalid noise payload", status: "400 Bad Request", on: connection)
+                return
+            }
+            let normalized = req.mode.lowercased()
+            guard ["anc", "on", "transparency", "off"].contains(normalized) else {
+                sendText("Unknown noise mode", status: "400 Bad Request", on: connection)
+                return
+            }
+            let ok = budsNoiseHandler?(normalized == "on" ? "anc" : normalized) ?? false
+            sendJSON(["ok": ok], status: ok ? "200 OK" : "503 Service Unavailable", on: connection)
+            return
+        }
+
+        if method == "POST" && rawPath == "/v1/buds/ring" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            guard let req = try? decoder.decode(BudsRingRequestPayload.self, from: body) else {
+                sendText("Invalid ring payload", status: "400 Bad Request", on: connection)
+                return
+            }
+            let side = req.side.lowercased()
+            guard ["left", "right", "both", "stop"].contains(side) else {
+                sendText("Unknown ring side", status: "400 Bad Request", on: connection)
+                return
+            }
+            let on = side == "stop" ? false : (req.on ?? true)
+            let ok = budsRingHandler?(side, on) ?? false
+            sendJSON(["ok": ok], status: ok ? "200 OK" : "503 Service Unavailable", on: connection)
+            return
+        }
+
+        if method == "POST" && rawPath == "/v1/buds/capture" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            guard let req = try? decoder.decode(BudsCaptureRequestPayload.self, from: body) else {
+                sendText("Invalid capture payload", status: "400 Bad Request", on: connection)
+                return
+            }
+            let path = budsCaptureHandler?(req.enabled)
+            sendJSON(BudsCaptureResponse(ok: path != nil || !req.enabled, path: path ?? ""), status: "200 OK", on: connection)
+            return
+        }
+
+        // CLI / MCP Ask User (strictly loopback + agentToken)
+        if method == "POST" && rawPath == "/v1/ask" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            guard let req = try? decoder.decode(AskRequestPayload.self, from: body),
+                  !req.question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                sendText("Invalid ask payload", status: "400 Bad Request", on: connection)
+                return
+            }
+            let clamped = max(2, min(req.timeoutSec ?? 60, 300))
+            let now = Date()
+            let item = PendingQuestion(
+                question: req.question,
+                options: req.options.isEmpty ? ["Yes", "No"] : req.options,
+                agentName: req.agent ?? "CLI",
+                repoName: req.repo ?? "workspace",
+                createdAt: now,
+                expiresAt: now.addingTimeInterval(clamped),
+                isRisky: Self.isRiskyQuestion(req.question)
+            )
+            pendingQuestions.append(item)
+            emitSnapshot()
+            onEvent?(.questionAsked(item))
+            let qID = item.id
+            queue.asyncAfter(deadline: .now() + clamped) { [weak self] in
+                self?.expireQuestionLocked(id: qID)
+            }
+            sendJSON(item, status: "200 OK", on: connection)
+            return
+        }
+
+        if method == "GET" && rawPath.hasPrefix("/v1/ask/") && rawPath.hasSuffix("/wait") {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            let qID = rawPath
+                .replacingOccurrences(of: "/v1/ask/", with: "")
+                .replacingOccurrences(of: "/wait", with: "")
+            if let existing = resolvedQuestions[qID] {
+                sendJSON(existing, status: "200 OK", on: connection)
+                return
+            }
+            guard pendingQuestions.contains(where: { $0.id == qID }) else {
+                sendText("Question not found", status: "404 Not Found", on: connection)
+                return
+            }
+            questionWaiters[qID, default: []].append(connection)
+            return
+        }
+
+        if method == "POST" && rawPath.hasPrefix("/v1/ask/") && rawPath.hasSuffix("/answer") {
+            guard isAuthorizedPhoneOrAgent(method: method, path: rawPath, headers: headers, body: body, connection: connection) else {
+                rejectAuth(connection: connection)
+                return
+            }
+            let qID = rawPath
+                .replacingOccurrences(of: "/v1/ask/", with: "")
+                .replacingOccurrences(of: "/answer", with: "")
+            guard let req = try? decoder.decode(AskAnswerPayload.self, from: body) else {
+                sendText("Invalid answer payload", status: "400 Bad Request", on: connection)
+                return
+            }
+            let by = req.by ?? "mac"
+            guard let idx = pendingQuestions.firstIndex(where: { $0.id == qID }) else {
+                if let resolved = resolvedQuestions[qID] {
+                    sendJSON(resolved, status: "200 OK", on: connection)
+                } else {
+                    sendText("Question not found", status: "404 Not Found", on: connection)
+                }
+                return
+            }
+            let item = pendingQuestions[idx]
+            if item.isRisky && (by == "earbuds" || by == "voice") {
+                sendText("Answer on screen — this sounds risky.", status: "403 Forbidden", on: connection)
+                return
+            }
+            pendingQuestions.remove(at: idx)
+            let answer = QuestionAnswer(id: qID, choice: req.choice, timedOut: false, answeredBy: by)
+            resolvedQuestions[qID] = answer
+            if let waiters = questionWaiters.removeValue(forKey: qID) {
+                for conn in waiters {
+                    sendJSON(answer, status: "200 OK", on: conn)
+                }
+            }
+            emitSnapshot()
+            onEvent?(.questionAnswered(answer))
+            sendJSON(answer, status: "200 OK", on: connection)
+            return
+        }
+
+        // CLI Notify / Mute / Snooze / Approve-Safe (strictly loopback + agentToken)
+        if method == "POST" && rawPath == "/v1/notify" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            guard let req = try? decoder.decode(NotifyRequestPayload.self, from: body) else {
+                sendText("Invalid notify payload", status: "400 Bad Request", on: connection)
+                return
+            }
+            onEvent?(.cliNotify(text: req.text, level: req.level ?? "info"))
+            sendJSON(["ok": true], status: "200 OK", on: connection)
+            return
+        }
+
+        if method == "POST" && rawPath == "/v1/mute" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            guard let req = try? decoder.decode(MuteRequestPayload.self, from: body) else {
+                sendText("Invalid mute payload", status: "400 Bad Request", on: connection)
+                return
+            }
+            muteHandler?(req.muted)
+            sendJSON(["ok": true, "muted": req.muted], status: "200 OK", on: connection)
+            return
+        }
+
+        if method == "POST" && rawPath == "/v1/snooze" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            guard let req = try? decoder.decode(SnoozeRequestPayload.self, from: body) else {
+                sendText("Invalid snooze payload", status: "400 Bad Request", on: connection)
+                return
+            }
+            snoozeHandler?(max(0, req.minutes))
+            sendJSON(SnoozeResponse(ok: true, minutes: max(0, req.minutes)), status: "200 OK", on: connection)
+            return
+        }
+
+        if method == "POST" && rawPath == "/v1/approvals/approve-safe" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            let safeIDs = pendingApprovals.filter { $0.riskTier == .safe }.map(\.id)
+            for id in safeIDs {
+                resolveApproval(id: id, resolution: .allow, decidedBy: "cli")
+            }
+            sendJSON(ApproveSafeResponse(ok: true, approved: safeIDs.count), status: "200 OK", on: connection)
             return
         }
 
@@ -788,11 +1182,14 @@ public final class AgentBridgeServer: @unchecked Sendable {
     }
 
     private func emitSnapshot() {
+        revision += 1
         let snapshot = AgentBridgeSnapshot(
             sessions: Array(sessions.values).sorted { $0.updatedAt > $1.updatedAt },
             pendingApprovals: pendingApprovals,
+            pendingQuestions: pendingQuestions,
             presence: currentPresence,
-            lastPairedDevice: lastPairedDevice
+            lastPairedDevice: lastPairedDevice,
+            revision: revision
         )
         onEvent?(.snapshotUpdated(snapshot))
     }

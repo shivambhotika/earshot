@@ -384,4 +384,22 @@ final class AgentBridgeTests: XCTestCase {
         XCTAssertTrue(store.loadTodaySessions(now: now).isEmpty)
         try? FileManager.default.removeItem(at: tmp)
     }
+
+    func testAskQuestionAnswerAndRiskyGating() {
+        let server = AgentBridgeServer(port: 0, agentToken: "tok", pairingKey: "key")
+        let safeQ = server.createQuestion(question: "Run unit tests now?", options: ["Yes", "No"], timeoutSec: 30)
+        XCTAssertFalse(safeQ.isRisky)
+        let ans = server.answerQuestion(id: safeQ.id, choice: "Yes", by: "earbuds")
+        XCTAssertEqual(ans?.choice, "Yes")
+        XCTAssertEqual(ans?.timedOut, false)
+
+        // Risky question matching Critical pattern MUST reject earbud/voice answers and allow Mac screen answer
+        let riskyQ = server.createQuestion(question: "Should I run rm -rf /tmp/prod?", options: ["Yes", "No"], timeoutSec: 30)
+        XCTAssertTrue(riskyQ.isRisky)
+        XCTAssertNil(server.answerQuestion(id: riskyQ.id, choice: "Yes", by: "earbuds"))
+        XCTAssertNil(server.answerQuestion(id: riskyQ.id, choice: "Yes", by: "voice"))
+        let screenAns = server.answerQuestion(id: riskyQ.id, choice: "No", by: "mac")
+        XCTAssertEqual(screenAns?.choice, "No")
+        XCTAssertEqual(screenAns?.answeredBy, "mac")
+    }
 }

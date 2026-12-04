@@ -55,6 +55,17 @@ for script in install-claude-hooks.sh claude-hook.sh; do
   fi
 done
 
+# Build and bundle the standalone `pilot` CLI at Contents/Resources/bin/pilot
+if [ -d "$APP_ROOT/../PilotCLI" ]; then
+  (cd "$APP_ROOT/../PilotCLI" && swift build -c "$CONFIG")
+  PILOT_BIN="$APP_ROOT/../PilotCLI/.build/$CONFIG/pilot"
+  if [ -f "$PILOT_BIN" ]; then
+    mkdir -p "$APP_BUNDLE/Contents/Resources/bin"
+    cp "$PILOT_BIN" "$APP_BUNDLE/Contents/Resources/bin/pilot"
+    chmod +x "$APP_BUNDLE/Contents/Resources/bin/pilot"
+  fi
+fi
+
 # Strip any Finder/resource-fork xattrs before codesign
 xattr -cr "$APP_BUNDLE" 2>/dev/null || true
 

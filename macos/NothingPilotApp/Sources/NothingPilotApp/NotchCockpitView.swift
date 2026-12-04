@@ -67,6 +67,7 @@ public struct NotchCockpitView: View {
     @State private var copiedCommandID: String? = nil
     @State private var confirmingClearHistory = false
     @State private var showHealthChecks = false
+    @State private var confirmingZshHook = false
     @State private var showBrowserJSHelp = false
     @State private var confirmingNewCode = false
     @State private var pinnedHoldActive = false
@@ -149,6 +150,9 @@ public struct NotchCockpitView: View {
                                     pinned,
                                     extraCount: max(0, store.agentSnapshot.pendingApprovals.count - 1)
                                 )
+                            }
+                            if let q = store.agentSnapshot.pendingQuestions.first {
+                                pendingQuestionCard(q)
                             }
                             switch store.selectedTab {
                             case .agents: pilotTab
@@ -1395,6 +1399,65 @@ public struct NotchCockpitView: View {
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
 
             VStack(alignment: .leading, spacing: 8) {
+                Text("COMMAND LINE TOOL")
+                    .font(NothingType.label(9, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(p.textSecondary)
+
+                HStack(spacing: 8) {
+                    actionPill("INSTALL COMMAND LINE TOOL", filled: false) {
+                        store.installCLISymlink()
+                    }
+                }
+
+                if confirmingZshHook {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(store.isZshHookInstalled
+                             ? "Remove the long-command hook from ~/.zshrc? A backup copy is saved first."
+                             : "Add the long-command hook to ~/.zshrc? A backup copy is saved first.")
+                            .font(NothingType.body(11))
+                            .foregroundStyle(p.textPrimary)
+                        HStack(spacing: 12) {
+                            Button(store.isZshHookInstalled ? "YES, REMOVE" : "YES, ADD") {
+                                confirmingZshHook = false
+                                store.toggleZshLongCommandHook(enable: !store.isZshHookInstalled)
+                            }
+                            .font(NothingType.label(9, weight: .bold))
+                            .foregroundStyle(p.accent)
+                            .buttonStyle(.plain)
+
+                            Button("CANCEL") {
+                                confirmingZshHook = false
+                            }
+                            .font(NothingType.label(9, weight: .bold))
+                            .foregroundStyle(p.textSecondary)
+                            .buttonStyle(.plain)
+                        }
+                    }
+                } else {
+                    settingRow(
+                        "NOTIFY WHEN LONG COMMANDS FINISH",
+                        detail: "Adds a zsh hook for commands running 15s or longer",
+                        isOn: Binding(
+                            get: { store.isZshHookInstalled },
+                            set: { _ in confirmingZshHook = true }
+                        )
+                    )
+                }
+
+                if let msg = store.cliInstallMessage {
+                    Text(msg)
+                        .font(NothingType.label(9))
+                        .foregroundStyle(p.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
+
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("HEALTH CHECK")
                         .font(NothingType.label(9, weight: .bold))
@@ -1776,6 +1839,45 @@ public struct NotchCockpitView: View {
         case .elevated: return p.warning
         case .critical: return p.accent
         }
+    }
+
+    private func pendingQuestionCard(_ q: PendingQuestion) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("QUESTION // \(q.agentName.uppercased())")
+                    .font(NothingType.label(9, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(q.isRisky ? p.accent : p.textSecondary)
+                Spacer()
+                if q.isRisky {
+                    Text("SCREEN ONLY")
+                        .font(NothingType.label(8, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(p.accent))
+                }
+            }
+            Text(q.question)
+                .font(NothingType.body(12, weight: .medium))
+                .foregroundStyle(p.textDisplay)
+                .fixedSize(horizontal: false, vertical: true)
+            if q.isRisky {
+                Text("Answer on screen — this sounds risky.")
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.accent)
+            }
+            HStack(spacing: 8) {
+                ForEach(q.options, id: \.self) { opt in
+                    actionPill(opt.uppercased(), filled: false) {
+                        store.answerQuestion(q, choice: opt, by: "mac")
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(q.isRisky ? p.accent : p.borderVisible, lineWidth: 1))
     }
 
     private func todaySessionRow(_ row: DailySessionSummary) -> some View {

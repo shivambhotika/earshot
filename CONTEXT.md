@@ -150,6 +150,10 @@
 ### D-026: Phase 2 Quick Wins — Login Item, Snooze, Low-Battery Alert, Copy/Open Repo, Touch ID for Critical, Duration Speech, Daily History & Health Check (2026-12-05)
 - **Mac Polish & Safety:** Added `LoginItemManager` (`SMAppService.mainApp` + System Settings deep link), persisted `snoozeUntil` (menu bar + long-press mute + notch banner, mutes audio while keeping approvals visible), `BatteryAlertTracker` (<= 15% alert once, re-arms > 30%, dormant pill red dot), `COPY COMMAND` + `OPEN REPO` (`RepoOpener`) on approval cards, `CriticalApprovalGate` (Touch ID / Mac password for Critical approvals with 80-char reason cap, cancel never approves), `DurationFormatter` (natural duration speech >= 60s), `DailyHistoryStore` (`history/YYYY-MM-DD.jsonl` mode `0600`, 14-day retention, humanized summaries only, `TODAY` section + `CLEAR HISTORY`), and `HealthCheckRunner` (12 local checks with `[OK]`/`[FIX]`/`[OFF]` + one-click fixes).
 
+### D-027: Phase 3 — Standalone `pilot` CLI, Bridge CLI/Ask Endpoints, `np-notify` Shim & MCP `ask_user` (2026-12-05)
+- **Bridge Endpoints (loopback + `agentToken` only):** Added `/v1/status`, `/v1/buds/state`, `/v1/buds/noise`, `/v1/buds/ring`, `/v1/buds/capture`, `/v1/ask`, `/v1/ask/<id>/wait`, `/v1/ask/<id>/answer`, `/v1/notify`, `/v1/mute`, `/v1/snooze`, and `/v1/approvals/approve-safe`; risky questions matching Critical patterns disable earbud/voice answers (`Answer on screen — this sounds risky.`).
+- **`pilot` CLI (`macos/PilotCLI`):** Standalone Swift package (no `IOBluetooth` dependency) bundled at `Nothing Pilot.app/Contents/Resources/bin/pilot`, with `status`, `run` (exact subprocess exit code), `notify`, `ask`, `mute`/`unmute`, `snooze`, `approve-safe`, `buds`, `pair` (Unicode half-block QR), `hooks`, `doctor`, `logs`, `shell-init zsh`, and `install`/`uninstall`. Converted `tools/np-notify` to a thin shim and added `ask_user` to `tools/nothing-pilot-mcp.py`.
+
 ---
 
 ## Open Items / Blockers

@@ -1,0 +1,612 @@
+import Foundation
+import CoreImage
+import CoreImage.CIFilterBuiltins
+import AgentBridge
+
+public enum PilotCommand: Equatable, Sendable {
+    case help
+    case status
+    case run(name: String?, notifyAfterSec: Double, command: [String])
+    case notify(text: String, level: String)
+    case ask(question: String, options: [String], timeoutSec: Double)
+    case mute(Bool)
+    case snooze(minutes: Int)
+    case approveSafe
+    case budsState
+    case budsANC(mode: String)
+    case budsRing(side: String)
+    case budsCapture
+    case budsAnalyze(path: String)
+    case pair
+    case hooks(action: String)
+    case doctor
+    case logs(follow: Bool)
+    case shellInit(shell: String)
+    case install
+    case uninstall
+    case invalid(String)
+}
+
+public enum PilotCLIParser {
+    public static func parse(_ args: [String]) -> PilotCommand {
+        let argv = Array(args.dropFirst())
+        guard let sub = argv.first else { return .help }
+        let rest = Array(argv.dropFirst())
+
+        switch sub {
+        case "-h", "--help", "help":
+            return .help
+        case "status":
+            return .status
+        case "mute":
+            return .mute(true)
+        case "unmute":
+            return .mute(false)
+        case "snooze":
+            let mins = rest.first.flatMap(Int.init) ?? 30
+            return .snooze(minutes: max(0, mins))
+        case "approve-safe":
+            return .approveSafe
+        case "pair":
+            return .pair
+        case "doctor":
+            return .doctor
+        case "install":
+            return .install
+        case "uninstall":
+            return .uninstall
+        case "logs":
+            return .logs(follow: rest.contains("--follow") || rest.contains("-f"))
+        case "shell-init":
+            guard let sh = rest.first, sh == "zsh" else {
+                return .invalid("Usage: pilot shell-init zsh")
+            }
+            return .shellInit(shell: sh)
+        case "hooks":
+            guard let action = rest.first, ["install", "uninstall"].contains(action) else {
+                return .invalid("Usage: pilot hooks <install|uninstall>")
+            }
+            return .hooks(action: action)
+        case "notify":
+            var level = "info"
+            var parts: [String] = []
+            var i = 0
+            while i < rest.count {
+                if rest[i] == "--level", i + 1 < rest.count {
+                    level = rest[i + 1]
+                    i += 2
+                } else {
+                    parts.append(rest[i])
+                    i += 1
+                }
+            }
+            let text = parts.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return .invalid("Usage: pilot notify <message> [--level info|done|error]") }
+            return .notify(text: text, level: level)
+        case "run":
+            var name: String? = nil
+            var notifyAfter: Double = 0
+            var cmd: [String] = []
+            var i = 0
+            var afterDash = false
+            while i < rest.count {
+                let tok = rest[i]
+                if afterDash {
+                    cmd.append(tok)
+                    i += 1
+                } else if tok == "--" {
+                    afterDash = true
+                    i += 1
+                } else if tok == "--name", i + 1 < rest.count {
+                    name = rest[i + 1]
+                    i += 2
+                } else if tok == "--notify-after", i + 1 < rest.count {
+                    notifyAfter = Double(rest[i + 1]) ?? 0
+                    i += 2
+                } else {
+                    cmd.append(tok)
+                    i += 1
+                }
+            }
+            guard !cmd.isEmpty else { return .invalid("Usage: pilot run [--name label] [--notify-after sec] -- <command...>") }
+            return .run(name: name, notifyAfterSec: notifyAfter, command: cmd)
+        case "ask":
+            var timeoutSec: Double = 60
+            var positional: [String] = []
+            var i = 0
+            while i < rest.count {
+                if rest[i] == "--timeout", i + 1 < rest.count {
+                    timeoutSec = Double(rest[i + 1]) ?? 60
+                    i += 2
+                } else {
+                    positional.append(rest[i])
+                    i += 1
+                }
+            }
+            guard let question = positional.first, !question.isEmpty else {
+                return .invalid("Usage: pilot ask <question> [option1 option2 ...] [--timeout sec]")
+            }
+            let opts = Array(positional.dropFirst())
+            return .ask(question: question, options: opts.isEmpty ? ["Yes", "No"] : opts, timeoutSec: timeoutSec)
+        case "buds":
+            guard let bsub = rest.first else { return .budsState }
+            switch bsub {
+            case "anc":
+                guard let mode = rest.dropFirst().first, ["on", "anc", "transparency", "off"].contains(mode.lowercased()) else {
+                    return .invalid("Usage: pilot buds anc <on|transparency|off>")
+                }
+                return .budsANC(mode: mode.lowercased())
+            case "ring":
+                guard let side = rest.dropFirst().first, ["left", "right", "both", "stop"].contains(side.lowercased()) else {
+                    return .invalid("Usage: pilot buds ring <left|right|both|stop>")
+                }
+                return .budsRing(side: side.lowercased())
+            case "capture":
+                return .budsCapture
+            case "analyze":
+                guard let path = rest.dropFirst().first else {
+                    return .invalid("Usage: pilot buds analyze <capture.jsonl>")
+                }
+                return .budsAnalyze(path: path)
+            default:
+                return .invalid("Unknown buds subcommand: \(bsub)")
+            }
+        default:
+            return .invalid("Unknown command: \(sub). Run `pilot --help`.")
+        }
+    }
+}
+
+public enum TerminalQRRenderer {
+    /// Renders a QR code for `text` using Unicode half-blocks (`▀`, `▄`, `█`, ` `) for compact terminal display.
+    public static func render(text: String) -> String? {
+        let context = CIContext()
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let width = Int(output.extent.width)
+        let height = Int(output.extent.height)
+        guard width > 0, height > 0,
+              let cgImage = context.createCGImage(output, from: output.extent) else {
+            return nil
+        }
+
+        let bytesPerRow = width * 4
+        var pixels = [UInt8](repeating: 255, count: height * bytesPerRow)
+        guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(
+                data: &pixels,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: bytesPerRow,
+                space: cs,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else {
+            return nil
+        }
+        ctx.interpolationQuality = .none
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        let pad = 2
+        let totalW = width + pad * 2
+        let totalH = height + pad * 2
+        func isDark(_ x: Int, _ y: Int) -> Bool {
+            let ix = x - pad
+            let iy = y - pad
+            guard ix >= 0, ix < width, iy >= 0, iy < height else { return false }
+            let offset = iy * bytesPerRow + ix * 4
+            return pixels[offset] < 128
+        }
+
+        var lines: [String] = []
+        var y = 0
+        while y < totalH {
+            var line = ""
+            for x in 0..<totalW {
+                let top = isDark(x, y)
+                let bottom = (y + 1 < totalH) ? isDark(x, y + 1) : false
+                switch (top, bottom) {
+                case (true, true): line.append("█")
+                case (true, false): line.append("▀")
+                case (false, true): line.append("▄")
+                case (false, false): line.append(" ")
+                }
+            }
+            lines.append(line)
+            y += 2
+        }
+        return lines.joined(separator: "\n")
+    }
+}
+
+public enum ShellInitGenerator {
+    public static func zshScript() -> String {
+        """
+        # Nothing Pilot — zsh long-command notifier
+        # Notifies via `pilot notify` whenever a command runs >= PILOT_NOTIFY_MIN_SEC (default 15s).
+        export PILOT_NOTIFY_MIN_SEC="${PILOT_NOTIFY_MIN_SEC:-15}"
+        __pilot_preexec() {
+          __pilot_cmd="$1"
+          __pilot_start=$SECONDS
+        }
+        __pilot_precmd() {
+          local exit_code=$?
+          if [[ -n "${__pilot_start:-}" ]]; then
+            local elapsed=$(( SECONDS - __pilot_start ))
+            local cmd="${__pilot_cmd:-command}"
+            unset __pilot_start __pilot_cmd
+            if (( elapsed >= PILOT_NOTIFY_MIN_SEC )); then
+              local level="done"
+              local msg="Finished ${cmd%% *} in ${elapsed}s"
+              if (( exit_code != 0 )); then
+                level="error"
+                msg="Failed ${cmd%% *} (exit ${exit_code}) after ${elapsed}s"
+              fi
+              (command pilot notify "$msg" --level "$level" >/dev/null 2>&1 &)
+            fi
+          fi
+        }
+        autoload -Uz add-zsh-hook
+        add-zsh-hook preexec __pilot_preexec
+        add-zsh-hook precmd __pilot_precmd
+        """
+    }
+}
+
+public final class PilotBridgeHTTPClient: Sendable {
+    public let baseURL: String
+    public let token: String
+
+    public init(
+        baseURL: String = ProcessInfo.processInfo.environment["NOTHING_PILOT_URL"] ?? "http://127.0.0.1:47321",
+        token: String? = nil
+    ) {
+        self.baseURL = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
+        self.token = token ?? Self.readToken()
+    }
+
+    public static func readToken() -> String {
+        let url = PilotSecretStore.appSupportDir.appendingPathComponent("agent-token")
+        return ((try? String(contentsOf: url, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public func request(method: String, path: String, body: Data? = nil, timeout: TimeInterval = 10) -> (status: Int, data: Data)? {
+        guard let url = URL(string: "\(baseURL)\(path)") else { return nil }
+        var req = URLRequest(url: url, timeoutInterval: timeout)
+        req.httpMethod = method
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            req.httpBody = body
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let sem = DispatchSemaphore(value: 0)
+        final class Box: @unchecked Sendable { var result: (Int, Data)? }
+        let box = Box()
+        URLSession.shared.dataTask(with: req) { data, resp, _ in
+            if let http = resp as? HTTPURLResponse {
+                box.result = (http.statusCode, data ?? Data())
+            }
+            sem.signal()
+        }.resume()
+        _ = sem.wait(timeout: .now() + timeout + 2)
+        return box.result
+    }
+}
+
+public enum PilotCLIRunner {
+    public static func run(args: [String], client: PilotBridgeHTTPClient = PilotBridgeHTTPClient()) -> Int32 {
+        let cmd = PilotCLIParser.parse(args)
+        switch cmd {
+        case .help:
+            print(helpText)
+            return 0
+
+        case .invalid(let msg):
+            fputs("pilot: \(msg)\n", stderr)
+            return 2
+
+        case .shellInit:
+            print(ShellInitGenerator.zshScript())
+            return 0
+
+        case .status:
+            guard let (status, data) = client.request(method: "GET", path: "/v1/status", timeout: 3),
+                  status == 200,
+                  let payload = try? JSONDecoder().decode(PilotStatusPayload.self, from: data) else {
+                print("BRIDGE    OFFLINE (Nothing Pilot app not running on \(client.baseURL))")
+                return 1
+            }
+            let budsStr: String = {
+                guard payload.buds.connected else { return "DISCONNECTED" }
+                let name = payload.buds.deviceName ?? "Connected"
+                let bat = [payload.buds.leftBattery.map { "L \($0)%" }, payload.buds.rightBattery.map { "R \($0)%" }, payload.buds.caseBattery.map { "Case \($0)%" }]
+                    .compactMap { $0 }.joined(separator: " · ")
+                let anc = payload.buds.noiseMode?.uppercased() ?? "--"
+                return "\(name) (\(bat.isEmpty ? "--" : bat), \(anc))"
+            }()
+            print("BRIDGE    ONLINE (port \(payload.port))")
+            print("MODE      \(payload.guardMode.rawValue)")
+            print("PRESENCE  \(payload.presence.rawValue)")
+            print("MEETING   \(payload.meetingMode)")
+            print("AUDIO     \(payload.muted ? "MUTED" : (payload.snoozeRemainingMinutes > 0 ? "SNOOZED (\(payload.snoozeRemainingMinutes)m)" : "LIVE"))")
+            print("PENDING   \(payload.pendingApprovals) approvals · \(payload.pendingQuestions) questions · \(payload.sessions) sessions")
+            print("PHONE     \(payload.phoneConnected ? (payload.phoneFamily ?? "Connected") : "NOT CONNECTED")")
+            print("BUDS      \(budsStr)")
+            return 0
+
+        case .notify(let text, let level):
+            let body = try? JSONEncoder().encode(["text": text, "level": level])
+            guard let (status, _) = client.request(method: "POST", path: "/v1/notify", body: body, timeout: 4),
+                  status == 200 else {
+                fputs("pilot: bridge unreachable at \(client.baseURL)\n", stderr)
+                return 1
+            }
+            return 0
+
+        case .mute(let muted):
+            let body = try? JSONEncoder().encode(["muted": muted])
+            guard let (status, _) = client.request(method: "POST", path: "/v1/mute", body: body, timeout: 4),
+                  status == 200 else {
+                fputs("pilot: bridge unreachable at \(client.baseURL)\n", stderr)
+                return 1
+            }
+            print(muted ? "Audio muted." : "Audio live.")
+            return 0
+
+        case .snooze(let minutes):
+            let body = try? JSONEncoder().encode(["minutes": minutes])
+            guard let (status, _) = client.request(method: "POST", path: "/v1/snooze", body: body, timeout: 4),
+                  status == 200 else {
+                fputs("pilot: bridge unreachable at \(client.baseURL)\n", stderr)
+                return 1
+            }
+            print(minutes == 0 ? "Snooze cleared." : "Snoozed for \(minutes) minutes.")
+            return 0
+
+        case .approveSafe:
+            guard let (status, data) = client.request(method: "POST", path: "/v1/approvals/approve-safe", body: Data("{}".utf8), timeout: 4),
+                  status == 200 else {
+                fputs("pilot: bridge unreachable at \(client.baseURL)\n", stderr)
+                return 1
+            }
+            if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let n = obj["approved"] as? Int {
+                print("Approved \(n) safe item\(n == 1 ? "" : "s").")
+            }
+            return 0
+
+        case .run(let label, let notifyAfterSec, let command):
+            let start = Date()
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+            proc.arguments = command
+            proc.standardInput = FileHandle.standardInput
+            proc.standardOutput = FileHandle.standardOutput
+            proc.standardError = FileHandle.standardError
+            do {
+                try proc.run()
+                proc.waitUntilExit()
+            } catch {
+                fputs("pilot run: failed to launch \(command.first ?? ""): \(error.localizedDescription)\n", stderr)
+                return 127
+            }
+            let code = proc.terminationStatus
+            let elapsed = Date().timeIntervalSince(start)
+            if elapsed >= notifyAfterSec {
+                let title = label ?? command.first ?? "command"
+                let sec = Int(elapsed.rounded())
+                let msg = code == 0
+                    ? "\(title) finished in \(sec)s."
+                    : "\(title) failed with exit code \(code) after \(sec)s."
+                let body = try? JSONEncoder().encode(["text": msg, "level": code == 0 ? "done" : "error"])
+                _ = client.request(method: "POST", path: "/v1/notify", body: body, timeout: 2)
+            }
+            return code
+
+        case .ask(let question, let options, let timeoutSec):
+            let repo = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).lastPathComponent
+            let payload = AskRequestPayload(question: question, options: options, agent: "CLI", repo: repo, timeoutSec: timeoutSec)
+            let encoder = JSONEncoder()
+            guard let body = try? encoder.encode(payload),
+                  let (status, data) = client.request(method: "POST", path: "/v1/ask", body: body, timeout: 5),
+                  status == 200 else {
+                fputs("pilot ask: bridge unreachable at \(client.baseURL)\n", stderr)
+                return 1
+            }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            guard let created = try? decoder.decode(PendingQuestion.self, from: data) else {
+                fputs("pilot ask: invalid bridge response\n", stderr)
+                return 1
+            }
+            guard let (wStatus, wData) = client.request(method: "GET", path: "/v1/ask/\(created.id)/wait", timeout: timeoutSec + 5),
+                  wStatus == 200,
+                  let answer = try? decoder.decode(QuestionAnswer.self, from: wData) else {
+                fputs("pilot ask: timed out waiting for answer\n", stderr)
+                return 124
+            }
+            if answer.timedOut || answer.choice == nil {
+                fputs("pilot ask: timed out\n", stderr)
+                return 124
+            }
+            print(answer.choice!)
+            return 0
+
+        case .budsState:
+            guard let (status, data) = client.request(method: "GET", path: "/v1/buds/state", timeout: 3),
+                  status == 200,
+                  let buds = try? JSONDecoder().decode(BudsBridgeState.self, from: data) else {
+                print("BUDS  BRIDGE OFFLINE")
+                return 1
+            }
+            if !buds.connected {
+                print("BUDS  DISCONNECTED")
+                return 0
+            }
+            print("DEVICE    \(buds.deviceName ?? "Nothing / CMF")")
+            print("BATTERY   L \(buds.leftBattery.map { "\($0)%" } ?? "--") · R \(buds.rightBattery.map { "\($0)%" } ?? "--") · Case \(buds.caseBattery.map { "\($0)%" } ?? "--")")
+            print("NOISE     \(buds.noiseMode?.uppercased() ?? "--")")
+            print("FIRMWARE  \(buds.firmware ?? "--")")
+            return 0
+
+        case .budsANC(let mode):
+            let body = try? JSONEncoder().encode(["mode": mode])
+            guard let (status, _) = client.request(method: "POST", path: "/v1/buds/noise", body: body, timeout: 4),
+                  status == 200 else {
+                fputs("pilot buds anc: failed (is bridge running and buds connected?)\n", stderr)
+                return 1
+            }
+            print("Noise control set to \(mode.uppercased()).")
+            return 0
+
+        case .budsRing(let side):
+            let body = try? JSONEncoder().encode(BudsRingRequestPayload(side: side, on: side != "stop"))
+            guard let (status, _) = client.request(method: "POST", path: "/v1/buds/ring", body: body, timeout: 4),
+                  status == 200 else {
+                fputs("pilot buds ring: failed (is bridge running and buds connected?)\n", stderr)
+                return 1
+            }
+            print(side == "stop" ? "Stopped ringing." : "Ringing \(side).")
+            return 0
+
+        case .budsCapture:
+            let body = try? JSONEncoder().encode(["enabled": true])
+            guard let (status, data) = client.request(method: "POST", path: "/v1/buds/capture", body: body, timeout: 4),
+                  status == 200,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let path = obj["path"] as? String, !path.isEmpty else {
+                fputs("pilot buds capture: failed (ensure Nothing Pilot app is running and buds are connected)\n", stderr)
+                return 1
+            }
+            print("Capture active (listen-only, auto-stops in 10 min): \(path)")
+            return 0
+
+        case .budsAnalyze(let path):
+            guard let content = try? String(contentsOfFile: path, encoding: .utf8) else {
+                fputs("pilot buds analyze: cannot read \(path)\n", stderr)
+                return 1
+            }
+            let lines = content.split(separator: "\n")
+            print("Analyzed \(lines.count) capture records from \(path).")
+            print("Use the Developer panel in Nothing Pilot or WearCaptureAnalyzer tests for marker correlation.")
+            return 0
+
+        case .pair:
+            let creds = PilotSecretStore.loadOrCreatePairing()
+            guard let qr = TerminalQRRenderer.render(text: creds.localCompanionURL) else {
+                fputs("pilot pair: could not render QR code\n", stderr)
+                return 1
+            }
+            print("PAIR YOUR PHONE")
+            print(qr)
+            print("1. Point your phone camera at this code.")
+            print("2. Keep your phone on the same Wi-Fi (\(creds.localHost):\(creds.port)).")
+            return 0
+
+        case .hooks(let action):
+            let fm = FileManager.default
+            let scriptName = action == "install" ? "install-claude-hooks.sh" : "uninstall-claude-hooks.sh"
+            let candidates = [
+                fm.currentDirectoryPath + "/tools/\(scriptName)",
+                "/Applications/Nothing Pilot.app/Contents/Resources/tools/\(scriptName)",
+            ]
+            if let script = candidates.first(where: { fm.fileExists(atPath: $0) }) {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+                proc.arguments = ["bash", script]
+                try? proc.run()
+                proc.waitUntilExit()
+                return proc.terminationStatus
+            }
+            fputs("pilot hooks \(action): script not found (\(scriptName))\n", stderr)
+            return 1
+
+        case .doctor:
+            let fm = FileManager.default
+            let tokenExists = fm.fileExists(atPath: PilotSecretStore.appSupportDir.appendingPathComponent("agent-token").path)
+            let pairingExists = fm.fileExists(atPath: PilotSecretStore.appSupportDir.appendingPathComponent("pairing.json").path)
+            let bridgeUp = (client.request(method: "GET", path: "/v1/status", timeout: 2)?.status == 200)
+            let claudeSettings = fm.homeDirectoryForCurrentUser.appendingPathComponent(".claude/settings.json")
+            let hooksInstalled = ((try? String(contentsOf: claudeSettings, encoding: .utf8)) ?? "").contains("claude-hook.sh")
+            print("\(bridgeUp ? "[OK] " : "[FIX]") Bridge server (\(client.baseURL))")
+            print("\(tokenExists ? "[OK] " : "[FIX]") Local agent token (mode 0600)")
+            print("\(pairingExists ? "[OK] " : "[OFF]") Phone pairing key")
+            print("\(hooksInstalled ? "[OK] " : "[OFF]") Claude Code hooks")
+            return bridgeUp ? 0 : 1
+
+        case .logs(let follow):
+            let histDir = PilotSecretStore.appSupportDir.appendingPathComponent("history")
+            let df = DateFormatter()
+            df.dateFormat = "yyyy-MM-dd"
+            let todayFile = histDir.appendingPathComponent("\(df.string(from: Date())).jsonl")
+            guard FileManager.default.fileExists(atPath: todayFile.path) else {
+                print("No history logs for today yet (\(todayFile.path)).")
+                return 0
+            }
+            if follow {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/tail")
+                proc.arguments = ["-f", todayFile.path]
+                try? proc.run()
+                proc.waitUntilExit()
+                return proc.terminationStatus
+            } else if let text = try? String(contentsOf: todayFile, encoding: .utf8) {
+                print(text, terminator: "")
+                return 0
+            }
+            return 1
+
+        case .install:
+            let fm = FileManager.default
+            let selfPath = URL(fileURLWithPath: args.first ?? "pilot").standardizedFileURL.path
+            let dir = fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin")
+            let dst = dir.appendingPathComponent("pilot")
+            do {
+                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                if fm.fileExists(atPath: dst.path) { try fm.removeItem(at: dst) }
+                try fm.createSymbolicLink(atPath: dst.path, withDestinationPath: selfPath)
+                print("Installed symlink: \(dst.path) -> \(selfPath)")
+                return 0
+            } catch {
+                fputs("pilot install: \(error.localizedDescription)\n", stderr)
+                return 1
+            }
+
+        case .uninstall:
+            let dst = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/pilot")
+            if FileManager.default.fileExists(atPath: dst.path) {
+                try? FileManager.default.removeItem(atPath: dst.path)
+                print("Removed \(dst.path)")
+            } else {
+                print("Not installed at \(dst.path)")
+            }
+            return 0
+        }
+    }
+
+    public static let helpText = """
+    Nothing Pilot CLI (pilot)
+
+    Usage:
+      pilot status
+      pilot run [--name label] [--notify-after sec] -- <command...>
+      pilot notify <message> [--level info|done|error]
+      pilot ask <question> [opt1 opt2 ...] [--timeout sec]
+      pilot mute | unmute
+      pilot snooze [minutes]
+      pilot approve-safe
+      pilot buds
+      pilot buds anc <on|transparency|off>
+      pilot buds ring <left|right|both|stop>
+      pilot buds capture
+      pilot buds analyze <capture.jsonl>
+      pilot pair
+      pilot hooks <install|uninstall>
+      pilot doctor
+      pilot logs [--follow]
+      pilot shell-init zsh
+      pilot install | uninstall
+    """
+}

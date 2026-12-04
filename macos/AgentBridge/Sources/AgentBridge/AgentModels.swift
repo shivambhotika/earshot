@@ -126,22 +126,150 @@ public struct PairedDeviceInfo: Codable, Equatable, Sendable {
     }
 }
 
+public struct PendingQuestion: Codable, Identifiable, Equatable, Sendable {
+    public let id: String
+    public let question: String
+    public let options: [String]
+    public let agentName: String
+    public let repoName: String
+    public let createdAt: Date
+    public let expiresAt: Date
+    public let isRisky: Bool
+
+    public init(
+        id: String = UUID().uuidString,
+        question: String,
+        options: [String],
+        agentName: String = "CLI",
+        repoName: String = "workspace",
+        createdAt: Date = Date(),
+        expiresAt: Date = Date().addingTimeInterval(60),
+        isRisky: Bool = false
+    ) {
+        self.id = id
+        self.question = question
+        self.options = options
+        self.agentName = agentName
+        self.repoName = repoName
+        self.createdAt = createdAt
+        self.expiresAt = expiresAt
+        self.isRisky = isRisky
+    }
+}
+
+public struct QuestionAnswer: Codable, Equatable, Sendable {
+    public let id: String
+    public let choice: String?
+    public let timedOut: Bool
+    public let answeredBy: String?
+
+    public init(id: String, choice: String?, timedOut: Bool = false, answeredBy: String? = nil) {
+        self.id = id
+        self.choice = choice
+        self.timedOut = timedOut
+        self.answeredBy = answeredBy
+    }
+}
+
+public struct BudsBridgeState: Codable, Equatable, Sendable {
+    public let connected: Bool
+    public let deviceName: String?
+    public let leftBattery: Int?
+    public let rightBattery: Int?
+    public let caseBattery: Int?
+    public let noiseMode: String?
+    public let firmware: String?
+    public let captureActive: Bool
+
+    public init(
+        connected: Bool = false,
+        deviceName: String? = nil,
+        leftBattery: Int? = nil,
+        rightBattery: Int? = nil,
+        caseBattery: Int? = nil,
+        noiseMode: String? = nil,
+        firmware: String? = nil,
+        captureActive: Bool = false
+    ) {
+        self.connected = connected
+        self.deviceName = deviceName
+        self.leftBattery = leftBattery
+        self.rightBattery = rightBattery
+        self.caseBattery = caseBattery
+        self.noiseMode = noiseMode
+        self.firmware = firmware
+        self.captureActive = captureActive
+    }
+}
+
+public struct PilotStatusPayload: Codable, Equatable, Sendable {
+    public let bridgeRunning: Bool
+    public let port: UInt16
+    public let presence: PresenceState
+    public let guardMode: GuardMode
+    public let muted: Bool
+    public let snoozeRemainingMinutes: Int
+    public let pendingApprovals: Int
+    public let pendingQuestions: Int
+    public let sessions: Int
+    public let phoneConnected: Bool
+    public let phoneFamily: String?
+    public let buds: BudsBridgeState
+    public let meetingMode: String
+
+    public init(
+        bridgeRunning: Bool = true,
+        port: UInt16 = 47321,
+        presence: PresenceState = .atDesk,
+        guardMode: GuardMode = .monitorOnly,
+        muted: Bool = false,
+        snoozeRemainingMinutes: Int = 0,
+        pendingApprovals: Int = 0,
+        pendingQuestions: Int = 0,
+        sessions: Int = 0,
+        phoneConnected: Bool = false,
+        phoneFamily: String? = nil,
+        buds: BudsBridgeState = BudsBridgeState(),
+        meetingMode: String = "FREE"
+    ) {
+        self.bridgeRunning = bridgeRunning
+        self.port = port
+        self.presence = presence
+        self.guardMode = guardMode
+        self.muted = muted
+        self.snoozeRemainingMinutes = snoozeRemainingMinutes
+        self.pendingApprovals = pendingApprovals
+        self.pendingQuestions = pendingQuestions
+        self.sessions = sessions
+        self.phoneConnected = phoneConnected
+        self.phoneFamily = phoneFamily
+        self.buds = buds
+        self.meetingMode = meetingMode
+    }
+}
+
 public struct AgentBridgeSnapshot: Codable, Equatable, Sendable {
     public var sessions: [AgentSession]
     public var pendingApprovals: [PendingApproval]
+    public var pendingQuestions: [PendingQuestion]
     public var presence: PresenceState
     public var lastPairedDevice: PairedDeviceInfo?
+    public var revision: UInt64
 
     public init(
         sessions: [AgentSession] = [],
         pendingApprovals: [PendingApproval] = [],
+        pendingQuestions: [PendingQuestion] = [],
         presence: PresenceState = .atDesk,
-        lastPairedDevice: PairedDeviceInfo? = nil
+        lastPairedDevice: PairedDeviceInfo? = nil,
+        revision: UInt64 = 0
     ) {
         self.sessions = sessions
         self.pendingApprovals = pendingApprovals
+        self.pendingQuestions = pendingQuestions
         self.presence = presence
         self.lastPairedDevice = lastPairedDevice
+        self.revision = revision
     }
 }
 
@@ -152,4 +280,7 @@ public enum AgentBridgeEvent: Sendable {
     case agentCompleted(agentName: String, repoName: String, summary: String, durationSeconds: TimeInterval)
     case agentErrored(agentName: String, repoName: String, summary: String)
     case phoneConnected(PairedDeviceInfo)
+    case questionAsked(PendingQuestion)
+    case questionAnswered(QuestionAnswer)
+    case cliNotify(text: String, level: String)
 }

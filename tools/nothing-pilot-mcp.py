@@ -72,6 +72,25 @@ TOOLS = [
         "description": "Return all currently active agent sessions and pending approvals from Nothing Pilot.",
         "inputSchema": {"type": "object", "properties": {}},
     },
+    {
+        "name": "ask_user",
+        "description": "Ask the human developer a multiple-choice question via Nothing Pilot (Mac Notch / Earbuds) and wait for their answer.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "question": {"type": "string", "description": "Short, clear question to ask"},
+                "options": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Short answer choices (defaults to Yes / No)",
+                },
+                "agent_name": {"type": "string"},
+                "repo_name": {"type": "string"},
+                "timeout_sec": {"type": "number", "description": "Seconds to wait (default 60)"},
+            },
+            "required": ["question"],
+        },
+    },
 ]
 
 
@@ -136,6 +155,18 @@ def handle_tool_call(name: str, args: dict):
     if name == "pilot_check_status":
         res = http_json("GET", "/v1/state", timeout=5)
         return json.dumps(res, indent=2)
+
+    if name == "ask_user":
+        timeout_sec = float(args.get("timeout_sec") or 60)
+        created = http_json("POST", "/v1/ask", {
+            "question": args.get("question") or "",
+            "options": args.get("options") or ["Yes", "No"],
+            "agent": agent,
+            "repo": repo,
+            "timeoutSec": timeout_sec,
+        }, timeout=10)
+        answer = http_json("GET", f"/v1/ask/{created['id']}/wait", timeout=int(timeout_sec) + 10)
+        return json.dumps(answer, indent=2)
 
     raise ValueError(f"Unknown tool: {name}")
 

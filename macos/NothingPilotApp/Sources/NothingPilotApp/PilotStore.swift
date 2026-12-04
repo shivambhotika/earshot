@@ -500,6 +500,78 @@ public final class PilotStore {
         }
     }
 
+    public func answerQuestion(_ q: PendingQuestion, choice: String, by: String = "mac") {
+        _ = agentServer.answerQuestion(id: q.id, choice: choice, by: by)
+        statusMessage = "[ANSWERED: \(choice)]"
+    }
+
+    public var cliInstallMessage: String? = nil
+    public var isZshHookInstalled: Bool {
+        let zshrc = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".zshrc")
+        guard let content = try? String(contentsOf: zshrc, encoding: .utf8) else { return false }
+        return content.contains("pilot shell-init zsh")
+    }
+
+    public func installCLISymlink() {
+        let fm = FileManager.default
+        var candidates: [String] = []
+        if let resURL = Bundle.main.resourceURL {
+            candidates.append(resURL.appendingPathComponent("bin/pilot").path)
+        }
+        candidates.append(fm.currentDirectoryPath + "/macos/PilotCLI/.build/debug/pilot")
+        candidates.append(fm.currentDirectoryPath + "/macos/PilotCLI/.build/release/pilot")
+        guard let source = candidates.first(where: { fm.fileExists(atPath: $0) }) else {
+            cliInstallMessage = "Build pilot first (macos/PilotCLI)."
+            return
+        }
+        let targetDir = fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin")
+        let target = targetDir.appendingPathComponent("pilot")
+        do {
+            try fm.createDirectory(at: targetDir, withIntermediateDirectories: true)
+            if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
+            try fm.createSymbolicLink(atPath: target.path, withDestinationPath: source)
+            cliInstallMessage = "Installed at ~/.local/bin/pilot"
+            statusMessage = "[CLI INSTALLED]"
+        } catch {
+            cliInstallMessage = "Failed: \(error.localizedDescription)"
+        }
+    }
+
+    public func toggleZshLongCommandHook(enable: Bool) {
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser
+        let zshrc = home.appendingPathComponent(".zshrc")
+        let existing = (try? String(contentsOf: zshrc, encoding: .utf8)) ?? ""
+        let ts = Int(Date().timeIntervalSince1970)
+        let backup = home.appendingPathComponent(".zshrc.pilot-backup-\(ts)")
+        try? existing.write(to: backup, atomically: true, encoding: .utf8)
+
+        let markerStart = "# >>> nothing-pilot >>>"
+        let markerEnd = "# <<< nothing-pilot <<<"
+        var cleaned = existing
+        if let r1 = cleaned.range(of: markerStart), let r2 = cleaned.range(of: markerEnd) {
+            cleaned.removeSubrange(r1.lowerBound..<r2.upperBound)
+            cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+        }
+        if enable {
+            let block = """
+            \(markerStart)
+            command -v pilot >/dev/null 2>&1 && eval "$(pilot shell-init zsh)"
+            \(markerEnd)
+            """
+            cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n" + block + "\n"
+        }
+        do {
+            try cleaned.write(to: zshrc, atomically: true, encoding: .utf8)
+            cliInstallMessage = enable
+                ? "Added to ~/.zshrc (backup: .zshrc.pilot-backup-\(ts))"
+                : "Removed from ~/.zshrc (backup: .zshrc.pilot-backup-\(ts))"
+            statusMessage = enable ? "[SHELL HOOK ON]" : "[SHELL HOOK OFF]"
+        } catch {
+            cliInstallMessage = "Could not update ~/.zshrc: \(error.localizedDescription)"
+        }
+    }
+
     public func startKeyboardApproveHold(for approval: PendingApproval) {
         guard !isHoldingKeyboardApprove else { return }
         isHoldingKeyboardApprove = true
@@ -927,6 +999,93 @@ public final class PilotStore {
     }
 
     private func bindAgentBridge() {
+        agentServer.statusProvider = { [weak self] in
+            guard let self else { return PilotStatusPayload() }
+            return DispatchQueue.main.sync {
+                let nc = self.deviceState.noiseControl?.mode.rawValue
+                let buds = BudsBridgeState(
+                    connected: self.deviceState.isConnected,
+                    deviceName: self.deviceState.deviceName,
+                    leftBattery: self.deviceState.battery.left?.level,
+                    rightBattery: self.deviceState.battery.right?.level,
+                    caseBattery: self.deviceState.battery.caseUnit?.level,
+                    noiseMode: nc,
+                    firmware: self.deviceState.firmwareVersion,
+                    captureActive: false
+                )
+                return PilotStatusPayload(
+                    bridgeRunning: self.isBridgeRunning,
+                    port: self.pairing.port,
+                    presence: self.presenceState,
+                    guardMode: self.guardMode,
+                    muted: self.isMuted,
+                    snoozeRemainingMinutes: self.snoozeRemainingMinutes,
+                    pendingApprovals: self.agentSnapshot.pendingApprovals.count,
+                    pendingQuestions: self.agentSnapshot.pendingQuestions.count,
+                    sessions: self.agentSnapshot.sessions.count,
+                    phoneConnected: self.agentSnapshot.lastPairedDevice != nil,
+                    phoneFamily: self.agentSnapshot.lastPairedDevice?.family,
+                    buds: buds,
+                    meetingMode: "FREE"
+                )
+            }
+        }
+        agentServer.budsStateProvider = { [weak self] in
+            guard let self else { return BudsBridgeState() }
+            return DispatchQueue.main.sync {
+                BudsBridgeState(
+                    connected: self.deviceState.isConnected,
+                    deviceName: self.deviceState.deviceName,
+                    leftBattery: self.deviceState.battery.left?.level,
+                    rightBattery: self.deviceState.battery.right?.level,
+                    caseBattery: self.deviceState.battery.caseUnit?.level,
+                    noiseMode: self.deviceState.noiseControl?.mode.rawValue,
+                    firmware: self.deviceState.firmwareVersion,
+                    captureActive: false
+                )
+            }
+        }
+        agentServer.budsNoiseHandler = { [weak self] mode in
+            guard let self else { return false }
+            return DispatchQueue.main.sync {
+                guard self.deviceState.isConnected else { return false }
+                switch mode {
+                case "anc": self.setNoiseMode(.anc, strength: self.deviceState.noiseControl?.strength ?? .high)
+                case "transparency": self.setNoiseMode(.transparency)
+                case "off": self.setNoiseMode(.off)
+                default: return false
+                }
+                return true
+            }
+        }
+        agentServer.budsRingHandler = { [weak self] side, on in
+            guard let self else { return false }
+            return DispatchQueue.main.sync {
+                guard self.deviceState.isConnected else { return false }
+                switch side {
+                case "left": self.ring(side: .left, on: on)
+                case "right": self.ring(side: .right, on: on)
+                case "both", "stop": self.ring(side: .both, on: side == "stop" ? false : on)
+                default: return false
+                }
+                return true
+            }
+        }
+        agentServer.muteHandler = { [weak self] muted in
+            Task { @MainActor [weak self] in
+                self?.isMuted = muted
+            }
+        }
+        agentServer.snoozeHandler = { [weak self] minutes in
+            Task { @MainActor [weak self] in
+                if minutes <= 0 {
+                    self?.resumeFromSnooze()
+                } else {
+                    self?.snooze(minutes: minutes)
+                }
+            }
+        }
+
         agentServer.onEvent = { [weak self] event in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -979,6 +1138,31 @@ public final class PilotStore {
                         if self.spatialEarconsEnabled { self.earcons.play(.riskCenter) }
                         if self.audioMode == .fullTTS {
                             self.tts.speakNow("Error in \(repo) from \(agent).")
+                        }
+                    }
+                case .questionAsked(let q):
+                    self.selectedTab = .agents
+                    self.statusMessage = q.isRisky ? "[RISKY QUESTION — SCREEN ONLY]" : "[QUESTION WAITING]"
+                    self.onAutoExpandRequested?()
+                    if self.canPlayEarbudAudio && self.presenceState == .atDesk && self.audioMode != .silent {
+                        if self.spatialEarconsEnabled { self.earcons.play(q.isRisky ? .riskCenter : .approvalRight) }
+                        if self.audioMode == .fullTTS {
+                            let spoken = q.isRisky
+                                ? "Question from \(q.agentName). Answer on screen — this sounds risky."
+                                : "\(q.agentName) asks: \(q.question)"
+                            self.tts.speakNow(spoken, interrupt: true)
+                        }
+                    }
+                case .questionAnswered:
+                    break
+                case .cliNotify(let text, let level):
+                    self.statusMessage = "[\(level.uppercased())]"
+                    if self.canPlayEarbudAudio && self.presenceState == .atDesk && self.audioMode != .silent {
+                        if self.spatialEarconsEnabled {
+                            self.earcons.play(level == "error" ? .riskCenter : .agentDoneLeft)
+                        }
+                        if self.audioMode == .fullTTS {
+                            self.tts.speakNow(text, interrupt: false)
                         }
                     }
                 }
