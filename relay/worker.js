@@ -1,10 +1,9 @@
 /**
- * Nothing Pilot — Zero-Knowledge E2EE Relay (Cloudflare Workers + Durable Objects)
+ * Nothing Pilot — Zero-Knowledge E2EE Relay + Cloud Agent Webhook Bridge (Cloudflare Workers + Durable Objects)
  *
- * Security model:
- * - Mac and Phone pair via QR code exchanging a 256-bit AES-GCM key.
- * - This relay ONLY forwards opaque base64 ciphertext blobs between connected WebSockets
- *   in the same `deviceID` room. It NEVER sees plaintext commands, code, or approvals.
+ * Routes:
+ *   GET  /room/:deviceID              -> WebSocket room for E2EE Mac <-> Phone sync
+ *   POST /webhook/:source/:deviceID   -> Cloud agent webhook (Devin, GitHub Actions, etc.) forwarded to room
  */
 
 export class PilotRoom {
@@ -14,6 +13,30 @@ export class PilotRoom {
   }
 
   async fetch(request) {
+    const url = new URL(request.url);
+
+    // Cloud agent webhook (e.g., Devin session update / approval request)
+    if (request.method === "POST" && url.pathname.startsWith("/webhook/")) {
+      const bodyText = await request.text();
+      const source = url.pathname.split("/")[2] || "cloud";
+      const envelope = JSON.stringify({
+        type: "cloud_webhook",
+        source,
+        receivedAt: new Date().toISOString(),
+        payload: bodyText,
+      });
+      let delivered = 0;
+      for (const peer of this.sockets) {
+        if (peer.readyState === 1) {
+          peer.send(envelope);
+          delivered++;
+        }
+      }
+      return new Response(JSON.stringify({ ok: true, source, delivered }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("Nothing Pilot E2EE Relay Ready", { status: 200 });
     }
@@ -24,7 +47,6 @@ export class PilotRoom {
     this.sockets.add(server);
 
     server.addEventListener("message", (event) => {
-      // Broadcast opaque encrypted frame to all other peers in this device room
       for (const peer of this.sockets) {
         if (peer !== server && peer.readyState === 1) {
           peer.send(event.data);
@@ -43,14 +65,21 @@ export class PilotRoom {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const match = url.pathname.match(/^\/room\/([a-zA-Z0-9_-]{4,64})$/);
-    if (!match) {
-      return new Response(JSON.stringify({ service: "nothing-pilot-relay", status: "ok" }), {
-        headers: { "Content-Type": "application/json" },
-      });
+
+    const roomMatch = url.pathname.match(/^\/room\/([a-zA-Z0-9_-]{4,64})$/);
+    if (roomMatch) {
+      const id = env.PILOT_ROOMS.idFromName(roomMatch[1]);
+      return env.PILOT_ROOMS.get(id).fetch(request);
     }
-    const id = env.PILOT_ROOMS.idFromName(match[1]);
-    const stub = env.PILOT_ROOMS.get(id);
-    return stub.fetch(request);
+
+    const hookMatch = url.pathname.match(/^\/webhook\/([a-zA-Z0-9_-]{2,32})\/([a-zA-Z0-9_-]{4,64})$/);
+    if (hookMatch && request.method === "POST") {
+      const id = env.PILOT_ROOMS.idFromName(hookMatch[2]);
+      return env.PILOT_ROOMS.get(id).fetch(request);
+    }
+
+    return new Response(JSON.stringify({ service: "nothing-pilot-relay", status: "ok" }), {
+      headers: { "Content-Type": "application/json" },
+    });
   },
 };

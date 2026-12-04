@@ -495,6 +495,9 @@ public struct NotchCockpitView: View {
                     set: { store.toggleSimulator($0) }
                 ))
             }
+
+            // Phone Companion QR integrated right alongside Nothing hardware controls
+            phonePairingCard
         }
     }
 
@@ -581,51 +584,87 @@ public struct NotchCockpitView: View {
                 }
             }
 
-            // Transparent Local Model Status
-            VStack(alignment: .leading, spacing: 4) {
-                Text("LOCAL MODELS (FREE • OFFLINE)")
-                    .font(NothingType.label(9, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(p.textSecondary)
-                Text("TTS: Apple Neural (Built-in, 0 MB) • Kokoro-82M: \(LocalTTSEngine.isKokoroInstalled ? "Installed" : "Not downloaded")")
+            // Transparent Local Model Discovery & Orchestration Status
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("LOCAL MODELS (FREE • OFFLINE)")
+                        .font(NothingType.label(9, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(p.textSecondary)
+                    Spacer()
+                    Button("RESCAN") { store.refreshSystemDiscovery() }
+                        .font(NothingType.label(9, weight: .bold))
+                        .foregroundStyle(p.interactive)
+                        .buttonStyle(.plain)
+                }
+                Text("DEFAULT: Apple Neural TTS (0 MB) • Apple On-Device STT (0 MB)")
                     .font(NothingType.label(9))
                     .foregroundStyle(p.textPrimary)
-                Text("STT: Apple On-Device SpeechRecognizer (Built-in, 0 MB)")
-                    .font(NothingType.label(9))
-                    .foregroundStyle(p.textPrimary)
+
+                if store.discoveredModels.isEmpty {
+                    Text("ENHANCED: Run tools/download-models.sh compact (172 MB)")
+                        .font(NothingType.label(9))
+                        .foregroundStyle(p.textDisabled)
+                } else {
+                    ForEach(store.discoveredModels) { m in
+                        Text("✓ [\(m.role)] \(m.name) (\(m.sizeMB) MB)")
+                            .font(NothingType.label(9))
+                            .foregroundStyle(p.success)
+                    }
+                }
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
 
-            HStack(spacing: 14) {
-                if let qr = generateQRCode(from: store.pairing.localCompanionURL) {
-                    Image(nsImage: qr)
-                        .interpolation(.none)
-                        .resizable()
-                        .frame(width: 84, height: 84)
-                        .padding(6)
-                        .background(Color.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("PHONE COMPANION (QR)")
-                        .font(NothingType.label(10, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(p.textDisplay)
-                    Text("Scan on same Wi-Fi to open Nothing Pilot AFK on iOS or Android. E2EE key embedded.")
-                        .font(NothingType.body(11))
-                        .foregroundStyle(p.textSecondary)
-                    Text("ID: \(store.pairing.deviceID) • :\(store.pairing.port)/mobile")
-                        .font(NothingType.label(9))
-                        .foregroundStyle(p.textDisabled)
-                }
+            // Universal Multi-Agent Harnesses Detected
+            VStack(alignment: .leading, spacing: 6) {
+                Text("DETECTED AGENT HARNESSES (MCP + HOOKS)")
+                    .font(NothingType.label(9, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(p.textSecondary)
+                Text(store.installedHarnesses.isEmpty ? "Run tools/pilot-setup.sh" : store.installedHarnesses.joined(separator: " • "))
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.textPrimary)
+                Text("CLOUD (DEVIN): POST /webhook/devin/\(store.pairing.deviceID)")
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.textDisabled)
             }
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 12).fill(p.surface))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(p.borderVisible, lineWidth: 1))
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
         }
+    }
+
+    private var phonePairingCard: some View {
+        HStack(spacing: 14) {
+            if let qr = generateQRCode(from: store.pairing.localCompanionURL) {
+                Image(nsImage: qr)
+                    .interpolation(.none)
+                    .resizable()
+                    .frame(width: 84, height: 84)
+                    .padding(6)
+                    .background(Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("PHONE COMPANION (QR)")
+                    .font(NothingType.label(10, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(p.textDisplay)
+                Text("Scan on same Wi-Fi to open Nothing Pilot AFK on iOS or Android. E2EE key embedded.")
+                    .font(NothingType.body(11))
+                    .foregroundStyle(p.textSecondary)
+                Text("ID: \(store.pairing.deviceID) • :\(store.pairing.port)/mobile")
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.textDisabled)
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(p.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(p.borderVisible, lineWidth: 1))
     }
 
     // MARK: - Components

@@ -55,6 +55,10 @@ public final class PilotStore {
     public var isListeningVoice = false
     public var liveTranscript = ""
 
+    // Auto-discovered local STT/TTS models & installed AI agent harnesses
+    public var discoveredModels: [DiscoveredModel] = []
+    public var installedHarnesses: [String] = []
+
     /// Contextual hardware control style (CMF Buds = .tap, Nothing Ear = .pinch, Headphones = .button).
     public var controlStyle: HardwareControlStyle {
         deviceState.capabilities?.controlStyle ?? .tap
@@ -95,6 +99,7 @@ public final class PilotStore {
 
         micLock.start()
         client.start()
+        refreshSystemDiscovery()
 
         do {
             try agentServer.start()
@@ -189,6 +194,11 @@ public final class PilotStore {
 
     public func testLocalTTS() {
         tts.speakNow("Nothing Pilot local voice ready. \(controlStyle.approveGestureLabel) to approve.")
+    }
+
+    public func refreshSystemDiscovery() {
+        discoveredModels = ModelOrchestrator.discoverInstalledModels()
+        installedHarnesses = ModelOrchestrator.detectInstalledHarnesses()
     }
 
     public func toggleVoiceListening() {

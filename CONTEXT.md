@@ -71,6 +71,12 @@
 - **Contextual Device Controls:** Added `HardwareControlStyle` (`.tap` for CMF Buds/2/2a/Pro, `.tapAndDial` for CMF Buds Pro 2/Neckband Pro, `.pinch` for Nothing Ear lineup, `.button` for Headphones). Both UI badges and spoken TTS prompts adapt automatically (`Double-tap` vs. `Double-pinch` vs. `Double-press`).
 - **Live On-Device STT:** Wired Apple's built-in `SFSpeechRecognizer` (`requiresOnDeviceRecognition = true`, 0 MB download, 100% free & offline) via `LiveVoiceListener`, accessible via `LISTEN (⌥⇧V)` in the Notch or Menu Bar. Added `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` to `Info.plist`.
 
+### D-012: Local Model Orchestration (Kokoro-82M + Whisper/Parakeet), QR in Nothing X Tab, and Universal Multi-Agent Harness (2026-12-05)
+- **Model Orchestrator:** Added `ModelOrchestrator.swift` to auto-discover existing STT/TTS weights across standard Mac caches (`~/Library/Application Support/NothingPilot/models`, `~/.cache/huggingface/hub`, `~/.cache/whisper`, `~/.cache/mlx_audio`, `superwhisper`, `/opt/homebrew/share/whisper-cpp`) so users never duplicate downloads.
+- **Compact Local Models (`tools/download-models.sh`):** Disk-safe downloader with 700 MB safety buffer. Downloads **Kokoro-82M int8** (~88 MB, 4.45 UTMOS, Apache 2.0) + voices (~27 MB) + **Whisper `base.en` q5_1** (~57 MB, MIT) = ~172 MB total (leaving >1.2 GB free on the user's M4 Mac).
+- **QR in Nothing X Tab:** Moved `phonePairingCard` directly into the `NOTHING X` hardware tab so all device + phone pairing controls live together.
+- **Universal Multi-Agent Architecture:** Built zero-dependency stdio MCP server (`tools/nothing-pilot-mcp.py`), universal auto-detector/installer (`tools/pilot-setup.sh` supporting Claude Code, Codex, Gemini/Antigravity, Cursor), and cloud webhook endpoint (`POST /webhook/:source/:deviceID` in `relay/worker.js` for Devin & CI agents).
+
 ---
 
 ## Open Items / Blockers
