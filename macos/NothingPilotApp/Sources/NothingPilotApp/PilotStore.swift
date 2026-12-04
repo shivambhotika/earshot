@@ -387,11 +387,19 @@ public final class PilotStore {
         d.set(voiceSilenceSeconds, forKey: "np_voice_sec")
     }
 
+    /// One canonical "current" approval across Earbuds, Voice, and Notch:
+    /// the most recently announced (`activePinchApprovalID`), else the oldest pending.
+    public var currentApproval: PendingApproval? {
+        if let activeID = activePinchApprovalID,
+           let match = agentSnapshot.pendingApprovals.first(where: { $0.id == activeID }) {
+            return match
+        }
+        return agentSnapshot.pendingApprovals.first
+    }
+
     public func handleVoiceTranscript(_ transcript: String) {
         let intent = VoiceIntentParser.parse(transcript)
-        // Always target the exact approval currently active on earbuds (prevents approving the wrong queued item!)
-        let targetApproval = agentSnapshot.pendingApprovals.first(where: { $0.id == activePinchApprovalID })
-            ?? agentSnapshot.pendingApprovals.last
+        let targetApproval = currentApproval
 
         switch intent {
         case .status:
@@ -430,10 +438,10 @@ public final class PilotStore {
 
     // MARK: - Private Wiring
 
-    /// Checks actual macOS Bluetooth audio output (not RFCOMM!), mute state, and active call state.
+    /// Strictly checks macOS's actual Bluetooth audio output route (never RFCOMM!) so buds in a charging case stay silent.
     private var canPlayEarbudAudio: Bool {
         if isMuted || audioMode == .silent { return false }
-        if onlySpeakInEarbuds && !CallDetector.isBluetoothAudioOutputActive() && !deviceState.isConnected { return false }
+        if onlySpeakInEarbuds && !CallDetector.isBluetoothAudioOutputActive() { return false }
         if CallDetector.isMicrophoneActiveInCall(excludingOwnVoiceListening: isListeningVoice) { return false }
         return true
     }
@@ -522,6 +530,13 @@ public final class PilotStore {
             return
         }
 
+        let allowEarbudWindow = PinchApprovalController.shouldOpenWindow(
+            isMediaPlaying: media.state.isPlaying,
+            allowsGesture: approval.riskTier.allowsPinchApproval,
+            audioModeAllows: audioMode == .fullTTS,
+            canPlayAudio: canPlayEarbudAudio
+        )
+
         if self.canPlayEarbudAudio {
             if spatialEarconsEnabled {
                 earcons.play(isHighRisk ? .riskCenter : .approvalRight)
@@ -530,13 +545,18 @@ public final class PilotStore {
                 client.triggerANCTap(duration: isHighRisk ? 2.0 : 1.5)
             }
             if audioMode == .fullTTS {
-                tts.speakNow(approval.humanizedSummary, interrupt: true)
+                let spoken = (!allowEarbudWindow && media.state.isPlaying && approval.riskTier.allowsPinchApproval)
+                    ? "Approval \(approval.shortNumber) in \(approval.repoName). Approve on screen or phone."
+                    : approval.humanizedSummary
+                tts.speakNow(spoken, interrupt: true)
             }
         }
 
-        if approval.riskTier.allowsPinchApproval && audioMode == .fullTTS && canPlayEarbudAudio {
+        if allowEarbudWindow {
             activePinchApprovalID = approval.id
             pinch.beginWindow(for: approval.id, title: approval.humanizedSummary, duration: approvalWindowSeconds)
+        } else {
+            activePinchApprovalID = approval.id
         }
     }
 
@@ -545,12 +565,22 @@ public final class PilotStore {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 switch action {
+                case .approveFirstTap:
+                    if self.spatialEarconsEnabled { self.earcons.play(.agentDoneLeft) }
+                    self.statusMessage = "[TAP AGAIN TO CONFIRM]"
+                case .approvePendingUndo:
+                    if self.spatialEarconsEnabled { self.earcons.play(.approvedClick) }
+                    self.statusMessage = "[APPROVING IN 3S — DENY TO UNDO]"
+                case .approveUndone:
+                    if self.spatialEarconsEnabled { self.earcons.play(.deniedTick) }
+                    self.statusMessage = "[APPROVAL UNDONE]"
+                    if self.canPlayEarbudAudio { self.tts.speakNow("Cancelled.", interrupt: true) }
                 case .approve(let id):
-                    self.approve(id, by: "pinch")
-                    self.tts.speakNow("Approved.", interrupt: true)
+                    self.approve(id, by: "earbud")
+                    if self.canPlayEarbudAudio { self.tts.speakNow("Approved.", interrupt: true) }
                 case .deny(let id):
-                    self.deny(id, by: "pinch")
-                    self.tts.speakNow("Denied.", interrupt: true)
+                    self.deny(id, by: "earbud")
+                    if self.canPlayEarbudAudio { self.tts.speakNow("Denied.", interrupt: true) }
                 case .readDetails(let id):
                     if let item = self.agentSnapshot.pendingApprovals.first(where: { $0.id == id }) {
                         self.tts.speakNow("Command: \(item.rawCommand)", interrupt: true)

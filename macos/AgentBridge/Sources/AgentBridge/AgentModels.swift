@@ -71,9 +71,11 @@ public struct ApprovalDecision: Codable, Equatable, Sendable {
 
 public struct PendingApproval: Identifiable, Codable, Equatable, Sendable {
     public let id: String
+    public let shortNumber: Int
     public let sessionID: String
     public let agentName: String
     public let repoName: String
+    public let repoPath: String
     public let toolName: String
     public let rawCommand: String
     public let humanizedSummary: String
@@ -83,9 +85,11 @@ public struct PendingApproval: Identifiable, Codable, Equatable, Sendable {
 
     public init(
         id: String = UUID().uuidString,
+        shortNumber: Int = 0,
         sessionID: String,
         agentName: String,
         repoName: String,
+        repoPath: String = "",
         toolName: String,
         rawCommand: String,
         humanizedSummary: String,
@@ -94,9 +98,11 @@ public struct PendingApproval: Identifiable, Codable, Equatable, Sendable {
         createdAt: Date = Date()
     ) {
         self.id = id
+        self.shortNumber = shortNumber
         self.sessionID = sessionID
         self.agentName = agentName
         self.repoName = repoName
+        self.repoPath = repoPath.isEmpty ? repoName : repoPath
         self.toolName = toolName
         self.rawCommand = rawCommand
         self.humanizedSummary = humanizedSummary

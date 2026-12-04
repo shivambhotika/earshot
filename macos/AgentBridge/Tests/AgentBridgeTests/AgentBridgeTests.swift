@@ -106,4 +106,50 @@ final class AgentBridgeTests: XCTestCase {
         XCTAssertEqual(AgentBridgeServer.mimeType(for: "icons/icon-192.png"), "image/png")
         XCTAssertEqual(AgentBridgeServer.mimeType(for: "manifest.json"), "application/manifest+json; charset=utf-8")
     }
+
+    func testMultiEditAndApprovalNumberInHumanizer() {
+        let multi = CommandHumanizer.humanize(
+            agentName: "Claude",
+            repoName: "api",
+            toolName: "MultiEdit",
+            command: "src/auth.ts",
+            risk: .standard,
+            approvalNumber: 3
+        )
+        XCTAssertTrue(multi.hasPrefix("Approval 3."))
+        XCTAssertTrue(multi.contains("edit a file"))
+
+        let nb = CommandHumanizer.humanize(
+            agentName: "Claude",
+            repoName: "ml",
+            toolName: "NotebookEdit",
+            command: "eval.ipynb",
+            risk: .standard,
+            approvalNumber: 4
+        )
+        XCTAssertTrue(nb.hasPrefix("Approval 4."))
+        XCTAssertTrue(nb.contains("edit a file"))
+    }
+
+    func testBridgeSecurityConstantTimeLoopbackAndRateLimit() {
+        XCTAssertTrue(BridgeSecurity.constantTimeEquals("secret-token-123", "secret-token-123"))
+        XCTAssertFalse(BridgeSecurity.constantTimeEquals("secret-token-123", "secret-token-124"))
+        XCTAssertFalse(BridgeSecurity.constantTimeEquals("short", "longer-token"))
+
+        XCTAssertTrue(BridgeSecurity.isLoopbackHost("127.0.0.1"))
+        XCTAssertTrue(BridgeSecurity.isLoopbackHost("::1"))
+        XCTAssertTrue(BridgeSecurity.isLoopbackHost("::1%lo0"))
+        XCTAssertTrue(BridgeSecurity.isLoopbackHost("[::1]"))
+        XCTAssertTrue(BridgeSecurity.isLoopbackHost("::ffff:127.0.0.1"))
+        XCTAssertFalse(BridgeSecurity.isLoopbackHost("192.168.0.42"))
+
+        let limiter = AuthRateLimiter(maxFailures: 10, windowSeconds: 60)
+        let t0 = Date()
+        for _ in 0..<9 {
+            XCTAssertFalse(limiter.recordFailure(ip: "10.0.0.9", now: t0))
+        }
+        XCTAssertTrue(limiter.recordFailure(ip: "10.0.0.9", now: t0))
+        XCTAssertTrue(limiter.isRateLimited(ip: "10.0.0.9", now: t0.addingTimeInterval(30)))
+        XCTAssertFalse(limiter.isRateLimited(ip: "10.0.0.9", now: t0.addingTimeInterval(61)))
+    }
 }

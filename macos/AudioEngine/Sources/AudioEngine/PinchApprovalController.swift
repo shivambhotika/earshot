@@ -44,6 +44,13 @@ public struct EarbudGestureMapping: Equatable, Sendable {
 }
 
 public enum PinchAction: Equatable, Sendable {
+    /// First approve tap received — user must tap approve again within 1.5s to confirm.
+    case approveFirstTap(approvalID: String)
+    /// Second approve tap confirmed — holding approval for 3s undo window (deny cancels).
+    case approvePendingUndo(approvalID: String)
+    /// Deny received during the 3s undo window — approval cancelled safely.
+    case approveUndone(approvalID: String)
+    /// Final committed approval after 3s undo window elapsed.
     case approve(approvalID: String)
     case deny(approvalID: String)
     case readDetails(approvalID: String)
@@ -51,16 +58,25 @@ public enum PinchAction: Equatable, Sendable {
     case calibrationDetected(command: AVRCPCommandKind, mappedAction: GestureMappedAction)
 }
 
-/// Captures universal Bluetooth earbud AVRCP gestures (Next Track / Previous Track / Play-Pause)
-/// with user-customizable mapping AND a live Tap Calibration Test mode.
+/// Captures universal Bluetooth earbud AVRCP gestures with:
+/// - Music guard (`shouldOpenWindow` returns `false` when music is playing so a music skip never approves a command).
+/// - Double-confirm approve gesture within 1.5s ("tap again to confirm").
+/// - 3-second undo window (deny gesture inside 3s cancels the pending approval before releasing the hook).
 public final class PinchApprovalController: @unchecked Sendable {
     public var onAction: ((PinchAction) -> Void)?
     public var mapping = EarbudGestureMapping()
+    public var doubleConfirmWindow: TimeInterval = 1.5
+    public var undoWindow: TimeInterval = 3.0
     public private(set) var activeApprovalID: String?
     public private(set) var isCalibrating = false
 
     private let queue = DispatchQueue(label: "com.nothingpilot.audio.pinch")
     private var timeoutWorkItem: DispatchWorkItem?
+    private var confirmResetWorkItem: DispatchWorkItem?
+    private var undoCommitWorkItem: DispatchWorkItem?
+    private var awaitingSecondApproveTap = false
+    private var pendingUndoApprovalID: String?
+
     private var nextTarget: Any?
     private var prevTarget: Any?
     private var playPauseTarget: Any?
@@ -71,7 +87,18 @@ public final class PinchApprovalController: @unchecked Sendable {
 
     public init() {}
 
-    public func beginWindow(for approvalID: String, title: String = "Nothing Pilot Approval", duration: TimeInterval = 15.0) {
+    /// Pure decision helper: never open the media-remote hijack window while music is playing.
+    public static func shouldOpenWindow(
+        isMediaPlaying: Bool,
+        allowsGesture: Bool,
+        audioModeAllows: Bool,
+        canPlayAudio: Bool
+    ) -> Bool {
+        guard !isMediaPlaying else { return false }
+        return allowsGesture && audioModeAllows && canPlayAudio
+    }
+
+    public func beginWindow(for approvalID: String, title: String = "Nothing Pilot Approval", duration: TimeInterval = 30.0) {
         queue.async {
             self.endWindowLocked(emitTimeout: false)
             self.isCalibrating = false
@@ -80,9 +107,7 @@ public final class PinchApprovalController: @unchecked Sendable {
         }
     }
 
-    /// Opens a 12-second live Tap Calibration window so users can tap Left or Right bud
-    /// and immediately see which AVRCP signal that bud sends to macOS!
-    public func beginCalibration(duration: TimeInterval = 12.0) {
+    public func beginCalibration(duration: TimeInterval = 30.0) {
         queue.async {
             self.endWindowLocked(emitTimeout: false)
             self.isCalibrating = true
@@ -95,6 +120,11 @@ public final class PinchApprovalController: @unchecked Sendable {
         queue.async {
             self.endWindowLocked(emitTimeout: false)
         }
+    }
+
+    /// Exposed for unit testing gesture confirmation & undo state machine without hardware AVRCP.
+    public func simulateAVRCP(_ command: AVRCPCommandKind) {
+        handleAVRCP(command)
     }
 
     private func activateMediaSession(title: String, subtitle: String, duration: TimeInterval) {
@@ -146,10 +176,47 @@ public final class PinchApprovalController: @unchecked Sendable {
                 return
             }
 
+            // If we are inside the 3-second undo window, a deny gesture cancels the approval!
+            if let undoID = self.pendingUndoApprovalID {
+                if mapped == .deny {
+                    self.undoCommitWorkItem?.cancel()
+                    self.undoCommitWorkItem = nil
+                    self.pendingUndoApprovalID = nil
+                    self.awaitingSecondApproveTap = false
+                    self.onAction?(.approveUndone(approvalID: undoID))
+                }
+                return
+            }
+
             switch mapped {
             case .approve:
-                self.endWindowLocked(emitTimeout: false)
-                self.onAction?(.approve(approvalID: id))
+                if !self.awaitingSecondApproveTap {
+                    // First tap: require second approve tap within `doubleConfirmWindow` (1.5s)
+                    self.awaitingSecondApproveTap = true
+                    self.confirmResetWorkItem?.cancel()
+                    let reset = DispatchWorkItem { [weak self] in
+                        self?.awaitingSecondApproveTap = false
+                    }
+                    self.confirmResetWorkItem = reset
+                    self.queue.asyncAfter(deadline: .now() + self.doubleConfirmWindow, execute: reset)
+                    self.onAction?(.approveFirstTap(approvalID: id))
+                } else {
+                    // Second tap confirmed: hold for `undoWindow` (3s) before committing approval!
+                    self.awaitingSecondApproveTap = false
+                    self.confirmResetWorkItem?.cancel()
+                    self.confirmResetWorkItem = nil
+                    self.pendingUndoApprovalID = id
+                    self.onAction?(.approvePendingUndo(approvalID: id))
+
+                    let commit = DispatchWorkItem { [weak self] in
+                        guard let self, self.pendingUndoApprovalID == id else { return }
+                        self.pendingUndoApprovalID = nil
+                        self.endWindowLocked(emitTimeout: false)
+                        self.onAction?(.approve(approvalID: id))
+                    }
+                    self.undoCommitWorkItem = commit
+                    self.queue.asyncAfter(deadline: .now() + self.undoWindow, execute: commit)
+                }
             case .deny:
                 self.endWindowLocked(emitTimeout: false)
                 self.onAction?(.deny(approvalID: id))
@@ -192,6 +259,13 @@ public final class PinchApprovalController: @unchecked Sendable {
     private func endWindowLocked(emitTimeout: Bool) {
         timeoutWorkItem?.cancel()
         timeoutWorkItem = nil
+        confirmResetWorkItem?.cancel()
+        confirmResetWorkItem = nil
+        undoCommitWorkItem?.cancel()
+        undoCommitWorkItem = nil
+        awaitingSecondApproveTap = false
+        pendingUndoApprovalID = nil
+
         let previousID = activeApprovalID
         let wasCalibrating = isCalibrating
         activeApprovalID = nil

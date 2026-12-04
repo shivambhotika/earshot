@@ -54,7 +54,7 @@ if action == "--uninstall":
     sys.exit(0)
 
 event_matchers = {
-    "PreToolUse": "Bash|Edit|Write",
+    "PreToolUse": "Bash|Edit|MultiEdit|Write|NotebookEdit",
     "Notification": "",
     "Stop": "",
 }
@@ -74,5 +74,5 @@ with open(settings_path, "w", encoding="utf-8") as f:
     json.dump(data, f, indent=2)
     f.write("\n")
 
-print(f"✓ Installed Nothing Pilot hooks into {settings_path} (matcher: Bash|Edit|Write, timeout: 60s)")
+print(f"✓ Installed Nothing Pilot hooks into {settings_path} (matcher: Bash|Edit|MultiEdit|Write|NotebookEdit, timeout: 60s)")
 PY

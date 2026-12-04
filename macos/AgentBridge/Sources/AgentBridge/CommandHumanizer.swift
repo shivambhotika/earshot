@@ -8,17 +8,20 @@ public enum CommandHumanizer {
         toolName: String,
         command: String,
         risk: RiskTier,
-        approveGesturePhrase: String = "Double-tap"
+        approveGesturePhrase: String = "Double-tap",
+        approvalNumber: Int = 0
     ) -> String {
         let agent = agentName.isEmpty ? "Agent" : agentName
         let repo = repoName.isEmpty ? "workspace" : repoName
         let lower = command.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let lowerTool = toolName.lowercased()
+        let prefix = approvalNumber > 0 ? "Approval \(approvalNumber). " : ""
 
         if risk == .critical {
-            return "Critical command blocked in \(repo). Review on screen."
+            return "\(prefix)Critical command in \(repo). Review on screen."
         }
         if risk == .elevated {
-            return "Elevated action in \(repo). Review on screen."
+            return "\(prefix)Elevated action in \(repo). Review on screen."
         }
 
         let actionSummary: String
@@ -32,7 +35,7 @@ public enum CommandHumanizer {
             actionSummary = "check git status"
         } else if lower.hasPrefix("npm install") || lower.hasPrefix("pnpm install") || lower.hasPrefix("yarn add") {
             actionSummary = "install packages"
-        } else if toolName.lowercased().contains("edit") || toolName.lowercased().contains("write") {
+        } else if lowerTool.contains("edit") || lowerTool.contains("write") || lowerTool == "multiedit" || lowerTool == "notebookedit" {
             actionSummary = "edit a file"
         } else {
             let shortCmd = command
@@ -43,8 +46,8 @@ public enum CommandHumanizer {
         }
 
         if risk == .safe {
-            return "\(agent) in \(repo) wants to \(actionSummary). \(approveGesturePhrase) to approve."
+            return "\(prefix)\(agent) in \(repo) wants to \(actionSummary). \(approveGesturePhrase) twice to approve."
         }
-        return "\(agent) in \(repo) wants to \(actionSummary)."
+        return "\(prefix)\(agent) in \(repo) wants to \(actionSummary)."
     }
 }

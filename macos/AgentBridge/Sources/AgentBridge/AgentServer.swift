@@ -5,8 +5,18 @@ public struct ApprovalRequestPayload: Codable, Sendable {
     public let sessionID: String
     public let agentName: String
     public let repoName: String
+    public let repoPath: String?
     public let toolName: String
     public let command: String
+
+    public init(sessionID: String, agentName: String, repoName: String, repoPath: String? = nil, toolName: String, command: String) {
+        self.sessionID = sessionID
+        self.agentName = agentName
+        self.repoName = repoName
+        self.repoPath = repoPath
+        self.toolName = toolName
+        self.command = command
+    }
 }
 
 public struct EventRequestPayload: Codable, Sendable {
@@ -56,6 +66,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
     private var approveGesturePhrase: String = "Double-tap"
     private var guardMode: GuardMode = .monitorOnly
     private var currentPresence: PresenceState = .atDesk
+    private var nextApprovalNumber: Int = 1
+    private let rateLimiter = AuthRateLimiter(maxFailures: 10, windowSeconds: 60)
 
     private let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -136,6 +148,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
         command: String = "swift test"
     ) -> PendingApproval {
         queue.sync {
+            let number = nextApprovalNumber
+            nextApprovalNumber += 1
             let assessment = RiskClassifier.classify(toolName: toolName, command: command)
             let summary = CommandHumanizer.humanize(
                 agentName: agentName,
@@ -143,12 +157,15 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 toolName: toolName,
                 command: command,
                 risk: assessment.tier,
-                approveGesturePhrase: self.approveGesturePhrase
+                approveGesturePhrase: self.approveGesturePhrase,
+                approvalNumber: number
             )
             let approval = PendingApproval(
+                shortNumber: number,
                 sessionID: sessionID,
                 agentName: agentName,
                 repoName: repoName,
+                repoPath: repoName,
                 toolName: toolName,
                 rawCommand: command,
                 humanizedSummary: summary,
@@ -210,9 +227,10 @@ public final class AgentBridgeServer: @unchecked Sendable {
             guard item.riskTier == .safe || item.riskTier == .standard else { return }
             let prefix = item.rawCommand.trimmingCharacters(in: .whitespacesAndNewlines)
             if !prefix.isEmpty {
-                var set = self.alwaysAllowedByRepo[item.repoName] ?? []
+                let repoKey = item.repoPath.isEmpty ? item.repoName : item.repoPath
+                var set = self.alwaysAllowedByRepo[repoKey] ?? []
                 set.insert(prefix)
-                self.alwaysAllowedByRepo[item.repoName] = set
+                self.alwaysAllowedByRepo[repoKey] = set
                 Self.savePersistedWhitelist(self.alwaysAllowedByRepo)
             }
         }
@@ -247,15 +265,31 @@ public final class AgentBridgeServer: @unchecked Sendable {
             if let data { buffer.append(data) }
 
             if let headerRange = buffer.range(of: Data("\r\n\r\n".utf8)) {
+                let headerLength = headerRange.lowerBound
+                if headerLength > BridgeSecurity.maxHeaderBytes {
+                    self.sendText("Headers Too Large", status: "413 Payload Too Large", on: connection)
+                    return
+                }
                 let headerData = buffer[..<headerRange.lowerBound]
                 let headerText = String(decoding: headerData, as: UTF8.self)
                 let contentLength = self.parseContentLength(headerText)
+                if contentLength > BridgeSecurity.maxBodyBytes {
+                    self.sendText("Payload Too Large", status: "413 Payload Too Large", on: connection)
+                    return
+                }
                 let bodyStart = headerRange.upperBound
+                if buffer.count - bodyStart > BridgeSecurity.maxBodyBytes {
+                    self.sendText("Payload Too Large", status: "413 Payload Too Large", on: connection)
+                    return
+                }
                 if buffer.count - bodyStart >= contentLength {
                     let bodyData = Data(buffer[bodyStart..<(bodyStart + contentLength)])
                     self.routeRequest(headerText: headerText, body: bodyData, connection: connection)
                     return
                 }
+            } else if buffer.count > BridgeSecurity.maxHeaderBytes {
+                self.sendText("Headers Too Large", status: "413 Payload Too Large", on: connection)
+                return
             }
 
             if isComplete {
@@ -282,10 +316,13 @@ public final class AgentBridgeServer: @unchecked Sendable {
         Int(parseHeaders(headerText)["content-length"] ?? "") ?? 0
     }
 
+    private func remoteIP(_ connection: NWConnection) -> String {
+        guard case .hostPort(let host, _) = connection.endpoint else { return "unknown" }
+        return "\(host)"
+    }
+
     private func isLoopback(_ connection: NWConnection) -> Bool {
-        guard case .hostPort(let host, _) = connection.endpoint else { return false }
-        let desc = "\(host)".lowercased()
-        return desc == "127.0.0.1" || desc == "::1" || desc == "::ffff:127.0.0.1" || desc == "localhost"
+        BridgeSecurity.isLoopbackHost(remoteIP(connection))
     }
 
     private func extractBearerOrKey(_ headers: [String: String]) -> String? {
@@ -299,15 +336,24 @@ public final class AgentBridgeServer: @unchecked Sendable {
     }
 
     private func isAuthorizedAgent(_ headers: [String: String], connection: NWConnection) -> Bool {
-        guard isLoopback(connection) else { return false }
-        return extractBearerOrKey(headers) == agentToken
+        guard isLoopback(connection), let token = extractBearerOrKey(headers) else { return false }
+        return BridgeSecurity.constantTimeEquals(token, agentToken)
     }
 
     private func isAuthorizedPhoneOrAgent(_ headers: [String: String], connection: NWConnection) -> Bool {
         guard let token = extractBearerOrKey(headers) else { return false }
-        if token == pairingKey { return true }
-        if isLoopback(connection) && token == agentToken { return true }
+        if BridgeSecurity.constantTimeEquals(token, pairingKey) { return true }
+        if isLoopback(connection) && BridgeSecurity.constantTimeEquals(token, agentToken) { return true }
         return false
+    }
+
+    private func rejectAuth(connection: NWConnection, message: String = "Unauthorized") {
+        let ip = remoteIP(connection)
+        if rateLimiter.recordFailure(ip: ip) {
+            sendText("Too Many Requests", status: "429 Too Many Requests", on: connection)
+        } else {
+            sendText(message, status: "401 Unauthorized", on: connection)
+        }
     }
 
     private func routeRequest(headerText: String, body: Data, connection: NWConnection) {
@@ -324,10 +370,15 @@ public final class AgentBridgeServer: @unchecked Sendable {
         let rawPath = String(parts[1]).split(separator: "?").first.map(String.init) ?? "/"
         let headers = parseHeaders(headerText)
 
+        if rateLimiter.isRateLimited(ip: remoteIP(connection)) {
+            sendText("Too Many Requests", status: "429 Too Many Requests", on: connection)
+            return
+        }
+
         // Phone + Local State (authenticated with pairingKey or local agentToken)
         if method == "GET" && rawPath == "/v1/state" {
             guard isAuthorizedPhoneOrAgent(headers, connection: connection) else {
-                sendText("Unauthorized", status: "401 Unauthorized", on: connection)
+                rejectAuth(connection: connection)
                 return
             }
             let snapshot = AgentBridgeSnapshot(
@@ -342,7 +393,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
         // Agent Approval Endpoint (strictly loopback + local agentToken!)
         if method == "POST" && rawPath == "/v1/approvals" {
             guard isAuthorizedAgent(headers, connection: connection) else {
-                sendText("Unauthorized (local agent token required)", status: "401 Unauthorized", on: connection)
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
                 return
             }
             guard let req = try? decoder.decode(ApprovalRequestPayload.self, from: body) else {
@@ -373,9 +424,10 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 return
             }
 
-            // Explicitly user-whitelisted via Always Allow (only Safe/Standard, never Elevated/Critical)
+            // Explicitly user-whitelisted via Always Allow (keyed by full repoPath, fallback repoName)
+            let repoKey = (req.repoPath?.isEmpty == false) ? req.repoPath! : req.repoName
             if (assessment.tier == .safe || assessment.tier == .standard),
-               alwaysAllowedByRepo[req.repoName]?.contains(req.command.trimmingCharacters(in: .whitespacesAndNewlines)) == true {
+               alwaysAllowedByRepo[repoKey]?.contains(req.command.trimmingCharacters(in: .whitespacesAndNewlines)) == true {
                 let autoDecision = ApprovalDecision(
                     approvalID: UUID().uuidString,
                     resolution: .allow,
@@ -388,18 +440,23 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 return
             }
 
+            let number = nextApprovalNumber
+            nextApprovalNumber += 1
             let summary = CommandHumanizer.humanize(
                 agentName: req.agentName,
                 repoName: req.repoName,
                 toolName: req.toolName,
                 command: req.command,
                 risk: assessment.tier,
-                approveGesturePhrase: self.approveGesturePhrase
+                approveGesturePhrase: self.approveGesturePhrase,
+                approvalNumber: number
             )
             let approval = PendingApproval(
+                shortNumber: number,
                 sessionID: req.sessionID,
                 agentName: req.agentName,
                 repoName: req.repoName,
+                repoPath: repoKey,
                 toolName: req.toolName,
                 rawCommand: req.command,
                 humanizedSummary: summary,
@@ -435,7 +492,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
         // Phone / Remote Approval Decision (authenticated with pairingKey or local agentToken)
         if method == "POST" && rawPath.hasPrefix("/v1/approvals/") && rawPath.hasSuffix("/decide") {
             guard isAuthorizedPhoneOrAgent(headers, connection: connection) else {
-                sendText("Unauthorized", status: "401 Unauthorized", on: connection)
+                rejectAuth(connection: connection)
                 return
             }
             let trimmed = rawPath
@@ -458,7 +515,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
         // Agent Events Endpoint (strictly loopback + local agentToken!)
         if method == "POST" && rawPath == "/v1/events" {
             guard isAuthorizedAgent(headers, connection: connection) else {
-                sendText("Unauthorized (local agent token required)", status: "401 Unauthorized", on: connection)
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
                 return
             }
             guard let req = try? decoder.decode(EventRequestPayload.self, from: body) else {

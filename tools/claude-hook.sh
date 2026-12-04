@@ -54,6 +54,7 @@ try:
             "sessionID": session_id,
             "agentName": "Claude Code",
             "repoName": repo_name,
+            "repoPath": cwd,
             "toolName": tool_name,
             "command": str(cmd),
         }, timeout=55)

@@ -31,4 +31,79 @@ final class AudioEngineTests: XCTestCase {
         wait(for: [exp], timeout: 1.5)
         XCTAssertNil(controller.activeApprovalID)
     }
+
+    func testMusicPlayingBlocksEarbudApprovalWindow() {
+        XCTAssertFalse(PinchApprovalController.shouldOpenWindow(
+            isMediaPlaying: true,
+            allowsGesture: true,
+            audioModeAllows: true,
+            canPlayAudio: true
+        ))
+        XCTAssertTrue(PinchApprovalController.shouldOpenWindow(
+            isMediaPlaying: false,
+            allowsGesture: true,
+            audioModeAllows: true,
+            canPlayAudio: true
+        ))
+    }
+
+    func testSingleTapDoesNotApproveAndDoubleTapWithUndoWorks() {
+        let controller = PinchApprovalController()
+        controller.doubleConfirmWindow = 0.5
+        controller.undoWindow = 0.15
+
+        let firstTapExp = expectation(description: "First tap requires confirmation")
+        let pendingUndoExp = expectation(description: "Second tap enters undo window")
+        let undoneExp = expectation(description: "Deny inside undo cancels approval")
+        var didApprove = false
+
+        controller.onAction = { action in
+            switch action {
+            case .approveFirstTap: firstTapExp.fulfill()
+            case .approvePendingUndo: pendingUndoExp.fulfill()
+            case .approveUndone: undoneExp.fulfill()
+            case .approve: didApprove = true
+            default: break
+            }
+        }
+
+        controller.beginWindow(for: "req-99", duration: 5.0)
+        controller.simulateAVRCP(.nextTrack)
+        wait(for: [firstTapExp], timeout: 1.0)
+        XCTAssertFalse(didApprove)
+
+        // Second approve tap enters undo window; immediate deny cancels it!
+        controller.simulateAVRCP(.nextTrack)
+        wait(for: [pendingUndoExp], timeout: 1.0)
+        controller.simulateAVRCP(.previousTrack)
+        wait(for: [undoneExp], timeout: 1.0)
+        XCTAssertFalse(didApprove)
+        controller.cancelWindow()
+    }
+
+    func testCallDetectorIgnoresDictationApps() {
+        // Wispr Flow / dictation running with mic active -> NOT a call
+        XCTAssertFalse(CallDetector.evaluateIsInCall(
+            micRunning: true,
+            runningBundleIDs: ["com.electron.wispr-flow", "com.apple.Terminal"],
+            runningAppNames: ["Wispr Flow", "Terminal"],
+            isBluetoothInputActive: false
+        ))
+
+        // Zoom running with mic active -> IS a call
+        XCTAssertTrue(CallDetector.evaluateIsInCall(
+            micRunning: true,
+            runningBundleIDs: ["us.zoom.xos"],
+            runningAppNames: ["zoom.us"],
+            isBluetoothInputActive: false
+        ))
+
+        // Bluetooth HFP active -> IS a call
+        XCTAssertTrue(CallDetector.evaluateIsInCall(
+            micRunning: true,
+            runningBundleIDs: [],
+            runningAppNames: [],
+            isBluetoothInputActive: true
+        ))
+    }
 }
