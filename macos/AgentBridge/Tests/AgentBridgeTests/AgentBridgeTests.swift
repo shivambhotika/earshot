@@ -294,4 +294,16 @@ final class AgentBridgeTests: XCTestCase {
         )
         XCTAssertEqual(afterReset, 401)
     }
+
+    func testShortActivityNeverLeaksRawSecrets() {
+        let activity = CommandHumanizer.shortActivity(
+            toolName: "Bash",
+            command: "curl -H 'Authorization: Bearer sk_live_supersecret123456' https://api.example.com/v1/secret?key=abc"
+        )
+        XCTAssertEqual(activity, "Running a shell command")
+        XCTAssertFalse(activity.contains("sk_live"))
+        XCTAssertFalse(activity.contains("api.example.com"))
+        XCTAssertEqual(CommandHumanizer.shortActivity(toolName: "Bash", command: "swift test --filter Foo"), "Running tests")
+        XCTAssertEqual(CommandHumanizer.shortActivity(toolName: "Edit", command: "/Users/me/.env"), "Editing a file")
+    }
 }

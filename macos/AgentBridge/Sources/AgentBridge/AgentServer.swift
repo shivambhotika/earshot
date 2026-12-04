@@ -546,7 +546,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
                     steerMessage: nil,
                     decidedBy: self.guardMode.rawValue.lowercased()
                 )
-                upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .running, summary: "Running: \(req.command)")
+                let activity = CommandHumanizer.shortActivity(toolName: req.toolName, command: req.command)
+                upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .running, summary: activity)
                 emitSnapshot()
                 sendJSON(passDecision, status: "200 OK", on: connection)
                 return
@@ -562,7 +563,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
                     steerMessage: nil,
                     decidedBy: "always-allow"
                 )
-                upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .running, summary: "Always-allowed: \(req.command)")
+                let activity = CommandHumanizer.shortActivity(toolName: req.toolName, command: req.command)
+                upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .running, summary: activity)
                 emitSnapshot()
                 sendJSON(autoDecision, status: "200 OK", on: connection)
                 return

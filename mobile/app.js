@@ -439,11 +439,11 @@ function render(snapshot) {
     } else {
       sessionsListEl.innerHTML = sessions.map((s) => `
         <div class="session-row">
-          <div>
+          <div class="session-info">
             <div class="session-title">${escapeHTML(s.agentName)} · ${escapeHTML(s.repoName)}</div>
-            <div class="label">${escapeHTML(s.lastSummary || s.status)}</div>
+            <div class="session-summary">${escapeHTML(s.lastSummary || statusLabel(s.status))}</div>
           </div>
-          <span class="label">${escapeHTML(statusLabel(s.status))}</span>
+          <span class="label session-status">${escapeHTML(statusLabel(s.status))}</span>
         </div>
       `).join("");
     }

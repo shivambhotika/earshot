@@ -50,4 +50,29 @@ public enum CommandHumanizer {
         }
         return "\(prefix)\(agent) in \(repo) wants to \(actionSummary)."
     }
+
+    /// Short, secret-free session activity label for Active Sessions (never echoes raw arguments, URLs, or tokens).
+    public static func shortActivity(toolName: String, command: String) -> String {
+        let lower = command.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let lowerTool = toolName.lowercased()
+        if lower.hasPrefix("swift test") || lower.hasPrefix("npm test") || lower.hasPrefix("pytest") || lower.hasPrefix("cargo test") || lower.hasPrefix("go test") {
+            return "Running tests"
+        }
+        if lower.hasPrefix("swift build") || lower.hasPrefix("npm run build") || lower.hasPrefix("cargo build") {
+            return "Building the project"
+        }
+        if lower.hasPrefix("git commit") { return "Creating a git commit" }
+        if lower.hasPrefix("git status") || lower.hasPrefix("git diff") { return "Checking git status" }
+        if lower.hasPrefix("git push") { return "Pushing commits" }
+        if lower.hasPrefix("npm install") || lower.hasPrefix("pnpm install") || lower.hasPrefix("yarn add") {
+            return "Installing packages"
+        }
+        if lowerTool.contains("edit") || lowerTool.contains("write") || lowerTool == "multiedit" || lowerTool == "notebookedit" {
+            return "Editing a file"
+        }
+        if lowerTool == "bash" || lowerTool == "shell" {
+            return "Running a shell command"
+        }
+        return "Using \(toolName.isEmpty ? "a tool" : toolName)"
+    }
 }
