@@ -75,12 +75,23 @@ TOOLS = [
 ]
 
 
-def http_json(method: str, path: str, payload=None, timeout: int = 180):
+def load_agent_token():
+    path = os.path.expanduser("~/Library/Application Support/NothingPilot/agent-token")
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
+            return f.read().strip()
+    return ""
+
+
+def http_json(method: str, path: str, payload=None, timeout: int = 55):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {"Authorization": f"Bearer {load_agent_token()}"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
     req = urllib.request.Request(
         f"{ENDPOINT}{path}",
         data=data,
-        headers={"Content-Type": "application/json"} if data else {},
+        headers=headers,
         method=method,
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:

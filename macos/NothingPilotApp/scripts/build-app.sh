@@ -19,6 +19,10 @@ cp "$APP_ROOT/Resources/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 if [ -d "$APP_ROOT/../../mobile" ]; then
   cp -R "$APP_ROOT/../../mobile" "$APP_BUNDLE/Contents/Resources/mobile"
 fi
+if [ -f "$APP_ROOT/../../tools/kokoro-speak.py" ]; then
+  mkdir -p "$APP_BUNDLE/Contents/Resources/tools"
+  cp "$APP_ROOT/../../tools/kokoro-speak.py" "$APP_BUNDLE/Contents/Resources/tools/kokoro-speak.py"
+fi
 
 # Ad-hoc sign so macOS TCC Bluetooth permission sticks cleanly across launches
 codesign --force --deep --sign - "$APP_BUNDLE"

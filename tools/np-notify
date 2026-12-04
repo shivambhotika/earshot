@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
-# Nothing Pilot generic CLI notifier for Codex, Cursor, shell scripts, and CI watchers.
-# Usage:
-#   np-notify done "Finished auth refactor"
-#   np-notify error "Tests failed in payments-api"
-#   np-notify approve "swift test"
-#   np-notify status
+# Nothing Pilot authenticated CLI notifier for Codex, Cursor, shell scripts, and CI watchers.
 set -euo pipefail
 
 ENDPOINT="${NOTHING_PILOT_URL:-http://127.0.0.1:47321}"
+TOKEN_FILE="$HOME/Library/Application Support/NothingPilot/agent-token"
+TOKEN="$(cat "$TOKEN_FILE" 2>/dev/null || true)"
 CMD="${1:-status}"
 MSG="${2:-}"
 REPO="$(basename "$PWD")"
@@ -15,17 +12,19 @@ AGENT="${NOTHING_PILOT_AGENT:-CLI Agent}"
 
 case "$CMD" in
   status)
-    curl -sS "$ENDPOINT/v1/state" | python3 -m json.tool
+    curl -sS -H "Authorization: Bearer $TOKEN" "$ENDPOINT/v1/state" | python3 -m json.tool
     ;;
   done|completed|error|started)
     curl -sS -X POST "$ENDPOINT/v1/events" \
       -H "Content-Type: application/json" \
+      -H "Authorization: Bearer $TOKEN" \
       -d "{\"type\":\"$CMD\",\"sessionID\":\"cli-$REPO\",\"agentName\":\"$AGENT\",\"repoName\":\"$REPO\",\"summary\":\"${MSG:-Event $CMD}\"}"
     echo ""
     ;;
   approve)
     curl -sS -X POST "$ENDPOINT/v1/approvals" \
       -H "Content-Type: application/json" \
+      -H "Authorization: Bearer $TOKEN" \
       -d "{\"sessionID\":\"cli-$REPO\",\"agentName\":\"$AGENT\",\"repoName\":\"$REPO\",\"toolName\":\"Bash\",\"command\":\"${MSG:-echo ok}\"}"
     echo ""
     ;;

@@ -1,0 +1,37 @@
+# Nothing Pilot
+
+> A free, open-source, local-first **macOS Notch & Ambient Audio Cockpit** unifying full **Nothing & CMF** Bluetooth audio hardware control with hands-free **AI coding agent orchestration** (Claude Code, Codex, Gemini/Antigravity, Cursor, and Devin).
+
+## Highlights
+- **Full Nothing & CMF Hardware Control (`NothingProtocol`):** Native macOS `IOBluetooth` RFCOMM/SPP controller covering 20 Nothing & CMF models (Ear 1/2/2024/3/a/stick/open, Headphone 1/a, CMF Buds / Pro / Pro 2 / 2 / 2a / 2 Plus, Neckband Pro, Headphone Pro) with exponential backoff (`2s → 5s → 15s`) off the main thread.
+- **True Around-the-Notch macOS App (`NothingPilotApp`):** Auto-hiding pitch-black Notch bezel UI styled with Nothing Design System v3.0, live Now Playing bar (Spotify, Apple Music, Chrome/Brave/Arc/Safari YouTube + per-app/tab volume), and Nothing/CMF-scoped Mic-Lock.
+- **Safe AI Agent Bridge (`AgentBridge`):**
+  - Loopback-only agent endpoints authenticated with a per-install `0600` token (`~/Library/Application Support/NothingPilot/agent-token`) and zero wildcard CORS.
+  - 4-tier deterministic **Risk Classifier** (`Safe`, `Standard`, `Elevated`, `Critical`) blocking shell pipelines, redirects, subshells, `git clean -fdx`, `git push +main`, and `rm --recursive` from hands-free approval.
+  - **Monitor Mode** returns `passthrough` (never synthetic `allow`) so Claude Code's normal permission prompts remain intact.
+- **100% Free & Local Audio (`AudioEngine`):** Spatial Earcons (A1), Physical ANC Tap (A2), built-in Apple Neural TTS + optional local **Kokoro-82M (int8 ONNX)**, on-device `SFSpeechRecognizer` voice steering, and Earbuds-Only output guard (checks actual macOS Bluetooth audio output).
+- **Phone AFK Companion (`mobile/`):** Authenticated QR pairing (persistent `AES-256-GCM` key), hold-to-confirm on high-risk actions, zero-flicker steer input, compiled Android APK (`mobile/android/dist/NothingPilot.apk`), and native iOS SwiftUI app (`mobile/ios/`).
+
+## Quick Start (macOS 14+)
+```bash
+# 1. Build & launch the macOS Notch app
+./macos/NothingPilotApp/scripts/build-app.sh debug
+open "./macos/NothingPilotApp/dist/Nothing Pilot.app"
+
+# 2. Wire Claude Code, Codex, Gemini/Antigravity & Cursor (creates timestamped backup)
+./tools/pilot-setup.sh
+
+# 3. (Optional) Download compact local Kokoro-82M TTS + Whisper STT (~172 MB)
+./tools/download-models.sh compact
+```
+
+To uninstall Claude Code hooks cleanly:
+```bash
+./tools/install-claude-hooks.sh --uninstall
+```
+
+## Protocol Attribution
+Bluetooth RFCOMM framing (`0x55 0x60`, CRC-16/Modbus, UUID `aeac4a03-dff5-498f-843a-34487cf133eb`) and model capability tables reference the open-source community projects [ear-web](https://github.com/radiance-project/ear-web) and [nothing-x-mac](https://github.com/yashraut362/nothing-x-mac). UI design system references [nothing-design-skill](https://github.com/dominikmartn/nothing-design-skill).
+
+## License
+MIT — see [LICENSE](./LICENSE).

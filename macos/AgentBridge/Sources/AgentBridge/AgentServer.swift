@@ -24,45 +24,39 @@ public struct RemoteDecisionPayload: Codable, Sendable {
 }
 
 public enum GuardMode: String, Codable, CaseIterable, Identifiable, Sendable {
-    /// Normal mode: holds Safe/Standard/Elevated/Critical approvals according to risk rules.
+    /// Holds approvals for explicit human decision.
     case guardAll = "GUARD ALL"
-    /// YOLO / Autonomous Guard: auto-passes Safe & Standard so --dangerously-skip-permissions flows fast,
-    /// but acts as a circuit-breaker on Critical/Elevated commands!
+    /// Passes Safe & Standard through (`passthrough`, never synthetic `allow`), gates Elevated/Critical.
     case criticalOnly = "YOLO GUARD"
-    /// Pure Monitor: never blocks any command; only announces completions, errors & live activity.
+    /// Passes everything through (`passthrough`); never blocks or auto-approves on behalf of the user.
     case monitorOnly = "MONITOR"
 
     public var id: String { rawValue }
 }
 
-/// Zero-dependency local HTTP + JSON bridge for AI coding agents (Claude Code, Codex, MCP, CLI)
-/// and local Wi-Fi Mobile Companion sync.
+/// Authenticated local HTTP + JSON bridge for AI coding agents & Phone Companion.
+/// Security guarantees:
+/// - No wildcard `Access-Control-Allow-Origin: *` header (prevents browser CSRF/exfiltration).
+/// - Agent endpoints (`/v1/approvals`, `/v1/events`) require loopback origin + per-install `agentToken` (`0600`).
+/// - Phone endpoints (`/v1/state`, `/v1/approvals/:id/decide`) require the persistent `pairingKey` (or `agentToken` on loopback).
+/// - Disconnected waiting hooks automatically expire their pending approval so the Notch never gets stuck.
 public final class AgentBridgeServer: @unchecked Sendable {
     public let port: UInt16
+    public let agentToken: String
+    public let pairingKey: String
     public var onEvent: (@Sendable (AgentBridgeEvent) -> Void)?
     public var mobileAssetsDirectory: URL?
-    private var approveGesturePhrase: String = "Double-tap"
-    private var guardMode: GuardMode = .guardAll
-
-    public func setApproveGesturePhrase(_ phrase: String) {
-        queue.async {
-            self.approveGesturePhrase = phrase
-        }
-    }
-
-    public func setGuardMode(_ mode: GuardMode) {
-        queue.async {
-            self.guardMode = mode
-        }
-    }
 
     private let queue = DispatchQueue(label: "com.nothingpilot.agentbridge.server")
     private var listener: NWListener?
     private var sessions: [String: AgentSession] = [:]
     private var pendingApprovals: [PendingApproval] = []
     private var waitingConnections: [String: NWConnection] = [:]
-    /// Per-repo "Always Allow" safe command prefixes (Aria-style 1-click whitelist).
     private var alwaysAllowedByRepo: [String: Set<String>] = [:]
+    private var approveGesturePhrase: String = "Double-tap"
+    private var guardMode: GuardMode = .monitorOnly
+    private var currentPresence: PresenceState = .atDesk
+
     private let encoder: JSONEncoder = {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
@@ -70,9 +64,32 @@ public final class AgentBridgeServer: @unchecked Sendable {
     }()
     private let decoder = JSONDecoder()
 
-    public init(port: UInt16 = 47321, mobileAssetsDirectory: URL? = nil) {
+    public init(
+        port: UInt16 = 47321,
+        agentToken: String = PilotSecretStore.loadOrCreateAgentToken(),
+        pairingKey: String = PilotSecretStore.loadOrCreatePairing().symmetricKeyBase64,
+        mobileAssetsDirectory: URL? = nil
+    ) {
         self.port = port
+        self.agentToken = agentToken
+        self.pairingKey = pairingKey
         self.mobileAssetsDirectory = mobileAssetsDirectory
+        self.alwaysAllowedByRepo = Self.loadPersistedWhitelist()
+    }
+
+    public func setApproveGesturePhrase(_ phrase: String) {
+        queue.async { self.approveGesturePhrase = phrase }
+    }
+
+    public func setGuardMode(_ mode: GuardMode) {
+        queue.async { self.guardMode = mode }
+    }
+
+    public func setPresence(_ presence: PresenceState) {
+        queue.async {
+            self.currentPresence = presence
+            self.emitSnapshot()
+        }
     }
 
     public func start() throws {
@@ -104,12 +121,12 @@ public final class AgentBridgeServer: @unchecked Sendable {
         queue.sync {
             AgentBridgeSnapshot(
                 sessions: Array(sessions.values).sorted { $0.updatedAt > $1.updatedAt },
-                pendingApprovals: pendingApprovals
+                pendingApprovals: pendingApprovals,
+                presence: currentPresence
             )
         }
     }
 
-    /// Programmatically enqueue a simulated or local approval (great for UI/earbud testing).
     @discardableResult
     public func enqueueApproval(
         sessionID: String = "sim-claude-1",
@@ -146,7 +163,6 @@ public final class AgentBridgeServer: @unchecked Sendable {
         }
     }
 
-    /// Resolves a pending approval from Mac Notch, Earbud Pinch, Voice, or Phone Companion.
     public func resolveApproval(
         id: String,
         resolution: ApprovalResolution,
@@ -156,9 +172,17 @@ public final class AgentBridgeServer: @unchecked Sendable {
         queue.async {
             guard let idx = self.pendingApprovals.firstIndex(where: { $0.id == id }) else { return }
             let item = self.pendingApprovals.remove(at: idx)
+            // Steering notes MUST be sent as `deny` so Claude Code actually reads & acts on `permissionDecisionReason`!
+            let effectiveResolution: ApprovalResolution = {
+                if let steer = steerMessage, !steer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return .deny
+                }
+                return resolution
+            }()
+
             let decision = ApprovalDecision(
                 approvalID: id,
-                resolution: resolution,
+                resolution: effectiveResolution,
                 steerMessage: steerMessage,
                 decidedBy: decidedBy
             )
@@ -167,7 +191,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 session.status = .running
                 session.approvalCount += 1
                 session.updatedAt = Date()
-                session.lastSummary = resolution == .allow ? "Approved: \(item.rawCommand)" : "Denied: \(item.rawCommand)"
+                session.lastSummary = effectiveResolution == .allow ? "Approved: \(item.rawCommand)" : "Steered/Denied: \(item.rawCommand)"
                 self.sessions[item.sessionID] = session
             }
 
@@ -180,7 +204,6 @@ public final class AgentBridgeServer: @unchecked Sendable {
         }
     }
 
-    /// Approves a Safe/Standard request AND adds its command prefix to the per-repo Always-Allow list.
     public func alwaysAllow(id: String, decidedBy: String = "mac") {
         queue.async {
             guard let item = self.pendingApprovals.first(where: { $0.id == id }) else { return }
@@ -190,12 +213,12 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 var set = self.alwaysAllowedByRepo[item.repoName] ?? []
                 set.insert(prefix)
                 self.alwaysAllowedByRepo[item.repoName] = set
+                Self.savePersistedWhitelist(self.alwaysAllowedByRepo)
             }
         }
         resolveApproval(id: id, resolution: .allow, decidedBy: "\(decidedBy)-always")
     }
 
-    /// Approves all currently queued Tier-1 SAFE requests (used by Voice Steering "Approve all safe").
     public func approveAllSafe(decidedBy: String = "voice") -> Int {
         let safeIDs: [String] = queue.sync {
             pendingApprovals.filter { $0.riskTier == .safe }.map(\.id)
@@ -243,15 +266,48 @@ public final class AgentBridgeServer: @unchecked Sendable {
         }
     }
 
-    private func parseContentLength(_ headerText: String) -> Int {
-        for line in headerText.split(separator: "\r\n") {
-            let lower = line.lowercased()
-            if lower.hasPrefix("content-length:") {
-                let value = lower.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)
-                return Int(value) ?? 0
+    private func parseHeaders(_ headerText: String) -> [String: String] {
+        var map: [String: String] = [:]
+        for line in headerText.split(separator: "\r\n").dropFirst() {
+            if let colon = line.firstIndex(of: ":") {
+                let k = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                let v = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                map[k] = v
             }
         }
-        return 0
+        return map
+    }
+
+    private func parseContentLength(_ headerText: String) -> Int {
+        Int(parseHeaders(headerText)["content-length"] ?? "") ?? 0
+    }
+
+    private func isLoopback(_ connection: NWConnection) -> Bool {
+        guard case .hostPort(let host, _) = connection.endpoint else { return false }
+        let desc = "\(host)".lowercased()
+        return desc == "127.0.0.1" || desc == "::1" || desc == "::ffff:127.0.0.1" || desc == "localhost"
+    }
+
+    private func extractBearerOrKey(_ headers: [String: String]) -> String? {
+        if let auth = headers["authorization"], auth.lowercased().hasPrefix("bearer ") {
+            return String(auth.dropFirst(7)).trimmingCharacters(in: .whitespaces)
+        }
+        if let key = headers["x-pilot-key"] {
+            return key.trimmingCharacters(in: .whitespaces)
+        }
+        return nil
+    }
+
+    private func isAuthorizedAgent(_ headers: [String: String], connection: NWConnection) -> Bool {
+        guard isLoopback(connection) else { return false }
+        return extractBearerOrKey(headers) == agentToken
+    }
+
+    private func isAuthorizedPhoneOrAgent(_ headers: [String: String], connection: NWConnection) -> Bool {
+        guard let token = extractBearerOrKey(headers) else { return false }
+        if token == pairingKey { return true }
+        if isLoopback(connection) && token == agentToken { return true }
+        return false
     }
 
     private func routeRequest(headerText: String, body: Data, connection: NWConnection) {
@@ -266,29 +322,37 @@ public final class AgentBridgeServer: @unchecked Sendable {
         }
         let method = String(parts[0])
         let rawPath = String(parts[1]).split(separator: "?").first.map(String.init) ?? "/"
+        let headers = parseHeaders(headerText)
 
-        if method == "OPTIONS" {
-            sendEmptyCORS(on: connection)
-            return
-        }
-
+        // Phone + Local State (authenticated with pairingKey or local agentToken)
         if method == "GET" && rawPath == "/v1/state" {
+            guard isAuthorizedPhoneOrAgent(headers, connection: connection) else {
+                sendText("Unauthorized", status: "401 Unauthorized", on: connection)
+                return
+            }
             let snapshot = AgentBridgeSnapshot(
                 sessions: Array(sessions.values).sorted { $0.updatedAt > $1.updatedAt },
-                pendingApprovals: pendingApprovals
+                pendingApprovals: pendingApprovals,
+                presence: currentPresence
             )
             sendJSON(snapshot, status: "200 OK", on: connection)
             return
         }
 
+        // Agent Approval Endpoint (strictly loopback + local agentToken!)
         if method == "POST" && rawPath == "/v1/approvals" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                sendText("Unauthorized (local agent token required)", status: "401 Unauthorized", on: connection)
+                return
+            }
             guard let req = try? decoder.decode(ApprovalRequestPayload.self, from: body) else {
                 sendText("Invalid approval payload", status: "400 Bad Request", on: connection)
                 return
             }
             let assessment = RiskClassifier.classify(toolName: req.toolName, command: req.command)
-            // YOLO / Autonomous Guard or Pure Monitor mode: auto-pass non-blocking tiers without stalling the agent!
-            let autoPassByMode: Bool = {
+
+            // CRITICAL SAFETY FIX: Monitor mode & YOLO non-gated tiers return `.passthrough` — NEVER synthetic `.allow`!
+            let shouldPassthrough: Bool = {
                 switch self.guardMode {
                 case .guardAll: return false
                 case .criticalOnly: return assessment.tier == .safe || assessment.tier == .standard
@@ -296,21 +360,34 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 }
             }()
 
-            // Auto-approve if previously whitelisted via Always Allow OR auto-passed by YOLO/Monitor mode
-            if autoPassByMode || ((assessment.tier == .safe || assessment.tier == .standard)
-                && (alwaysAllowedByRepo[req.repoName]?.contains(req.command.trimmingCharacters(in: .whitespacesAndNewlines)) == true)) {
-                let reasonTag = autoPassByMode ? self.guardMode.rawValue.lowercased() : "always-allow"
+            if shouldPassthrough {
+                let passDecision = ApprovalDecision(
+                    approvalID: UUID().uuidString,
+                    resolution: .passthrough,
+                    steerMessage: nil,
+                    decidedBy: self.guardMode.rawValue.lowercased()
+                )
+                upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .running, summary: "Running: \(req.command)")
+                emitSnapshot()
+                sendJSON(passDecision, status: "200 OK", on: connection)
+                return
+            }
+
+            // Explicitly user-whitelisted via Always Allow (only Safe/Standard, never Elevated/Critical)
+            if (assessment.tier == .safe || assessment.tier == .standard),
+               alwaysAllowedByRepo[req.repoName]?.contains(req.command.trimmingCharacters(in: .whitespacesAndNewlines)) == true {
                 let autoDecision = ApprovalDecision(
                     approvalID: UUID().uuidString,
                     resolution: .allow,
                     steerMessage: nil,
-                    decidedBy: reasonTag
+                    decidedBy: "always-allow"
                 )
-                upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .running, summary: "Auto: \(req.command)")
+                upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .running, summary: "Always-allowed: \(req.command)")
                 emitSnapshot()
                 sendJSON(autoDecision, status: "200 OK", on: connection)
                 return
             }
+
             let summary = CommandHumanizer.humanize(
                 agentName: req.agentName,
                 repoName: req.repoName,
@@ -332,12 +409,35 @@ public final class AgentBridgeServer: @unchecked Sendable {
             upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .waitingApproval, summary: summary)
             pendingApprovals.append(approval)
             waitingConnections[approval.id] = connection
+
+            // Auto-expire stuck approval if hook times out or client disconnects!
+            let approvalID = approval.id
+            connection.stateUpdateHandler = { [weak self] newState in
+                switch newState {
+                case .cancelled, .failed:
+                    self?.expireStaleApproval(id: approvalID)
+                default:
+                    break
+                }
+            }
+            // Watch for client EOF while waiting
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { [weak self] _, _, isComplete, err in
+                if isComplete || err != nil {
+                    self?.expireStaleApproval(id: approvalID)
+                }
+            }
+
             emitSnapshot()
             onEvent?(.approvalRequested(approval))
             return
         }
 
+        // Phone / Remote Approval Decision (authenticated with pairingKey or local agentToken)
         if method == "POST" && rawPath.hasPrefix("/v1/approvals/") && rawPath.hasSuffix("/decide") {
+            guard isAuthorizedPhoneOrAgent(headers, connection: connection) else {
+                sendText("Unauthorized", status: "401 Unauthorized", on: connection)
+                return
+            }
             let trimmed = rawPath
                 .replacingOccurrences(of: "/v1/approvals/", with: "")
                 .replacingOccurrences(of: "/decide", with: "")
@@ -349,13 +449,18 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 id: trimmed,
                 resolution: payload.resolution,
                 steerMessage: payload.steerMessage,
-                decidedBy: payload.decidedBy ?? "remote"
+                decidedBy: payload.decidedBy ?? "phone"
             )
             sendJSON(["ok": true], status: "200 OK", on: connection)
             return
         }
 
+        // Agent Events Endpoint (strictly loopback + local agentToken!)
         if method == "POST" && rawPath == "/v1/events" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                sendText("Unauthorized (local agent token required)", status: "401 Unauthorized", on: connection)
+                return
+            }
             guard let req = try? decoder.decode(EventRequestPayload.self, from: body) else {
                 sendText("Invalid event payload", status: "400 Bad Request", on: connection)
                 return
@@ -375,13 +480,28 @@ public final class AgentBridgeServer: @unchecked Sendable {
             return
         }
 
-        // Serve Mobile PWA Companion assets directly over LAN (/mobile)
+        // Serve Mobile PWA static shell (no secrets in HTML/CSS/JS; API calls require pairing key from `#key=`)
         if method == "GET" && (rawPath == "/mobile" || rawPath.hasPrefix("/mobile/")) {
             serveMobileAsset(path: rawPath, connection: connection)
             return
         }
 
         sendText("Not Found", status: "404 Not Found", on: connection)
+    }
+
+    private func expireStaleApproval(id: String) {
+        queue.async {
+            self.waitingConnections.removeValue(forKey: id)
+            guard let idx = self.pendingApprovals.firstIndex(where: { $0.id == id }) else { return }
+            let removed = self.pendingApprovals.remove(at: idx)
+            if var session = self.sessions[removed.sessionID] {
+                session.status = .idle
+                session.lastSummary = "Approval timed out"
+                session.updatedAt = Date()
+                self.sessions[removed.sessionID] = session
+            }
+            self.emitSnapshot()
+        }
     }
 
     private func serveMobileAsset(path: String, connection: NWConnection) {
@@ -405,7 +525,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
         else if safeRelative.hasSuffix(".json") { mime = "application/json; charset=utf-8" }
         else { mime = "application/octet-stream" }
 
-        let header = "HTTP/1.1 200 OK\r\nContent-Type: \(mime)\r\nContent-Length: \(data.count)\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: \(mime)\r\nContent-Length: \(data.count)\r\nConnection: close\r\n\r\n"
         var response = Data(header.utf8)
         response.append(data)
         connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
@@ -432,14 +552,15 @@ public final class AgentBridgeServer: @unchecked Sendable {
     private func emitSnapshot() {
         let snapshot = AgentBridgeSnapshot(
             sessions: Array(sessions.values).sorted { $0.updatedAt > $1.updatedAt },
-            pendingApprovals: pendingApprovals
+            pendingApprovals: pendingApprovals,
+            presence: currentPresence
         )
         onEvent?(.snapshotUpdated(snapshot))
     }
 
     private func sendJSON<T: Encodable>(_ value: T, status: String, on connection: NWConnection) {
         let body = (try? encoder.encode(value)) ?? Data("{}".utf8)
-        let header = "HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+        let header = "HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
         var response = Data(header.utf8)
         response.append(body)
         connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
@@ -447,14 +568,29 @@ public final class AgentBridgeServer: @unchecked Sendable {
 
     private func sendText(_ text: String, status: String, on connection: NWConnection) {
         let body = Data(text.utf8)
-        let header = "HTTP/1.1 \(status)\r\nContent-Type: text/plain\r\nContent-Length: \(body.count)\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
+        let header = "HTTP/1.1 \(status)\r\nContent-Type: text/plain\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
         var response = Data(header.utf8)
         response.append(body)
         connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
     }
 
-    private func sendEmptyCORS(on connection: NWConnection) {
-        let header = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nConnection: close\r\n\r\n"
-        connection.send(content: Data(header.utf8), completion: .contentProcessed { _ in connection.cancel() })
+    private static var whitelistURL: URL {
+        PilotSecretStore.appSupportDir.appendingPathComponent("always-allow.json")
+    }
+
+    private static func loadPersistedWhitelist() -> [String: Set<String>] {
+        guard let data = try? Data(contentsOf: whitelistURL),
+              let raw = try? JSONDecoder().decode([String: [String]].self, from: data) else {
+            return [:]
+        }
+        return raw.mapValues { Set($0) }
+    }
+
+    private static func savePersistedWhitelist(_ map: [String: Set<String>]) {
+        try? FileManager.default.createDirectory(at: PilotSecretStore.appSupportDir, withIntermediateDirectories: true)
+        let raw = map.mapValues { Array($0).sorted() }
+        if let data = try? JSONEncoder().encode(raw) {
+            try? data.write(to: whitelistURL, options: .atomic)
+        }
     }
 }

@@ -82,6 +82,18 @@ public final class NotchWindowController {
         store.onAutoExpandRequested = { [weak self] in
             self?.setExpanded(true)
         }
+
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let size = self.store.isExpanded ? self.expandedSize : self.collapsedSize
+                self.positionPanel(size: size, animated: false)
+            }
+        }
     }
 
     public func show() {

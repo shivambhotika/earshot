@@ -147,11 +147,30 @@ public final class PilotStore {
 
     public init(useSimulator: Bool = false) {
         self.useSimulator = useSimulator
-        self.pairing = PairingCredentials(port: 47321)
+        self.pairing = PilotSecretStore.loadOrCreatePairing(port: 47321)
+        let token = PilotSecretStore.loadOrCreateAgentToken()
 
-        // Locate sibling mobile/ directory for LAN PWA serving
+        // Restore persisted user preferences
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: "np_dark") != nil { self.isDarkMode = defaults.bool(forKey: "np_dark") }
+        if defaults.object(forKey: "np_autohide") != nil { self.autoHideNotch = defaults.bool(forKey: "np_autohide") }
+        if defaults.object(forKey: "np_miclock") != nil { self.micLockEnabled = defaults.bool(forKey: "np_miclock") }
+        if defaults.object(forKey: "np_earbuds_only") != nil { self.onlySpeakInEarbuds = defaults.bool(forKey: "np_earbuds_only") }
+        if let rawGuard = defaults.string(forKey: "np_guard"), let parsed = GuardMode(rawValue: rawGuard) {
+            self.guardMode = parsed
+        }
+        let savedApprovalSec = defaults.double(forKey: "np_approval_sec")
+        if savedApprovalSec >= 15 { self.approvalWindowSeconds = savedApprovalSec }
+        let savedVoiceSec = defaults.double(forKey: "np_voice_sec")
+        if savedVoiceSec >= 1.5 { self.voiceSilenceSeconds = savedVoiceSec }
+
         let repoMobileURL = Self.discoverMobileDirectory()
-        self.agentServer = AgentBridgeServer(port: 47321, mobileAssetsDirectory: repoMobileURL)
+        self.agentServer = AgentBridgeServer(
+            port: 47321,
+            agentToken: token,
+            pairingKey: pairing.symmetricKeyBase64,
+            mobileAssetsDirectory: repoMobileURL
+        )
 
         if useSimulator {
             self.client = NothingDeviceClient(transport: MockNothingTransport(deviceName: "CMF Buds"))
@@ -180,12 +199,17 @@ public final class PilotStore {
         presenceTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.presenceState = PresenceDetector.evaluate(
+                let nextPresence = PresenceDetector.evaluate(
                     earbudsConnectedToMac: self.deviceState.isConnected,
                     forcePhoneMode: self.forcePhoneMode
                 )
+                if nextPresence != self.presenceState {
+                    self.presenceState = nextPresence
+                    self.agentServer.setPresence(nextPresence)
+                }
             }
         }
+        agentServer.setPresence(presenceState)
     }
 
     // MARK: - Hardware Controls
@@ -351,36 +375,53 @@ public final class PilotStore {
         }
     }
 
+    /// Persist key preferences whenever toggled from UI.
+    public func savePreferences() {
+        let d = UserDefaults.standard
+        d.set(isDarkMode, forKey: "np_dark")
+        d.set(autoHideNotch, forKey: "np_autohide")
+        d.set(micLockEnabled, forKey: "np_miclock")
+        d.set(onlySpeakInEarbuds, forKey: "np_earbuds_only")
+        d.set(guardMode.rawValue, forKey: "np_guard")
+        d.set(approvalWindowSeconds, forKey: "np_approval_sec")
+        d.set(voiceSilenceSeconds, forKey: "np_voice_sec")
+    }
+
     public func handleVoiceTranscript(_ transcript: String) {
         let intent = VoiceIntentParser.parse(transcript)
+        // Always target the exact approval currently active on earbuds (prevents approving the wrong queued item!)
+        let targetApproval = agentSnapshot.pendingApprovals.first(where: { $0.id == activePinchApprovalID })
+            ?? agentSnapshot.pendingApprovals.last
+
         switch intent {
         case .status:
             let pending = agentSnapshot.pendingApprovals.count
             let active = agentSnapshot.sessions.count
             let msg = "\(active) sessions active, \(pending) approvals pending."
-            tts.speakNow(msg, interrupt: true)
+            if canPlayEarbudAudio { tts.speakNow(msg, interrupt: true) }
             statusMessage = "[VOICE: STATUS]"
         case .approve:
-            if let first = agentSnapshot.pendingApprovals.first, first.riskTier.allowsVoiceApproval {
-                approve(first.id, by: "voice")
-                tts.speakNow("Approved.", interrupt: true)
+            if let target = targetApproval, target.riskTier.allowsVoiceApproval {
+                approve(target.id, by: "voice")
+                if canPlayEarbudAudio { tts.speakNow("Approved.", interrupt: true) }
             } else {
-                tts.speakNow("High-risk action requires screen approval.", interrupt: true)
+                if canPlayEarbudAudio { tts.speakNow("High-risk action requires screen approval.", interrupt: true) }
                 statusMessage = "[VOICE BLOCKED: HIGH RISK]"
             }
         case .deny:
-            if let first = agentSnapshot.pendingApprovals.first {
-                deny(first.id, by: "voice")
-                tts.speakNow("Denied.", interrupt: true)
+            if let target = targetApproval {
+                deny(target.id, by: "voice")
+                if canPlayEarbudAudio { tts.speakNow("Denied.", interrupt: true) }
             }
         case .approveAllSafe:
             let count = agentServer.approveAllSafe(decidedBy: "voice")
-            tts.speakNow("Approved \(count) safe requests.", interrupt: true)
+            if canPlayEarbudAudio { tts.speakNow("Approved \(count) safe requests.", interrupt: true) }
             statusMessage = "[APPROVED \(count) SAFE]"
         case .steer(_, let instruction):
-            if let first = agentSnapshot.pendingApprovals.first {
-                approve(first.id, steer: instruction, by: "voice")
-                tts.speakNow("Steering sent.", interrupt: true)
+            if let target = targetApproval {
+                // Steering MUST be sent as deny + reason so Claude Code actually reads & follows the instruction!
+                deny(target.id, steer: instruction, by: "voice")
+                if canPlayEarbudAudio { tts.speakNow("Steering sent.", interrupt: true) }
             }
         case .unknown(let raw):
             statusMessage = "[VOICE UNMATCHED: \(raw)]"
@@ -389,10 +430,10 @@ public final class PilotStore {
 
     // MARK: - Private Wiring
 
-    /// Returns true ONLY if audio is unmuted, not in a call, and (when `onlySpeakInEarbuds` is on) earbuds are actually connected.
+    /// Checks actual macOS Bluetooth audio output (not RFCOMM!), mute state, and active call state.
     private var canPlayEarbudAudio: Bool {
         if isMuted || audioMode == .silent { return false }
-        if onlySpeakInEarbuds && !deviceState.isConnected { return false }
+        if onlySpeakInEarbuds && !CallDetector.isBluetoothAudioOutputActive() && !deviceState.isConnected { return false }
         if CallDetector.isMicrophoneActiveInCall(excludingOwnVoiceListening: isListeningVoice) { return false }
         return true
     }
@@ -460,25 +501,25 @@ public final class PilotStore {
     }
 
     private func handleIncomingApproval(_ approval: PendingApproval) {
-        // 1. Call-Active Safety Guard: NEVER interrupt a live Zoom/Meet/FaceTime/Phone call!
-        let callActive = CallDetector.isMicrophoneActiveInCall(excludingOwnVoiceListening: isListeningVoice)
-        self.isInCall = callActive
-        if callActive {
-            statusMessage = "[IN CALL — AUDIO MUTED]"
-            return
+        let isHighRisk = approval.riskTier == .elevated || approval.riskTier == .critical
+        if isHighRisk {
+            // ALWAYS auto-expand the Notch for Critical/Elevated review, even during a call!
+            selectedTab = .agents
+            onAutoExpandRequested?()
         }
 
-        // 2. Presence Handoff: when AFK, stay quiet on Mac so Phone Companion handles it
+        // Presence Handoff: when AFK, stay quiet on Mac so Phone Companion handles audio
         guard presenceState == .atDesk else {
             statusMessage = "[ROUTED TO PHONE AFK]"
             return
         }
 
-        let isHighRisk = approval.riskTier == .elevated || approval.riskTier == .critical
-        if isHighRisk {
-            // Aria-inspired UX: auto-expand the Notch smoothly for Critical/Elevated review
-            selectedTab = .agents
-            onAutoExpandRequested?()
+        // Call-Active Safety Guard: ONLY silence audio/tap — never hide visual alerts!
+        let callActive = CallDetector.isMicrophoneActiveInCall(excludingOwnVoiceListening: isListeningVoice)
+        self.isInCall = callActive
+        if callActive {
+            statusMessage = "[IN CALL — AUDIO MUTED]"
+            return
         }
 
         if self.canPlayEarbudAudio {
@@ -489,12 +530,11 @@ public final class PilotStore {
                 client.triggerANCTap(duration: isHighRisk ? 2.0 : 1.5)
             }
             if audioMode == .fullTTS {
-                // Always interrupt stale speech so approvals never queue up into endless rambling
                 tts.speakNow(approval.humanizedSummary, interrupt: true)
             }
         }
 
-        if approval.riskTier.allowsPinchApproval && audioMode == .fullTTS {
+        if approval.riskTier.allowsPinchApproval && audioMode == .fullTTS && canPlayEarbudAudio {
             activePinchApprovalID = approval.id
             pinch.beginWindow(for: approval.id, title: approval.humanizedSummary, duration: approvalWindowSeconds)
         }
@@ -531,7 +571,6 @@ public final class PilotStore {
             candidates.append(resURL.appendingPathComponent("mobile"))
         }
         candidates.append(URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("mobile"))
-        candidates.append(URL(fileURLWithPath: "/Users/shivambhotika/Desktop/antigravity projects/nothing-pilot/mobile"))
         return candidates.first { FileManager.default.fileExists(atPath: $0.appendingPathComponent("index.html").path) }
     }
 }

@@ -44,49 +44,68 @@ public final class IOBluetoothRFCOMMTransport: NSObject, NothingTransport, IOBlu
     public var onEvent: (@Sendable (TransportEvent) -> Void)?
 
     private let serviceUUID: IOBluetoothSDPUUID
-    private let scanInterval: TimeInterval
-    private var scanTimer: Timer?
+    private let btQueue = DispatchQueue(label: "com.nothingpilot.bluetooth.rfcomm", qos: .utility)
+    private var scanWorkItem: DispatchWorkItem?
     private var channel: IOBluetoothRFCOMMChannel?
     private var device: IOBluetoothDevice?
     private var sdpRequested = Set<String>()
     private var openFailures: [String: Int] = [:]
     private var isRunning = false
+    private let backoffSteps: [TimeInterval] = [2.0, 5.0, 15.0]
 
     public init(scanInterval: TimeInterval = 3.0) {
         self.serviceUUID = IOBluetoothSDPUUID(bytes: Self.serviceUUIDBytes, length: Self.serviceUUIDBytes.count)
-        self.scanInterval = scanInterval
         super.init()
     }
 
     public func start() {
-        DispatchQueue.main.async { [weak self] in
+        btQueue.async { [weak self] in
             guard let self, !self.isRunning else { return }
             self.isRunning = true
-            self.scan()
-            self.scanTimer = Timer.scheduledTimer(withTimeInterval: self.scanInterval, repeats: true) { [weak self] _ in
-                self?.scan()
-            }
+            self.scanAndScheduleNext()
         }
     }
 
     public func stop() {
-        DispatchQueue.main.async { [weak self] in
+        btQueue.async { [weak self] in
             guard let self else { return }
             self.isRunning = false
-            self.scanTimer?.invalidate()
-            self.scanTimer = nil
+            self.scanWorkItem?.cancel()
+            self.scanWorkItem = nil
             self.closeActiveChannel()
         }
     }
 
     public func reconnect() {
-        DispatchQueue.main.async { [weak self] in
+        btQueue.async { [weak self] in
             guard let self else { return }
+            self.scanWorkItem?.cancel()
             self.openFailures.removeAll()
             self.sdpRequested.removeAll()
             self.closeActiveChannel()
-            self.scan()
+            if self.isRunning {
+                self.scanAndScheduleNext()
+            }
         }
+    }
+
+    private func scheduleNextScan(delay: TimeInterval) {
+        guard isRunning else { return }
+        scanWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            self?.scanAndScheduleNext()
+        }
+        scanWorkItem = item
+        btQueue.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
+    private func scanAndScheduleNext() {
+        guard isRunning, channel == nil else {
+            scheduleNextScan(delay: 5.0)
+            return
+        }
+        let nextDelay = scanOnce()
+        scheduleNextScan(delay: nextDelay)
     }
 
     public func send(_ bytes: [UInt8]) throws {
@@ -109,11 +128,12 @@ public final class IOBluetoothRFCOMMTransport: NSObject, NothingTransport, IOBlu
         }
     }
 
-    private func scan() {
-        guard isRunning, channel == nil else { return }
+    private func scanOnce() -> TimeInterval {
+        guard isRunning, channel == nil else { return 5.0 }
         let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []
         let connected = paired.filter { $0.isConnected() }
 
+        var maxFailureCount = 0
         for candidate in connected {
             let address = candidate.addressString ?? ""
             guard let record = candidate.getServiceRecord(for: serviceUUID) else {
@@ -132,6 +152,7 @@ public final class IOBluetoothRFCOMMTransport: NSObject, NothingTransport, IOBlu
             guard status == kIOReturnSuccess, let opened else {
                 let attempts = (openFailures[address] ?? 0) + 1
                 openFailures[address] = attempts
+                maxFailureCount = max(maxFailureCount, attempts)
                 let name = candidate.name ?? candidate.nameOrAddress ?? "Nothing/CMF Audio"
                 if attempts == 1 {
                     _ = candidate.performSDPQuery(nil)
@@ -148,8 +169,14 @@ public final class IOBluetoothRFCOMMTransport: NSObject, NothingTransport, IOBlu
             self.device = candidate
             let name = candidate.name ?? candidate.nameOrAddress ?? "Nothing / CMF Audio"
             onEvent?(.connected(name: name, address: address))
-            return
+            return 5.0
         }
+
+        if maxFailureCount > 0 {
+            let idx = min(maxFailureCount - 1, backoffSteps.count - 1)
+            return backoffSteps[idx]
+        }
+        return 3.0
     }
 
     // MARK: - IOBluetoothRFCOMMChannelDelegate

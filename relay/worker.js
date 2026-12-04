@@ -66,14 +66,17 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
-    const roomMatch = url.pathname.match(/^\/room\/([a-zA-Z0-9_-]{4,64})$/);
+    const roomMatch = url.pathname.match(/^\/room\/([a-zA-Z0-9_-]{24,64})$/);
     if (roomMatch) {
       const id = env.PILOT_ROOMS.idFromName(roomMatch[1]);
       return env.PILOT_ROOMS.get(id).fetch(request);
     }
 
-    const hookMatch = url.pathname.match(/^\/webhook\/([a-zA-Z0-9_-]{2,32})\/([a-zA-Z0-9_-]{4,64})$/);
+    const hookMatch = url.pathname.match(/^\/webhook\/([a-zA-Z0-9_-]{2,32})\/([a-zA-Z0-9_-]{24,64})$/);
     if (hookMatch && request.method === "POST") {
+      if (!env.WEBHOOK_SECRET || request.headers.get("X-Webhook-Token") !== env.WEBHOOK_SECRET) {
+        return new Response("Unauthorized", { status: 401 });
+      }
       const id = env.PILOT_ROOMS.idFromName(hookMatch[2]);
       return env.PILOT_ROOMS.get(id).fetch(request);
     }

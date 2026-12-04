@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# Nothing Pilot — Claude Code Hook Bridge (PreToolUse / Notification / Stop)
-# Reads Claude Code hook JSON from stdin and bridges it to Nothing Pilot on 127.0.0.1:47321.
+# Nothing Pilot — Authenticated Claude Code Hook Bridge (PreToolUse / Notification / Stop)
+# Safety guarantees:
+# - Authenticates with per-install 0600 token at ~/Library/Application Support/NothingPilot/agent-token.
+# - ONLY prints permissionDecision: "allow" on explicit human approval ("allow").
+# - On "passthrough" (Monitor mode / YOLO non-gated), prints NOTHING so Claude's normal permissions still apply!
+# - On "deny" (or steering), prints permissionDecision: "deny" with the user's steering reason.
 set -euo pipefail
 
 ENDPOINT="${NOTHING_PILOT_URL:-http://127.0.0.1:47321}"
@@ -8,7 +12,7 @@ EVENT_KIND="${1:-PreToolUse}"
 INPUT_JSON="$(cat)"
 
 python3 - "$ENDPOINT" "$EVENT_KIND" "$INPUT_JSON" <<'PY'
-import json, os, sys, urllib.request, urllib.error
+import json, os, sys, urllib.request
 
 endpoint, event_kind, raw = sys.argv[1], sys.argv[2], sys.argv[3]
 try:
@@ -16,15 +20,24 @@ try:
 except Exception:
     data = {}
 
+token_path = os.path.expanduser("~/Library/Application Support/NothingPilot/agent-token")
+if not os.path.exists(token_path):
+    sys.exit(0)
+with open(token_path, "r", encoding="utf-8") as tf:
+    agent_token = tf.read().strip()
+
 session_id = data.get("session_id") or "claude-default"
 cwd = data.get("cwd") or os.getcwd()
 repo_name = os.path.basename(cwd.rstrip("/")) or "workspace"
 
-def post_json(path, payload, timeout=180):
+def post_json(path, payload, timeout=55):
     req = urllib.request.Request(
         f"{endpoint}{path}",
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {agent_token}",
+        },
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -33,19 +46,21 @@ def post_json(path, payload, timeout=180):
 try:
     if event_kind == "PreToolUse":
         tool_name = data.get("tool_name") or "Tool"
-        # Never spam approvals for read-only / non-mutating inspection tools
         if tool_name in ("Read", "Glob", "Grep", "LS", "TodoWrite", "WebSearch", "WebFetch"):
             sys.exit(0)
         tool_input = data.get("tool_input") or {}
-        cmd = tool_input.get("command") or tool_input.get("file_path") or json.dumps(tool_input)[:120]
+        cmd = tool_input.get("command") or tool_input.get("file_path") or json.dumps(tool_input)[:160]
         decision = post_json("/v1/approvals", {
             "sessionID": session_id,
             "agentName": "Claude Code",
             "repoName": repo_name,
             "toolName": tool_name,
             "command": str(cmd),
-        }, timeout=180)
-        resolution = decision.get("resolution", "allow")
+        }, timeout=55)
+        resolution = decision.get("resolution", "passthrough")
+        # CRITICAL: Never emit synthetic "allow" on passthrough!
+        if resolution == "passthrough":
+            sys.exit(0)
         steer = decision.get("steerMessage")
         out = {
             "hookSpecificOutput": {
@@ -64,14 +79,16 @@ try:
             "summary": "Turn completed",
         }, timeout=3)
     else:
+        notif_type = data.get("notification_type") or ""
+        msg = data.get("message") or ("Claude is waiting for your input" if notif_type == "idle_prompt" else "Needs attention")
         post_json("/v1/events", {
             "type": "notification",
             "sessionID": session_id,
             "agentName": "Claude Code",
             "repoName": repo_name,
-            "summary": data.get("message") or "Needs attention",
+            "summary": msg,
         }, timeout=3)
 except Exception:
-    # If Nothing Pilot isn't running, fail open cleanly so Claude Code is never stuck.
+    # Fail open cleanly without printing synthetic allow
     sys.exit(0)
 PY

@@ -46,6 +46,8 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
 public enum ApprovalResolution: String, Codable, Equatable, Sendable {
     case allow
     case deny
+    /// Returned when Nothing Pilot is not gating (Monitor mode / YOLO auto-pass) so the harness's own normal permission flow still applies.
+    case passthrough
 }
 
 public struct ApprovalDecision: Codable, Equatable, Sendable {
@@ -107,10 +109,16 @@ public struct PendingApproval: Identifiable, Codable, Equatable, Sendable {
 public struct AgentBridgeSnapshot: Codable, Equatable, Sendable {
     public var sessions: [AgentSession]
     public var pendingApprovals: [PendingApproval]
+    public var presence: PresenceState
 
-    public init(sessions: [AgentSession] = [], pendingApprovals: [PendingApproval] = []) {
+    public init(
+        sessions: [AgentSession] = [],
+        pendingApprovals: [PendingApproval] = [],
+        presence: PresenceState = .atDesk
+    ) {
         self.sessions = sessions
         self.pendingApprovals = pendingApprovals
+        self.presence = presence
     }
 }
 

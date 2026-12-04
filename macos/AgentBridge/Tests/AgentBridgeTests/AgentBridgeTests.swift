@@ -28,6 +28,18 @@ final class AgentBridgeTests: XCTestCase {
         XCTAssertEqual(npmInstall.tier, .standard)
         XCTAssertFalse(npmInstall.tier.allowsPinchApproval)
         XCTAssertTrue(npmInstall.tier.allowsVoiceApproval)
+
+        // Shell metacharacters & newly hardened Critical rules MUST NEVER be Safe!
+        XCTAssertNotEqual(RiskClassifier.classify(toolName: "Bash", command: "ls | xargs rm foo").tier, .safe)
+        XCTAssertEqual(RiskClassifier.classify(toolName: "Bash", command: "ls | xargs rm foo").tier, .critical)
+        XCTAssertEqual(RiskClassifier.classify(toolName: "Bash", command: "echo x > ~/.zshrc").tier, .critical)
+        XCTAssertEqual(RiskClassifier.classify(toolName: "Bash", command: "find . -delete").tier, .critical)
+        XCTAssertEqual(RiskClassifier.classify(toolName: "Bash", command: "find . -exec rm {} \\;").tier, .critical)
+        XCTAssertEqual(RiskClassifier.classify(toolName: "Bash", command: "git clean -fdx").tier, .critical)
+        XCTAssertEqual(RiskClassifier.classify(toolName: "Bash", command: "git push origin +main").tier, .critical)
+        XCTAssertEqual(RiskClassifier.classify(toolName: "Bash", command: "rm --recursive ./build").tier, .critical)
+        XCTAssertNotEqual(RiskClassifier.classify(toolName: "Bash", command: "echo hi > file.txt").tier, .safe)
+        XCTAssertNotEqual(RiskClassifier.classify(toolName: "Bash", command: "echo $(whoami)").tier, .safe)
     }
 
     func testCommandHumanizer() {

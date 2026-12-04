@@ -1,9 +1,33 @@
 import Foundation
 import CoreAudio
 
-/// Detects when the user is actively on a voice/video call (Zoom, Meet, FaceTime, Slack Huddle, Teams, Phone SCO)
-/// so Nothing Pilot automatically suppresses Earcons, ANC Tap, TTS, and Tap-to-Approve during calls.
+/// Detects active macOS calls AND whether the current macOS audio output is Bluetooth earbuds/headphones.
 public enum CallDetector {
+    /// Returns `true` if macOS's current default audio output device is a Bluetooth device (e.g., CMF Buds / Nothing Ear).
+    /// Much more reliable than RFCOMM connection status when Nothing X on phone holds RFCOMM!
+    public static func isBluetoothAudioOutputActive() -> Bool {
+        var deviceID = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var outAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &outAddr, 0, nil, &size, &deviceID) == noErr else {
+            return false
+        }
+        var transport: UInt32 = 0
+        var tSize = UInt32(MemoryLayout<UInt32>.size)
+        var tAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyTransportType,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        guard AudioObjectGetPropertyData(deviceID, &tAddr, 0, nil, &tSize, &transport) == noErr else {
+            return false
+        }
+        return transport == kAudioDeviceTransportTypeBluetooth || transport == kAudioDeviceTransportTypeBluetoothLE
+    }
     /// Returns `true` if any macOS audio input device is currently actively capturing audio (mic in use by a call).
     public static func isMicrophoneActiveInCall(excludingOwnVoiceListening: Bool = false) -> Bool {
         if excludingOwnVoiceListening { return false }

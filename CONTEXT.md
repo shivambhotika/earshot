@@ -122,6 +122,14 @@
 - **Earbuds-Only Audio Guard (`onlySpeakInEarbuds = true`):** Nothing Pilot now strictly checks `deviceState.isConnected` before playing TTS/Earcons and immediately calls `tts.stop()` when earbuds go back into the case—zero audio ever leaks out of MacBook speakers!
 - **Instant 1-Click Mute:** Added a top-right Notch `speaker.wave.2`/`speaker.slash` mute icon AND a `Mute / Unmute All Voice` Menu Bar action that immediately kills any in-progress TTS.
 
+### D-021: Comprehensive Security, Risk Classifier, Audio, Bluetooth & Mobile Hardening (2026-12-05)
+- **Safety / Passthrough:** Monitor & YOLO non-gated modes now return `.passthrough` (NEVER synthetic `.allow`); `claude-hook.sh` prints nothing on `.passthrough` so Claude's own permissions remain intact. Steering notes now always send `deny` + reason so Claude Code reads them.
+- **Auth & Zero Wildcard CORS:** Removed `Access-Control-Allow-Origin: *`. Agent endpoints (`/v1/approvals`, `/v1/events`) require loopback + persistent `0600` token (`~/Library/Application Support/NothingPilot/agent-token`). Phone endpoints require persistent pairing key (`pairing.json`). Relay `/webhook` requires `X-Webhook-Token` + 24+ char room ID.
+- **Hook Safety & Expiry:** `AgentBridgeServer` expires pending approvals when waiting connections close; `claude-hook.sh` uses 55s timeout; `install-claude-hooks.sh` creates timestamped backups, aborts on invalid JSON, targets `Bash|Edit|Write` with 60s timeout, and supports `--uninstall`.
+- **Risk Classifier Hardened:** Blocked pipes, redirects, `$(...)`, backticks, newlines, `find -delete/-exec`, `xargs`, `git clean -fdx`, `git push +main`, and `rm --recursive` (all covered by unit tests).
+- **Audio & Bluetooth:** Non-blocking instantly interruptible Kokoro TTS, `isBluetoothAudioOutputActive()` via CoreAudio instead of RFCOMM, high-risk Notch auto-expand preserved during calls, unified voice/tap target ID, background `btQueue` RFCOMM with `2s → 5s → 15s` backoff, Nothing/CMF-scoped Mic-Lock, `UserDefaults` persistence, screen-change repositioning, screen-lock & click presence detection, zero hardcoded user paths.
+- **Mobile & Open Source:** Pairing key auth in `mobile/app.js`, diffed DOM rendering (preserves steer drafts), 1.5s hold-to-confirm on high-risk actions, no double-TTS when `AT DESK`, plus `README.md` and `LICENSE` (MIT).
+
 ---
 
 ## Open Items / Blockers

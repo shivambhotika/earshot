@@ -37,13 +37,19 @@ public enum PresenceState: String, Codable, Equatable, Sendable {
     case afk = "AFK → PHONE"
 }
 
-/// Computes local Mac presence (idle time + earbud link) so Mac & Phone never double-notify.
+/// Computes local Mac presence using screen lock, keyboard, mouse movement, AND mouse clicks
+/// so walking away with earbuds in or locking the screen reliably hands off to Phone.
 public enum PresenceDetector {
-    /// Seconds since last keyboard or mouse input on macOS.
+    public static func isScreenLocked() -> Bool {
+        guard let dict = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return (dict["CGSSessionScreenIsLocked"] as? Bool) == true
+    }
+
     public static func systemIdleSeconds() -> TimeInterval {
         let keyIdle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
         let mouseIdle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .mouseMoved)
-        return min(keyIdle, mouseIdle)
+        let clickIdle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown)
+        return min(keyIdle, min(mouseIdle, clickIdle))
     }
 
     public static func evaluate(
@@ -51,16 +57,76 @@ public enum PresenceDetector {
         earbudsConnectedToMac: Bool,
         forcePhoneMode: Bool
     ) -> PresenceState {
-        if forcePhoneMode { return .afk }
+        if forcePhoneMode || isScreenLocked() { return .afk }
         let idle = systemIdleSeconds()
-        if idle >= idleThresholdSeconds && !earbudsConnectedToMac {
+        // If user hasn't touched Mac for idleThresholdSeconds (even with buds still in range!), hand off to AFK.
+        if idle >= idleThresholdSeconds {
             return .afk
         }
         return .atDesk
     }
 }
 
-/// Zero-account QR E2EE pairing credentials (`AES-256-GCM`) for Mac <-> Mobile Companion.
+/// Persistent per-install secrets (`0600` chmod) so local agent hooks and Phone Companion authenticate cleanly
+/// and the QR code stays stable across app restarts.
+public enum PilotSecretStore {
+    public static var appSupportDir: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return base.appendingPathComponent("NothingPilot", isDirectory: true)
+    }
+
+    public static var agentTokenURL: URL {
+        appSupportDir.appendingPathComponent("agent-token")
+    }
+
+    public static var pairingFileURL: URL {
+        appSupportDir.appendingPathComponent("pairing.json")
+    }
+
+    /// Loads or creates the 256-bit local agent auth token (`chmod 600`), used by local hooks & MCP.
+    public static func loadOrCreateAgentToken() -> String {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: appSupportDir, withIntermediateDirectories: true)
+        if let existing = try? String(contentsOf: agentTokenURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+           existing.count >= 32 {
+            return existing
+        }
+        let key = SymmetricKey(size: .bits256)
+        let token = key.withUnsafeBytes { Data($0).map { String(format: "%02x", $0) }.joined() }
+        try? token.write(to: agentTokenURL, atomically: true, encoding: .utf8)
+        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: agentTokenURL.path)
+        return token
+    }
+
+    /// Loads or creates persistent pairing credentials (stable QR code across launches, refreshed LAN IP).
+    public static func loadOrCreatePairing(port: UInt16 = 47321) -> PairingCredentials {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: appSupportDir, withIntermediateDirectories: true)
+        let currentIP = NetworkAddressHelper.localWiFiIPv4() ?? ProcessInfo.processInfo.hostName
+
+        if let data = try? Data(contentsOf: pairingFileURL),
+           let saved = try? JSONDecoder().decode(PairingCredentials.self, from: data),
+           saved.symmetricKeyBase64.count >= 32 {
+            // Keep stable deviceID & key, refresh current Wi-Fi IP
+            return PairingCredentials(
+                deviceID: saved.deviceID,
+                symmetricKeyBase64: saved.symmetricKeyBase64,
+                localHost: currentIP,
+                port: port,
+                relayURL: saved.relayURL
+            )
+        }
+
+        let fresh = PairingCredentials(localHost: currentIP, port: port)
+        if let encoded = try? JSONEncoder().encode(fresh) {
+            try? encoded.write(to: pairingFileURL, options: .atomic)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: pairingFileURL.path)
+        }
+        return fresh
+    }
+}
+
+/// Zero-account QR pairing & E2EE credentials (`AES-256-GCM`) for Mac <-> Mobile Companion.
 public struct PairingCredentials: Codable, Equatable, Sendable {
     public let deviceID: String
     public let symmetricKeyBase64: String
@@ -69,13 +135,13 @@ public struct PairingCredentials: Codable, Equatable, Sendable {
     public let relayURL: String?
 
     public init(
-        deviceID: String = UUID().uuidString.prefix(8).lowercased(),
+        deviceID: String = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased(),
         symmetricKeyBase64: String? = nil,
         localHost: String? = nil,
         port: UInt16 = 47321,
         relayURL: String? = nil
     ) {
-        self.deviceID = String(deviceID)
+        self.deviceID = deviceID
         if let symmetricKeyBase64 {
             self.symmetricKeyBase64 = symmetricKeyBase64
         } else {
@@ -87,7 +153,6 @@ public struct PairingCredentials: Codable, Equatable, Sendable {
         self.relayURL = relayURL
     }
 
-    /// Compact URI encoded into the Notch QR code for 10-second mobile pairing.
     public var pairingURI: String {
         var components = URLComponents()
         components.scheme = "nothingpilot"
@@ -105,9 +170,10 @@ public struct PairingCredentials: Codable, Equatable, Sendable {
         return components.string ?? "nothingpilot://pair?id=\(deviceID)"
     }
 
-    /// Direct LAN web companion URL (works immediately in iOS Safari / Android Chrome on same Wi-Fi).
+    /// Direct LAN web companion URL carrying the pairing key in the URL fragment (`#key=...`, never sent in HTTP logs).
     public var localCompanionURL: String {
-        "http://\(localHost):\(port)/mobile#key=\(symmetricKeyBase64.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")"
+        let encodedKey = symmetricKeyBase64.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        return "http://\(localHost):\(port)/mobile#key=\(encodedKey)"
     }
 
     public func encrypt(_ plaintext: Data) throws -> Data {

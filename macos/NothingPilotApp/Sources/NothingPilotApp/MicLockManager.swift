@@ -46,12 +46,16 @@ public final class MicLockManager {
     public func enforcePreferredMic() {
         guard isEnabled else { return }
         guard let currentID = defaultInputDeviceID() else { return }
+        let currentName = deviceName(currentID)
         if !isBluetoothDevice(currentID) {
-            lockedMicName = deviceName(currentID)
+            lockedMicName = currentName
             return
         }
+        // Only override Bluetooth mic when it's a Nothing or CMF audio device (never hijack AirPods or other headsets!)
+        let lower = currentName.lowercased()
+        let isNothingOrCMF = lower.contains("nothing") || lower.contains("cmf") || lower.contains("ear (") || lower.contains("buds") || lower.contains("neckband")
+        guard isNothingOrCMF else { return }
 
-        // Current input flipped to a Bluetooth device — switch back to Built-in / USB mic.
         if let preferred = findPreferredNonBluetoothInput() {
             setDefaultInputDevice(preferred)
             lockedMicName = deviceName(preferred)

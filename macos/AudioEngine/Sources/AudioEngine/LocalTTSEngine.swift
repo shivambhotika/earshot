@@ -8,9 +8,9 @@ public enum LocalTTSBackend: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 }
 
-/// 100% Free, Local, Offline TTS Engine supporting BOTH:
+/// 100% Free, Local, Offline TTS Engine supporting:
 /// 1. Built-in macOS Neural `AVSpeechSynthesizer` (0 MB, instant)
-/// 2. Downloaded **Kokoro-82M (int8 ONNX)** human-like neural voice via `tools/kokoro-speak.py` + `uv`
+/// 2. Downloaded **Kokoro-82M (int8 ONNX)** via `tools/kokoro-speak.py` + `uv` (non-blocking & instantly interruptible!)
 public final class LocalTTSEngine: NSObject, @unchecked Sendable {
     public var backend: LocalTTSBackend = .appleNeural
     public var speechRate: Float = 0.51
@@ -18,16 +18,18 @@ public final class LocalTTSEngine: NSObject, @unchecked Sendable {
 
     private let synthesizer = AVSpeechSynthesizer()
     private let queue = DispatchQueue(label: "com.nothingpilot.audio.tts")
+    private let procLock = NSLock()
     private var batchedCompletions: [String] = []
     private var batchWorkItem: DispatchWorkItem?
     private var activeKokoroProcess: Process?
 
     public override init() {
         super.init()
-        let candidates = [
-            "/Users/shivambhotika/Desktop/antigravity projects/nothing-pilot/tools/kokoro-speak.py",
-            FileManager.default.currentDirectoryPath + "/tools/kokoro-speak.py"
-        ]
+        var candidates: [String] = []
+        if let resURL = Bundle.main.resourceURL {
+            candidates.append(resURL.appendingPathComponent("tools/kokoro-speak.py").path)
+        }
+        candidates.append(FileManager.default.currentDirectoryPath + "/tools/kokoro-speak.py")
         self.kokoroScriptPath = candidates.first { FileManager.default.fileExists(atPath: $0) }
     }
 
@@ -41,32 +43,40 @@ public final class LocalTTSEngine: NSObject, @unchecked Sendable {
             || FileManager.default.fileExists(atPath: kokoroModelDirectory.appendingPathComponent("kokoro-v1.0.onnx").path)
     }
 
-    /// Speaks an urgent prompt immediately using the selected local backend.
     public func speakNow(_ text: String, interrupt: Bool = false) {
+        if interrupt {
+            terminateActiveKokoro()
+        }
         queue.async {
-            if interrupt {
-                self.stopLocked()
+            if interrupt && self.synthesizer.isSpeaking {
+                self.synthesizer.stopSpeaking(at: .immediate)
             }
 
             if self.backend == .kokoroLocal,
                Self.isKokoroInstalled,
                let script = self.kokoroScriptPath,
-               self.speakWithKokoro(text: text, scriptPath: script) {
+               self.launchKokoroAsync(text: text, scriptPath: script) {
                 return
             }
 
-            // Default or fallback: Apple built-in Neural voice
-            let utterance = AVSpeechUtterance(string: text)
-            utterance.voice = self.preferredVoice()
-            utterance.rate = self.speechRate
-            utterance.pitchMultiplier = 1.0
-            self.synthesizer.speak(utterance)
+            self.speakWithApple(text)
         }
     }
 
-    private func speakWithKokoro(text: String, scriptPath: String) -> Bool {
+    private func speakWithApple(_ text: String) {
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = preferredVoice()
+        utterance.rate = speechRate
+        utterance.pitchMultiplier = 1.0
+        synthesizer.speak(utterance)
+    }
+
+    /// Launches Kokoro asynchronously WITHOUT blocking `queue`, so `stop()` interrupts immediately (<10ms).
+    private func launchKokoroAsync(text: String, scriptPath: String) -> Bool {
         let uvPath = "/opt/homebrew/bin/uv"
         guard FileManager.default.isExecutableFile(atPath: uvPath) else { return false }
+
+        terminateActiveKokoro()
 
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: uvPath)
@@ -77,14 +87,37 @@ public final class LocalTTSEngine: NSObject, @unchecked Sendable {
         proc.standardOutput = Pipe()
         proc.standardError = Pipe()
 
+        proc.terminationHandler = { [weak self] finished in
+            guard let self else { return }
+            self.procLock.lock()
+            if self.activeKokoroProcess === finished {
+                self.activeKokoroProcess = nil
+            }
+            self.procLock.unlock()
+            // Fallback to Apple Neural if Kokoro exited abnormally (and wasn't intentionally killed by SIGTERM)
+            if finished.terminationStatus != 0 && finished.terminationReason == .exit {
+                self.queue.async { self.speakWithApple(text) }
+            }
+        }
+
         do {
             try proc.run()
-            self.activeKokoroProcess = proc
-            proc.waitUntilExit()
-            self.activeKokoroProcess = nil
-            return proc.terminationStatus == 0
+            procLock.lock()
+            activeKokoroProcess = proc
+            procLock.unlock()
+            return true
         } catch {
             return false
+        }
+    }
+
+    private func terminateActiveKokoro() {
+        procLock.lock()
+        let proc = activeKokoroProcess
+        activeKokoroProcess = nil
+        procLock.unlock()
+        if let proc, proc.isRunning {
+            proc.terminate()
         }
     }
 
@@ -117,21 +150,14 @@ public final class LocalTTSEngine: NSObject, @unchecked Sendable {
     }
 
     public func stop() {
+        terminateActiveKokoro()
         queue.async {
-            self.stopLocked()
+            self.batchWorkItem?.cancel()
+            self.batchedCompletions.removeAll()
+            if self.synthesizer.isSpeaking {
+                self.synthesizer.stopSpeaking(at: .immediate)
+            }
         }
-    }
-
-    private func stopLocked() {
-        batchWorkItem?.cancel()
-        batchedCompletions.removeAll()
-        if synthesizer.isSpeaking {
-            synthesizer.stopSpeaking(at: .immediate)
-        }
-        if let proc = activeKokoroProcess, proc.isRunning {
-            proc.terminate()
-        }
-        activeKokoroProcess = nil
     }
 
     private func preferredVoice() -> AVSpeechSynthesisVoice? {
