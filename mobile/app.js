@@ -31,7 +31,7 @@ function extractPairingKey() {
 }
 
 let PAIRING_KEY = extractPairingKey();
-let apkDownloadPath = "/mobile/android/dist/NothingPilot-1.0.1.apk";
+let apkDownloadPath = "/mobile/android/dist/NothingPilot.apk";
 let welcomeVerified = false;
 let activeView = "dashboard"; // "welcome" | "pair" | "dashboard"
 
@@ -408,7 +408,7 @@ function render(snapshot) {
             </div>
             <div class="card-summary">${escapeHTML(a.humanizedSummary)}</div>
             <button class="cmd-toggle" type="button" aria-expanded="${cmdExpanded}" onclick="window.__pilotToggleCmd('${safeID}')">
-              ${cmdExpanded ? "HIDE COMMAND ▴" : "SHOW COMMAND ▾"}
+              ${cmdExpanded ? "HIDE COMMAND [-]" : "SHOW COMMAND [+]"}
             </button>
             <pre class="cmd-box" ${cmdExpanded ? "" : "hidden"}>${escapeHTML(a.rawCommand)}</pre>
             <div class="btn-row">
@@ -724,10 +724,7 @@ async function poll() {
       if (connStatusEl) connStatusEl.textContent = "OFFLINE";
       if (offlineBannerEl) offlineBannerEl.hidden = true;
       welcomeVerified = false;
-      showPairScreen({
-        unpaired: true,
-        error: openedWithKeyFragment ? "This code has expired. Scan the new code on your Mac." : "",
-      });
+      showPairScreen({ unpaired: true });
       return;
     }
     if (res.status === 429) {

@@ -1,36 +1,15 @@
 /* Self-hosted OFL fonts (zero Google Fonts network requests over LAN) */
 @font-face {
   font-family: "Doto";
-  src: url("/mobile/fonts/doto-500.woff2") format("woff2");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Doto";
-  src: url("/mobile/fonts/doto-700.woff2") format("woff2");
-  font-weight: 700;
+  src: url("/mobile/fonts/doto.woff2") format("woff2");
+  font-weight: 500 700;
   font-style: normal;
   font-display: swap;
 }
 @font-face {
   font-family: "Space Grotesk";
-  src: url("/mobile/fonts/space-grotesk-400.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Space Grotesk";
-  src: url("/mobile/fonts/space-grotesk-500.woff2") format("woff2");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Space Grotesk";
-  src: url("/mobile/fonts/space-grotesk-700.woff2") format("woff2");
-  font-weight: 700;
+  src: url("/mobile/fonts/space-grotesk.woff2") format("woff2");
+  font-weight: 400 700;
   font-style: normal;
   font-display: swap;
 }

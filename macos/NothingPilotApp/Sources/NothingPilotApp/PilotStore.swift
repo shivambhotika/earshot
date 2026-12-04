@@ -447,8 +447,12 @@ public final class PilotStore {
         let fresh = PilotSecretStore.rotatePairing(port: pairing.port)
         pairing = fresh
         lanIPv4 = NetworkAddressHelper.localWiFiIPv4()
-        pairingStatusOverride = nil
+        pairingStatusOverride = "[OLD PHONES UNPAIRED]"
         agentServer.updatePairingKey(fresh.symmetricKeyBase64)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+            guard let self, self.pairingStatusOverride == "[OLD PHONES UNPAIRED]" else { return }
+            self.pairingStatusOverride = nil
+        }
     }
 
     // MARK: - Hardware Controls
