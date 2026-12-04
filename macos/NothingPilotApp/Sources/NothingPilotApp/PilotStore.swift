@@ -15,8 +15,8 @@ public enum CockpitTab: String, CaseIterable, Identifiable {
 
 public enum EarbudAudioMode: String, CaseIterable, Identifiable {
     case silent = "SILENT"
-    case earcons = "EARCONS"
-    case fullTTS = "TTS + PINCH"
+    case earcons = "SOUNDS"
+    case fullTTS = "VOICE"
 
     public var id: String { rawValue }
 }
@@ -29,29 +29,48 @@ public final class PilotStore {
     public var useSimulator = false
 
     // UI state (Nothing Design System v3.0 — Dark & Light both first-class)
-    public var isDarkMode = true
+    public var isDarkMode = true {
+        didSet { UserDefaults.standard.set(isDarkMode, forKey: "np_dark") }
+    }
     public var isExpanded = false {
         didSet { media.isNotchExpanded = isExpanded }
     }
     public var showQRDrawer = false
     public var selectedTab: CockpitTab = .agents
 
+    // Ring My Buds state (auto-resets after 30s and on disconnect)
+    public var isRingingLeft = false
+    public var isRingingRight = false
+    public var pendingRingConfirmation: RingSide? = nil
+    private var ringAutoResetWorkItem: DispatchWorkItem?
+
     // Agent Bridge state
     public var agentSnapshot = AgentBridgeSnapshot()
     public var activePinchApprovalID: String?
-    public var statusMessage: String = "[BRIDGE :47321 READY]"
+    public var statusMessage: String = "[READY]"
 
     // Desktop & Audio UX settings
     public var micLockEnabled = true {
-        didSet { micLock.isEnabled = micLockEnabled }
+        didSet {
+            micLock.isEnabled = micLockEnabled
+            UserDefaults.standard.set(micLockEnabled, forKey: "np_miclock")
+        }
     }
     public var lockedMicName: String { micLock.lockedMicName ?? "MacBook Mic" }
 
     // Audio / Agent UX settings
-    public var audioMode: EarbudAudioMode = .fullTTS
-    public var spatialEarconsEnabled = true
-    public var physicalANCTapEnabled = true
-    public var forcePhoneMode = false
+    public var audioMode: EarbudAudioMode = .fullTTS {
+        didSet { UserDefaults.standard.set(audioMode.rawValue, forKey: "np_audio_mode") }
+    }
+    public var spatialEarconsEnabled = true {
+        didSet { UserDefaults.standard.set(spatialEarconsEnabled, forKey: "np_spatial_earcons") }
+    }
+    public var physicalANCTapEnabled = true {
+        didSet { UserDefaults.standard.set(physicalANCTapEnabled, forKey: "np_anc_tap") }
+    }
+    public var forcePhoneMode = false {
+        didSet { UserDefaults.standard.set(forcePhoneMode, forKey: "np_force_phone") }
+    }
     public var presenceState: PresenceState = .atDesk
 
     // Live On-Device Speech-to-Text (Apple SFSpeechRecognizer — 0 MB extra download)
@@ -59,7 +78,9 @@ public final class PilotStore {
     public var liveTranscript = ""
 
     // Delight & Auto-Hide states
-    public var autoHideNotch = true
+    public var autoHideNotch = true {
+        didSet { UserDefaults.standard.set(autoHideNotch, forKey: "np_autohide") }
+    }
     public var isHoveringDormant = false
     public var showConnectionGlide = false
     private var wasPreviouslyConnected = false
@@ -69,6 +90,7 @@ public final class PilotStore {
     public var guardMode: GuardMode = .monitorOnly {
         didSet {
             agentServer.setGuardMode(guardMode)
+            UserDefaults.standard.set(guardMode.rawValue, forKey: "np_guard")
             statusMessage = "[\(guardMode.rawValue)]"
         }
     }
@@ -84,15 +106,26 @@ public final class PilotStore {
             }
         }
     }
-    public var onlySpeakInEarbuds = true
+    public var onlySpeakInEarbuds = true {
+        didSet { UserDefaults.standard.set(onlySpeakInEarbuds, forKey: "np_earbuds_only") }
+    }
 
     // Sweet-spot user-configurable timings
-    public var approvalWindowSeconds: TimeInterval = 30.0 // 15 / 30 / 60
-    public var voiceSilenceSeconds: TimeInterval = 2.5    // 2.0 / 2.5 / 3.5
+    public var approvalWindowSeconds: TimeInterval = 30.0 { // 15 / 30 / 60
+        didSet { UserDefaults.standard.set(approvalWindowSeconds, forKey: "np_approval_sec") }
+    }
+    public var voiceSilenceSeconds: TimeInterval = 2.5 {    // 2.0 / 2.5 / 3.5
+        didSet { UserDefaults.standard.set(voiceSilenceSeconds, forKey: "np_voice_sec") }
+    }
 
     // Customizable Earbud Tap Mapping & Live Calibration
     public var gestureMapping = EarbudGestureMapping() {
-        didSet { pinch.mapping = gestureMapping }
+        didSet {
+            pinch.mapping = gestureMapping
+            if let data = try? JSONEncoder().encode(gestureMapping) {
+                UserDefaults.standard.set(data, forKey: "np_gesture_mapping")
+            }
+        }
     }
     public var isCalibratingTap = false
     public var lastDetectedTapText = ""
@@ -103,9 +136,12 @@ public final class PilotStore {
     public var selectedTTSModel: String = "Apple Neural (0 MB)" {
         didSet {
             tts.backend = selectedTTSModel.contains("Kokoro") ? .kokoroLocal : .appleNeural
+            UserDefaults.standard.set(selectedTTSModel, forKey: "np_tts_model")
         }
     }
-    public var selectedSTTModel: String = "Apple On-Device (0 MB)"
+    public var selectedSTTModel: String = "Apple On-Device (0 MB)" {
+        didSet { UserDefaults.standard.set(selectedSTTModel, forKey: "np_stt_model") }
+    }
     public var isInCall: Bool = false
     public var onAutoExpandRequested: (() -> Void)?
 
@@ -158,6 +194,18 @@ public final class PilotStore {
         if defaults.object(forKey: "np_autohide") != nil { self.autoHideNotch = defaults.bool(forKey: "np_autohide") }
         if defaults.object(forKey: "np_miclock") != nil { self.micLockEnabled = defaults.bool(forKey: "np_miclock") }
         if defaults.object(forKey: "np_earbuds_only") != nil { self.onlySpeakInEarbuds = defaults.bool(forKey: "np_earbuds_only") }
+        if defaults.object(forKey: "np_spatial_earcons") != nil { self.spatialEarconsEnabled = defaults.bool(forKey: "np_spatial_earcons") }
+        if defaults.object(forKey: "np_anc_tap") != nil { self.physicalANCTapEnabled = defaults.bool(forKey: "np_anc_tap") }
+        if defaults.object(forKey: "np_force_phone") != nil { self.forcePhoneMode = defaults.bool(forKey: "np_force_phone") }
+        if let rawAudio = defaults.string(forKey: "np_audio_mode") {
+            if let parsed = EarbudAudioMode(rawValue: rawAudio) {
+                self.audioMode = parsed
+            } else if rawAudio == "EARCONS" {
+                self.audioMode = .earcons
+            } else if rawAudio == "TTS + PINCH" {
+                self.audioMode = .fullTTS
+            }
+        }
         if let rawGuard = defaults.string(forKey: "np_guard"), let parsed = GuardMode(rawValue: rawGuard) {
             self.guardMode = parsed
         }
@@ -165,6 +213,18 @@ public final class PilotStore {
         if savedApprovalSec >= 15 { self.approvalWindowSeconds = savedApprovalSec }
         let savedVoiceSec = defaults.double(forKey: "np_voice_sec")
         if savedVoiceSec >= 1.5 { self.voiceSilenceSeconds = savedVoiceSec }
+        if let savedTTS = defaults.string(forKey: "np_tts_model"), !savedTTS.isEmpty {
+            self.selectedTTSModel = savedTTS
+            self.tts.backend = savedTTS.contains("Kokoro") ? .kokoroLocal : .appleNeural
+        }
+        if let savedSTT = defaults.string(forKey: "np_stt_model"), !savedSTT.isEmpty {
+            self.selectedSTTModel = savedSTT
+        }
+        if let gestureData = defaults.data(forKey: "np_gesture_mapping"),
+           let decodedMapping = try? JSONDecoder().decode(EarbudGestureMapping.self, from: gestureData) {
+            self.gestureMapping = decodedMapping
+            self.pinch.mapping = decodedMapping
+        }
 
         let repoMobileURL = Self.discoverMobileDirectory()
         self.agentServer = AgentBridgeServer(
@@ -234,7 +294,61 @@ public final class PilotStore {
     public func setEQPreset(id: UInt8) { client.setEQPreset(id: id) }
     public func setInEarDetection(_ enabled: Bool) { client.setInEarDetection(enabled) }
     public func setLowLatency(_ enabled: Bool) { client.setLowLatency(enabled) }
-    public func ring(side: RingSide, on: Bool) { client.ring(side: side, on: on) }
+    public func ring(side: RingSide, on: Bool) {
+        if on {
+            if deviceState.inEarDetectionEnabled == true {
+                pendingRingConfirmation = side
+                return
+            }
+            executeRing(side: side, on: true)
+        } else {
+            pendingRingConfirmation = nil
+            executeRing(side: side, on: false)
+        }
+    }
+
+    public func confirmPendingRing() {
+        guard let side = pendingRingConfirmation else { return }
+        pendingRingConfirmation = nil
+        executeRing(side: side, on: true)
+    }
+
+    public func cancelPendingRing() {
+        pendingRingConfirmation = nil
+    }
+
+    private func executeRing(side: RingSide, on: Bool) {
+        client.ring(side: side, on: on)
+        switch side {
+        case .left: isRingingLeft = on
+        case .right: isRingingRight = on
+        case .both:
+            isRingingLeft = on
+            isRingingRight = on
+        }
+        ringAutoResetWorkItem?.cancel()
+        if isRingingLeft || isRingingRight {
+            let item = DispatchWorkItem { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.stopAllRinging(sendOffToDevice: true)
+                }
+            }
+            ringAutoResetWorkItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30.0, execute: item)
+        }
+    }
+
+    public func stopAllRinging(sendOffToDevice: Bool) {
+        ringAutoResetWorkItem?.cancel()
+        ringAutoResetWorkItem = nil
+        pendingRingConfirmation = nil
+        let wasRinging = isRingingLeft || isRingingRight
+        isRingingLeft = false
+        isRingingRight = false
+        if sendOffToDevice && wasRinging && deviceState.isConnected {
+            client.ring(side: .both, on: false)
+        }
+    }
 
     public func cycleNoiseMode() {
         let current = deviceState.noiseControl?.mode ?? .off
@@ -464,6 +578,10 @@ public final class PilotStore {
                 self.deviceState = newState
                 self.agentServer.setApproveGesturePhrase(self.controlStyle.approveGestureLabel)
 
+                if !newState.isConnected {
+                    self.stopAllRinging(sendOffToDevice: false)
+                }
+
                 // Immediately cut off any in-progress TTS the moment earbuds go into the case!
                 if newlyDisconnected && self.onlySpeakInEarbuds {
                     self.stopAllAudio()
@@ -476,6 +594,11 @@ public final class PilotStore {
                         self?.showConnectionGlide = false
                     }
                 }
+            }
+        }
+        client.onSettingTimeout = { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.statusMessage = "[DIDN'T STICK — RETRY]"
             }
         }
     }
@@ -492,14 +615,14 @@ public final class PilotStore {
                 case .approvalResolved:
                     self.activePinchApprovalID = nil
                 case .agentCompleted(let agent, let repo, _):
-                    if self.canPlayEarbudAudio && self.presenceState == .atDesk {
+                    if self.canPlayEarbudAudio && self.presenceState == .atDesk && self.audioMode != .silent {
                         if self.spatialEarconsEnabled { self.earcons.play(.agentDoneLeft) }
                         if self.audioMode == .fullTTS {
                             self.tts.announceCompletion(agentName: agent, repoName: repo)
                         }
                     }
                 case .agentErrored(let agent, let repo, _):
-                    if self.canPlayEarbudAudio && self.presenceState == .atDesk {
+                    if self.canPlayEarbudAudio && self.presenceState == .atDesk && self.audioMode != .silent {
                         if self.spatialEarconsEnabled { self.earcons.play(.riskCenter) }
                         if self.audioMode == .fullTTS {
                             self.tts.speakNow("Error in \(repo) from \(agent).")
@@ -539,7 +662,7 @@ public final class PilotStore {
             canPlayAudio: canPlayEarbudAudio
         )
 
-        if self.canPlayEarbudAudio {
+        if self.canPlayEarbudAudio && self.audioMode != .silent {
             if spatialEarconsEnabled {
                 earcons.play(isHighRisk ? .riskCenter : .approvalRight)
             }

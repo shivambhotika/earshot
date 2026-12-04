@@ -60,8 +60,6 @@ public struct NotchCockpitView: View {
 
     @State private var steerDrafts: [String: String] = [:]
     @State private var voiceCommandInput: String = ""
-    @State private var isRingingLeft = false
-    @State private var isRingingRight = false
     @State private var copiedPhoneLink = false
     @State private var showBrowserJSHelp = false
 
@@ -652,14 +650,22 @@ public struct NotchCockpitView: View {
                     .foregroundStyle(p.warning)
             }
 
-            if store.deviceState.isConnected {
-                HStack(spacing: 10) {
-                    segmentedBattery("LEFT", store.deviceState.battery.left)
-                    segmentedBattery("RIGHT", store.deviceState.battery.right)
-                    segmentedBattery("CASE", store.deviceState.battery.caseUnit)
+            if !store.deviceState.isConnected {
+                Text("Connect your buds to change this")
+                    .font(NothingType.body(11))
+                    .foregroundStyle(p.textSecondary)
+            }
+
+            VStack(alignment: .leading, spacing: 14) {
+                if store.deviceState.isConnected {
+                    HStack(spacing: 10) {
+                        segmentedBattery("LEFT", store.deviceState.battery.left)
+                        segmentedBattery("RIGHT", store.deviceState.battery.right)
+                        segmentedBattery("CASE", store.deviceState.battery.caseUnit)
+                    }
                 }
 
-                if let caps = store.deviceState.capabilities, caps.supportsANC || caps.supportsTransparency {
+                if store.deviceState.capabilities == nil || store.deviceState.capabilities?.supportsANC == true || store.deviceState.capabilities?.supportsTransparency == true {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text("NOISE CONTROL")
@@ -668,7 +674,7 @@ public struct NotchCockpitView: View {
                                 .foregroundStyle(p.textSecondary)
                             Spacer()
                             if store.deviceState.noiseControl?.mode == .anc {
-                                Button("TEST ANC TAP") { store.triggerANCTap() }
+                                Button("TEST SHOULDER TAP") { store.triggerANCTap() }
                                     .font(NothingType.label(9, weight: .bold))
                                     .foregroundStyle(p.accent)
                                     .buttonStyle(.plain)
@@ -733,24 +739,54 @@ public struct NotchCockpitView: View {
                 }
 
                 HStack(spacing: 6) {
-                    modeSegment("LOW LAT", active: store.deviceState.lowLatencyEnabled == true) {
+                    modeSegment("LOW LATENCY", active: store.deviceState.lowLatencyEnabled == true) {
                         store.setLowLatency(!(store.deviceState.lowLatencyEnabled ?? false))
                     }
-                    if store.deviceState.capabilities?.supportsInEarDetection == true {
+                    if store.deviceState.capabilities == nil || store.deviceState.capabilities?.supportsInEarDetection == true {
                         modeSegment("IN-EAR", active: store.deviceState.inEarDetectionEnabled == true) {
                             store.setInEarDetection(!(store.deviceState.inEarDetectionEnabled ?? false))
                         }
                     }
-                    modeSegment(isRingingLeft ? "STOP L" : "RING L", active: isRingingLeft) {
-                        isRingingLeft.toggle()
-                        store.ring(side: .left, on: isRingingLeft)
+                }
+
+                HStack(spacing: 6) {
+                    modeSegment(store.isRingingLeft ? "STOP L" : "RING L", active: store.isRingingLeft) {
+                        store.ring(side: .left, on: !store.isRingingLeft)
                     }
-                    modeSegment(isRingingRight ? "STOP R" : "RING R", active: isRingingRight) {
-                        isRingingRight.toggle()
-                        store.ring(side: .right, on: isRingingRight)
+                    modeSegment(store.isRingingRight ? "STOP R" : "RING R", active: store.isRingingRight) {
+                        store.ring(side: .right, on: !store.isRingingRight)
+                    }
+                    let bothRinging = store.isRingingLeft && store.isRingingRight
+                    modeSegment(bothRinging ? "STOP BOTH" : "RING BOTH", active: bothRinging) {
+                        store.ring(side: .both, on: !bothRinging)
                     }
                 }
+
+                if store.pendingRingConfirmation != nil {
+                    HStack(spacing: 8) {
+                        Text("Take your buds out first. Ringing is loud.")
+                            .font(NothingType.body(11))
+                            .foregroundStyle(p.accent)
+                        Spacer()
+                        Button("CANCEL") { store.cancelPendingRing() }
+                            .font(NothingType.label(9, weight: .bold))
+                            .foregroundStyle(p.textSecondary)
+                            .buttonStyle(.plain)
+                        Button("RING ANYWAY") { store.confirmPendingRing() }
+                            .font(NothingType.label(9, weight: .bold))
+                            .foregroundStyle(p.accent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .overlay(Capsule().stroke(p.accent, lineWidth: 1))
+                            .buttonStyle(.plain)
+                    }
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(p.surface))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.accent, lineWidth: 1))
+                }
             }
+            .opacity(store.deviceState.isConnected ? 1.0 : 0.42)
+            .disabled(!store.deviceState.isConnected)
 
             VStack(spacing: 8) {
                 settingRow("AUTO-HIDE NOTCH", detail: "Hides flush in bezel until hover or alert", isOn: $store.autoHideNotch)
@@ -769,14 +805,23 @@ public struct NotchCockpitView: View {
                     detail: "Never speaks through MacBook speakers when buds are in case",
                     isOn: $store.onlySpeakInEarbuds
                 )
-                settingRow(
-                    "SPOKEN VOICE ALERTS",
-                    detail: "Reads agent completions & approvals aloud via local TTS",
-                    isOn: Binding(
-                        get: { store.audioMode == .fullTTS },
-                        set: { store.audioMode = $0 ? .fullTTS : .earcons }
-                    )
-                )
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("ALERT STYLE")
+                        .font(NothingType.label(9, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(p.textSecondary)
+                    HStack(spacing: 6) {
+                        ForEach(EarbudAudioMode.allCases) { mode in
+                            modeSegment(mode.rawValue, active: store.audioMode == mode) {
+                                store.audioMode = mode
+                            }
+                        }
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
                 settingRow("SPATIAL EARCONS (A1)", detail: "L = Done • R = Approval • C = Risk", isOn: $store.spatialEarconsEnabled)
                 settingRow("PHYSICAL ANC TAP (A2)", detail: "1.5s Transparency pulse on approval", isOn: $store.physicalANCTapEnabled)
                 settingRow("FORCE PHONE AFK", detail: "Route alerts to Phone Companion", isOn: $store.forcePhoneMode)

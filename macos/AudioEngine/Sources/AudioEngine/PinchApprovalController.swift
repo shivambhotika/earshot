@@ -10,7 +10,7 @@ public enum AVRCPCommandKind: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 }
 
-public enum GestureMappedAction: String, CaseIterable, Identifiable, Sendable {
+public enum GestureMappedAction: String, CaseIterable, Identifiable, Sendable, Codable {
     case approve = "APPROVE"
     case deny = "DENY"
     case readDetails = "READ DETAILS"
@@ -19,7 +19,7 @@ public enum GestureMappedAction: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 }
 
-public struct EarbudGestureMapping: Equatable, Sendable {
+public struct EarbudGestureMapping: Equatable, Sendable, Codable {
     public var nextTrack: GestureMappedAction
     public var previousTrack: GestureMappedAction
     public var playPause: GestureMappedAction

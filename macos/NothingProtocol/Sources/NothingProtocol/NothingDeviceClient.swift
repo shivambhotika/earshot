@@ -5,12 +5,16 @@ import Foundation
 public final class NothingDeviceClient: @unchecked Sendable {
     public private(set) var state = NothingDeviceState()
     public var onStateChange: ((NothingDeviceState) -> Void)?
+    /// Fired when an optimistic setting change is not confirmed by the earbuds within `confirmationTimeout`.
+    public var onSettingTimeout: ((String) -> Void)?
+    public var confirmationTimeout: TimeInterval = 2.0
 
     private let transport: NothingTransport
     private let parser = FrameParser()
     private let queue = DispatchQueue(label: "com.nothingpilot.protocol.client")
     private var nextOpID: UInt8 = 1
     private var ancTapWorkItem: DispatchWorkItem?
+    private var pendingConfirmations: [String: DispatchWorkItem] = [:]
 
     public init(transport: NothingTransport = IOBluetoothRFCOMMTransport()) {
         self.transport = transport
@@ -32,6 +36,7 @@ public final class NothingDeviceClient: @unchecked Sendable {
     public func stop() {
         queue.async {
             self.ancTapWorkItem?.cancel()
+            self.cancelAllPendingConfirmations()
             self.transport.stop()
             self.state = NothingDeviceState()
             self.notify()
@@ -79,10 +84,14 @@ public final class NothingDeviceClient: @unchecked Sendable {
 
     public func setNoiseMode(_ mode: NoiseControlMode, strength: ANCStrength = .high) {
         queue.async {
+            let previous = self.state.noiseControl
             let payload = NothingCodec.encodeNoiseMode(mode, strength: strength)
-            self.sendCommand(.setNoiseMode, payload: payload)
             self.state.noiseControl = NoiseControlState(mode: mode, strength: strength)
             self.notify()
+            self.sendCommand(.setNoiseMode, payload: payload)
+            self.scheduleConfirmation(key: "noiseMode", readBack: .getNoiseMode) {
+                self.state.noiseControl = previous
+            }
         }
     }
 
@@ -114,20 +123,29 @@ public final class NothingDeviceClient: @unchecked Sendable {
         queue.async {
             let steps = self.state.capabilities?.bassSteps ?? 5
             guard steps > 0 else { return }
+            let previous = self.state.bass
             let payload = NothingCodec.encodeBass(enabled: enabled, level: level, steps: steps)
-            self.sendCommand(.setBass, payload: payload)
             self.state.bass = NothingCodec.decodeBass(payload, steps: steps)
             self.notify()
+            self.sendCommand(.setBass, payload: payload)
+            self.scheduleConfirmation(key: "bass", readBack: .getBass) {
+                self.state.bass = previous
+            }
         }
     }
 
     public func setEQPreset(id: UInt8) {
         queue.async {
             guard let caps = self.state.capabilities else { return }
+            let previous = self.state.eqPresetID
             let cmd: NothingCommand = (caps.eq.style == .listeningMode) ? .setListeningMode : .setEQ
-            self.sendCommand(cmd, payload: NothingCodec.encodePreset(id))
+            let readBack: NothingCommand = (caps.eq.style == .listeningMode) ? .getListeningMode : .getEQ
             self.state.eqPresetID = id
             self.notify()
+            self.sendCommand(cmd, payload: NothingCodec.encodePreset(id))
+            self.scheduleConfirmation(key: "eqPreset", readBack: readBack) {
+                self.state.eqPresetID = previous
+            }
         }
     }
 
@@ -146,17 +164,25 @@ public final class NothingDeviceClient: @unchecked Sendable {
 
     public func setInEarDetection(_ enabled: Bool) {
         queue.async {
-            self.sendCommand(.setInEar, payload: NothingCodec.encodeInEar(enabled))
+            let previous = self.state.inEarDetectionEnabled
             self.state.inEarDetectionEnabled = enabled
             self.notify()
+            self.sendCommand(.setInEar, payload: NothingCodec.encodeInEar(enabled))
+            self.scheduleConfirmation(key: "inEar", readBack: .getInEar) {
+                self.state.inEarDetectionEnabled = previous
+            }
         }
     }
 
     public func setLowLatency(_ enabled: Bool) {
         queue.async {
-            self.sendCommand(.setLowLatency, payload: NothingCodec.encodeLowLatency(enabled))
+            let previous = self.state.lowLatencyEnabled
             self.state.lowLatencyEnabled = enabled
             self.notify()
+            self.sendCommand(.setLowLatency, payload: NothingCodec.encodeLowLatency(enabled))
+            self.scheduleConfirmation(key: "lowLatency", readBack: .getLowLatency) {
+                self.state.lowLatencyEnabled = previous
+            }
         }
     }
 
@@ -193,6 +219,7 @@ public final class NothingDeviceClient: @unchecked Sendable {
 
         case .disconnected:
             ancTapWorkItem?.cancel()
+            cancelAllPendingConfirmations()
             parser.reset()
             state.connection = .disconnected
             notify()
@@ -222,20 +249,24 @@ public final class NothingDeviceClient: @unchecked Sendable {
         }
         if NothingResponse.noiseMode.contains(cmd) {
             if let decoded = NothingCodec.decodeNoiseMode(frame.payload) {
+                confirmSetting(key: "noiseMode")
                 state.noiseControl = decoded
                 return true
             }
         }
         if NothingResponse.bass.contains(cmd) {
             let steps = state.capabilities?.bassSteps ?? 5
+            confirmSetting(key: "bass")
             state.bass = NothingCodec.decodeBass(frame.payload, steps: steps)
             return true
         }
         if NothingResponse.inEar.contains(cmd) {
+            confirmSetting(key: "inEar")
             state.inEarDetectionEnabled = NothingCodec.decodeInEar(frame.payload)
             return true
         }
         if NothingResponse.lowLatency.contains(cmd) {
+            confirmSetting(key: "lowLatency")
             state.lowLatencyEnabled = NothingCodec.decodeLowLatency(frame.payload)
             return true
         }
@@ -244,6 +275,7 @@ public final class NothingDeviceClient: @unchecked Sendable {
             return true
         }
         if NothingResponse.eqPreset.contains(cmd) {
+            confirmSetting(key: "eqPreset")
             state.eqPresetID = NothingCodec.decodePreset(frame.payload)
             return true
         }
@@ -260,6 +292,35 @@ public final class NothingDeviceClient: @unchecked Sendable {
             return true
         }
         return false
+    }
+
+    private func scheduleConfirmation(key: String, readBack: NothingCommand, revert: @escaping () -> Void) {
+        pendingConfirmations[key]?.cancel()
+        let timeout = confirmationTimeout
+        // Schedule a read-back query in case hardware does not echo a set response frame.
+        let readDelay = min(0.35, timeout * 0.4)
+        queue.asyncAfter(deadline: .now() + readDelay) { [weak self] in
+            guard let self, self.pendingConfirmations[key] != nil, self.state.isConnected else { return }
+            self.sendCommand(readBack)
+        }
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingConfirmations.removeValue(forKey: key)
+            revert()
+            self.notify()
+            self.onSettingTimeout?(key)
+        }
+        pendingConfirmations[key] = item
+        queue.asyncAfter(deadline: .now() + timeout, execute: item)
+    }
+
+    private func confirmSetting(key: String) {
+        pendingConfirmations.removeValue(forKey: key)?.cancel()
+    }
+
+    private func cancelAllPendingConfirmations() {
+        for item in pendingConfirmations.values { item.cancel() }
+        pendingConfirmations.removeAll()
     }
 
     private func notify() {

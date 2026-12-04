@@ -210,6 +210,8 @@ public final class MockNothingTransport: NothingTransport {
     public let deviceName: String
     public let address: String
     public private(set) var sentFrames: [NothingFrame] = []
+    /// Test hook: when true, incoming frames are recorded but no device replies are emitted.
+    public var dropReplies: Bool = false
 
     private let parser = FrameParser()
     private var currentNoise: NoiseControlState = NoiseControlState(mode: .anc, strength: .high)
@@ -246,6 +248,7 @@ public final class MockNothingTransport: NothingTransport {
     }
 
     private func reply(command: UInt16, payload: [UInt8], opID: UInt8) {
+        guard !dropReplies else { return }
         let frame = NothingFrame(command: command, operationID: opID, payload: payload)
         onEvent?(.data(frame.encode()))
     }

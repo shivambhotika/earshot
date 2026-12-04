@@ -125,4 +125,45 @@ final class NothingProtocolTests: XCTestCase {
         XCTAssertTrue(mock.sentFrames.contains { $0.command == NothingCommand.getListeningMode.rawValue })
         client.stop()
     }
+
+    func testOptimisticToggleRevertsOnTimeout() {
+        let mock = MockNothingTransport(deviceName: "CMF Buds")
+        let client = NothingDeviceClient(transport: mock)
+        client.confirmationTimeout = 0.12
+
+        let synced = expectation(description: "Synced")
+        var didSync = false
+        let timedOut = expectation(description: "Low latency reverted on timeout")
+        var sawOptimisticTrue = false
+        var didRevert = false
+
+        client.onStateChange = { state in
+            if !didSync, state.isConnected, state.lowLatencyEnabled == false {
+                didSync = true
+                synced.fulfill()
+            } else if didSync {
+                if state.lowLatencyEnabled == true {
+                    sawOptimisticTrue = true
+                } else if sawOptimisticTrue && state.lowLatencyEnabled == false {
+                    didRevert = true
+                }
+            }
+        }
+        client.onSettingTimeout = { key in
+            if key == "lowLatency" {
+                timedOut.fulfill()
+            }
+        }
+
+        client.start()
+        wait(for: [synced], timeout: 2.0)
+
+        mock.dropReplies = true
+        client.setLowLatency(true)
+        wait(for: [timedOut], timeout: 2.0)
+
+        XCTAssertTrue(sawOptimisticTrue)
+        XCTAssertTrue(didRevert)
+        client.stop()
+    }
 }
