@@ -277,8 +277,16 @@ public struct NotchCockpitView: View {
                 Spacer().frame(width: geometry.cutoutWidth)
             }
 
-            // Right of Camera Cutout: Minimal Monoline Icon Controls (QR • Voice • Theme • Hide)
+            // Right of Camera Cutout: Minimal Monoline Icon Controls (Mute • QR • Voice • Theme • Hide)
             HStack(spacing: 10) {
+                iconButton(
+                    systemName: store.isMuted ? "speaker.slash" : "speaker.wave.2",
+                    tint: store.isMuted ? p.accent : p.textSecondary,
+                    help: store.isMuted ? "Unmute Voice & Earcons" : "Mute All Voice & Earcons Immediately"
+                ) {
+                    store.isMuted.toggle()
+                }
+
                 iconButton(
                     systemName: "qrcode",
                     tint: store.showQRDrawer ? p.textDisplay : p.textSecondary,
@@ -715,6 +723,11 @@ public struct NotchCockpitView: View {
     private var voiceTab: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(spacing: 8) {
+                settingRow(
+                    "EARBUDS-ONLY SPEECH",
+                    detail: "Never speaks through MacBook speakers when buds are in case",
+                    isOn: $store.onlySpeakInEarbuds
+                )
                 settingRow(
                     "SPOKEN VOICE ALERTS",
                     detail: "Reads agent completions & approvals aloud via local TTS",

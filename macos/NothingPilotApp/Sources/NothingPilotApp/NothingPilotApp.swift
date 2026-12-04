@@ -37,6 +37,7 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate {
 
         let menu = NSMenu()
         menu.addItem(NSMenuItem(title: "Toggle Notch Cockpit (⌥⇧Space)", action: #selector(toggleCockpit), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Mute / Unmute All Voice", action: #selector(toggleMute), keyEquivalent: "m"))
         menu.addItem(NSMenuItem(title: "Cycle Noise Control (⌥⇧A)", action: #selector(cycleNoise), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Voice Steer / Listen (⌥⇧V)", action: #selector(toggleVoice), keyEquivalent: ""))
         menu.addItem(NSMenuItem.separator())
@@ -63,6 +64,10 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate {
                 Task { @MainActor in self?.store?.toggleVoiceListening() }
             }
         }
+    }
+
+    @objc private func toggleMute() {
+        store?.isMuted.toggle()
     }
 
     @objc private func toggleVoice() {

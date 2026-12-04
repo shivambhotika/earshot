@@ -117,6 +117,11 @@
 - **Multi-Tab Browser YouTube Detection:** Upgraded `MediaControlManager` to scan **all tabs across all windows** of Google Chrome, Brave, Arc, and Safari (plus added `NSAppleEventsUsageDescription` to `Info.plist`) so background YouTube tabs show up with thumbnail + per-tab volume.
 - **UI Subtraction:** Removed confusing dev-only `CMF BUDS SIMULATOR` toggle, replaced cryptic 3-button signaling mode with plain **`SPOKEN VOICE ALERTS`** + **`SPATIAL EARCONS`** switches, and simplified 3-way Guard bar into a single **`APPROVAL GATES`** toggle (`ON` = catch approvals for Devin/Cursor/Claude/Codex; `OFF` = pure Monitor & Voice Announcements only).
 
+### D-020: Emergency Anti-Spam & Earbuds-Only Speaker Guard + 1-Click Mute (2026-12-05)
+- **Monitor-First Default:** Changed default `guardMode` to `.monitorOnly` (`APPROVAL GATES = OFF`) and filtered read-only tools (`Read`, `Glob`, `Grep`, `LS`, `TodoWrite`, `WebSearch`, `WebFetch`) directly inside `tools/claude-hook.sh` so `--dangerously-skip-permissions` Claude Code sessions NEVER flood approvals or ramble through tool calls.
+- **Earbuds-Only Audio Guard (`onlySpeakInEarbuds = true`):** Nothing Pilot now strictly checks `deviceState.isConnected` before playing TTS/Earcons and immediately calls `tts.stop()` when earbuds go back into the case—zero audio ever leaks out of MacBook speakers!
+- **Instant 1-Click Mute:** Added a top-right Notch `speaker.wave.2`/`speaker.slash` mute icon AND a `Mute / Unmute All Voice` Menu Bar action that immediately kills any in-progress TTS.
+
 ---
 
 ## Open Items / Blockers

@@ -62,13 +62,27 @@ public final class PilotStore {
     public var showConnectionGlide = false
     private var wasPreviouslyConnected = false
 
-    // Autonomous / YOLO Agent Guard Mode
-    public var guardMode: GuardMode = .guardAll {
+    // Autonomous / YOLO Agent Guard Mode — defaults to .monitorOnly so --dangerously-skip-permissions
+    // Claude Code sessions NEVER get spammed with approval popups!
+    public var guardMode: GuardMode = .monitorOnly {
         didSet {
             agentServer.setGuardMode(guardMode)
             statusMessage = "[\(guardMode.rawValue)]"
         }
     }
+
+    // Master Mute & Earbuds-Only Speaker Guard (NEVER speaks out of MacBook speakers when buds are in the case!)
+    public var isMuted = false {
+        didSet {
+            if isMuted {
+                tts.stop()
+                statusMessage = "[AUDIO MUTED]"
+            } else {
+                statusMessage = "[AUDIO LIVE]"
+            }
+        }
+    }
+    public var onlySpeakInEarbuds = true
 
     // Sweet-spot user-configurable timings
     public var approvalWindowSeconds: TimeInterval = 30.0 // 15 / 30 / 60
@@ -153,6 +167,7 @@ public final class PilotStore {
         micLock.start()
         client.start()
         media.start()
+        agentServer.setGuardMode(guardMode)
         refreshSystemDiscovery()
 
         do {
@@ -374,14 +389,35 @@ public final class PilotStore {
 
     // MARK: - Private Wiring
 
+    /// Returns true ONLY if audio is unmuted, not in a call, and (when `onlySpeakInEarbuds` is on) earbuds are actually connected.
+    private var canPlayEarbudAudio: Bool {
+        if isMuted || audioMode == .silent { return false }
+        if onlySpeakInEarbuds && !deviceState.isConnected { return false }
+        if CallDetector.isMicrophoneActiveInCall(excludingOwnVoiceListening: isListeningVoice) { return false }
+        return true
+    }
+
+    public func stopAllAudio() {
+        tts.stop()
+        pinch.cancelWindow()
+        activePinchApprovalID = nil
+    }
+
     private func bindClient() {
         client.onStateChange = { [weak self] newState in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 let newlyConnected = newState.isConnected && !self.wasPreviouslyConnected
+                let newlyDisconnected = !newState.isConnected && self.wasPreviouslyConnected
                 self.wasPreviouslyConnected = newState.isConnected
                 self.deviceState = newState
                 self.agentServer.setApproveGesturePhrase(self.controlStyle.approveGestureLabel)
+
+                // Immediately cut off any in-progress TTS the moment earbuds go into the case!
+                if newlyDisconnected && self.onlySpeakInEarbuds {
+                    self.stopAllAudio()
+                    self.statusMessage = "[BUDS IN CASE — SILENCED]"
+                }
 
                 if newlyConnected && !self.isExpanded {
                     self.showConnectionGlide = true
@@ -405,14 +441,14 @@ public final class PilotStore {
                 case .approvalResolved:
                     self.activePinchApprovalID = nil
                 case .agentCompleted(let agent, let repo, _):
-                    if self.audioMode != .silent && self.presenceState == .atDesk {
+                    if self.canPlayEarbudAudio && self.presenceState == .atDesk {
                         if self.spatialEarconsEnabled { self.earcons.play(.agentDoneLeft) }
                         if self.audioMode == .fullTTS {
                             self.tts.announceCompletion(agentName: agent, repoName: repo)
                         }
                     }
                 case .agentErrored(let agent, let repo, _):
-                    if self.audioMode != .silent && self.presenceState == .atDesk {
+                    if self.canPlayEarbudAudio && self.presenceState == .atDesk {
                         if self.spatialEarconsEnabled { self.earcons.play(.riskCenter) }
                         if self.audioMode == .fullTTS {
                             self.tts.speakNow("Error in \(repo) from \(agent).")
@@ -445,7 +481,7 @@ public final class PilotStore {
             onAutoExpandRequested?()
         }
 
-        if self.audioMode != .silent {
+        if self.canPlayEarbudAudio {
             if spatialEarconsEnabled {
                 earcons.play(isHighRisk ? .riskCenter : .approvalRight)
             }
@@ -453,7 +489,8 @@ public final class PilotStore {
                 client.triggerANCTap(duration: isHighRisk ? 2.0 : 1.5)
             }
             if audioMode == .fullTTS {
-                tts.speakNow(approval.humanizedSummary, interrupt: isHighRisk)
+                // Always interrupt stale speech so approvals never queue up into endless rambling
+                tts.speakNow(approval.humanizedSummary, interrupt: true)
             }
         }
 

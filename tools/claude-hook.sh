@@ -33,6 +33,9 @@ def post_json(path, payload, timeout=180):
 try:
     if event_kind == "PreToolUse":
         tool_name = data.get("tool_name") or "Tool"
+        # Never spam approvals for read-only / non-mutating inspection tools
+        if tool_name in ("Read", "Glob", "Grep", "LS", "TodoWrite", "WebSearch", "WebFetch"):
+            sys.exit(0)
         tool_input = data.get("tool_input") or {}
         cmd = tool_input.get("command") or tool_input.get("file_path") or json.dumps(tool_input)[:120]
         decision = post_json("/v1/approvals", {
