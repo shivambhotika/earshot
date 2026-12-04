@@ -47,7 +47,7 @@
 ---
 
 ## Open Items / Blockers
-- [ ] **GitHub Auth:** `/opt/homebrew/bin/gh` is installed (`v2.97.0`), but the token for `shivambhotika` is expired/invalid. Needs `gh auth login -h github.com` to create the `nothing-pilot` repo, push `main`, and seed GitHub Milestones & Issues.
+- [x] **GitHub Repo & Issues:** Created private repo `https://github.com/shivambhotika/nothing-pilot`, pushed `main`, and seeded Phase 1–3 GitHub Milestones & Epic Issues.
 - [ ] **User Device Confirmation:** Confirm which physical Nothing/CMF device(s) the user has on hand for live Phase 1 hardware testing.
 
 ---
@@ -55,3 +55,4 @@
 ## Change Log
 - **2026-12-04:** Initialized `nothing-pilot` repo, created `AGENTS.md`, `CONTEXT.md`, and comprehensive 3-phase `SPEC.md`.
 - **2026-12-04:** Verified `/opt/homebrew/bin/gh` (needs `gh auth login`), switched issue tracking plan from Linear to GitHub Milestones & Issues (`D-007`).
+- **2026-12-04:** Created private GitHub repo `shivambhotika/nothing-pilot`, pushed `main`, and created Phase 1–3 Milestones, labels, and Epic Issues.
