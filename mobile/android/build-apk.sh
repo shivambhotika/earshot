@@ -18,9 +18,8 @@ javac -source 11 -target 11 \
   -d "$BUILD_DIR/classes" \
   "$SCRIPT_DIR/src/com/nothingpilot/mobile/MainActivity.java"
 
-# 2. Convert bytecode -> Android DEX
-"$BUILD_TOOLS/d8" --lib "$PLATFORM" --output "$BUILD_DIR/dex" \
-  $(find "$BUILD_DIR/classes" -name "*.class")
+# 2. Convert bytecode -> Android DEX (space-safe paths!)
+(cd "$BUILD_DIR/classes" && "$BUILD_TOOLS/d8" --lib "$PLATFORM" --output "$BUILD_DIR/dex" com/nothingpilot/mobile/*.class)
 
 # 3. Package AndroidManifest + resources into base APK
 "$BUILD_TOOLS/aapt2" link \
