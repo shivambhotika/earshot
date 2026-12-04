@@ -111,6 +111,29 @@ public final class AgentBridgeServer: @unchecked Sendable {
         queue.sync { lastPairedDevice }
     }
 
+    /// Evaluates a phone request's auth + rate-limit status (`200`, `401`, or `429`).
+    /// Valid HMAC signatures ALWAYS pass even if the IP was previously rate-limited, and reset that IP's failure count.
+    public func evaluatePhoneAuthStatus(
+        method: String,
+        path: String,
+        headers: [String: String],
+        body: Data = Data(),
+        remoteIP: String = "192.168.1.50"
+    ) -> Int {
+        queue.sync {
+            if verifyAndRecordPhoneHMACLocked(
+                method: method,
+                path: path,
+                headers: headers,
+                body: body,
+                remoteIP: remoteIP
+            ) {
+                return 200
+            }
+            return rateLimiter.recordFailure(ip: remoteIP) ? 429 : 401
+        }
+    }
+
     /// Verifies an HMAC-signed phone request and records `lastPairedDevice` + emits `.phoneConnected`
     /// on the first valid signed request from an unseen device. Exposed for direct unit testing.
     @discardableResult
@@ -121,15 +144,13 @@ public final class AgentBridgeServer: @unchecked Sendable {
         body: Data = Data(),
         remoteIP: String = "192.168.1.50"
     ) -> Bool {
-        queue.sync {
-            verifyAndRecordPhoneHMACLocked(
-                method: method,
-                path: path,
-                headers: headers,
-                body: body,
-                remoteIP: remoteIP
-            )
-        }
+        evaluatePhoneAuthStatus(
+            method: method,
+            path: path,
+            headers: headers,
+            body: body,
+            remoteIP: remoteIP
+        ) == 200
     }
 
     public func setGuardMode(_ mode: GuardMode) {
@@ -421,6 +442,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
         let isNewDevice = !seenPhoneKeys.contains(deviceKey)
         seenPhoneKeys.insert(deviceKey)
         lastPairedDevice = info
+        rateLimiter.reset(ip: remoteIP)
         if isNewDevice {
             emitSnapshot()
             onEvent?(.phoneConnected(info))
@@ -477,10 +499,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
         let rawPath = String(parts[1]).split(separator: "?").first.map(String.init) ?? "/"
         let headers = parseHeaders(headerText)
 
-        if rateLimiter.isRateLimited(ip: remoteIP(connection)) {
-            sendText("Too Many Requests", status: "429 Too Many Requests", on: connection)
-            return
-        }
+        // Note: Do NOT reject rate-limited IPs before checking credentials — a valid HMAC signature
+        // from a freshly re-paired phone must always succeed and reset that IP's failure count!
 
         // Phone + Local State (authenticated with per-request HMAC or loopback agentToken)
         if method == "GET" && rawPath == "/v1/state" {

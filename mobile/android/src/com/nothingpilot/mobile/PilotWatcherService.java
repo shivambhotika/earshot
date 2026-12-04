@@ -36,6 +36,7 @@ public class PilotWatcherService extends Service {
     private ScheduledExecutorService scheduler;
     private final Set<String> notifiedIds = new HashSet<>();
     private long lastTs = 0;
+    private long backoffUntilMs = 0;
 
     @Override
     public void onCreate() {
@@ -74,6 +75,7 @@ public class PilotWatcherService extends Service {
     }
 
     private void pollOnce() {
+        if (System.currentTimeMillis() < backoffUntilMs) return;
         SharedPreferences prefs = getSharedPreferences("nothing_pilot_prefs", MODE_PRIVATE);
         String host = prefs.getString("mac_host", "");
         String key = prefs.getString("pairing_key", "");
@@ -97,7 +99,20 @@ public class PilotWatcherService extends Service {
             conn.setRequestProperty("X-Pilot-Sig", sig);
             conn.setRequestProperty("X-Pilot-Client", "android/1.0.1");
 
-            if (conn.getResponseCode() != 200) return;
+            int code = conn.getResponseCode();
+            if (code == 401) {
+                // Stop polling immediately so we never trigger IP rate-limiting after NEW CODE rotation
+                prefs.edit().remove("pairing_key").apply();
+                postUnpairedNotification();
+                if (scheduler != null) scheduler.shutdownNow();
+                stopSelf();
+                return;
+            }
+            if (code == 429) {
+                backoffUntilMs = System.currentTimeMillis() + 60_000L;
+                return;
+            }
+            if (code != 200) return;
             BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
             String line;
@@ -118,6 +133,22 @@ public class PilotWatcherService extends Service {
         } catch (Exception ignored) {
             // Network unavailable or Mac asleep — retry on next 5s tick
         }
+    }
+
+    private void postUnpairedNotification() {
+        Intent openIntent = new Intent(this, MainActivity.class);
+        openIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent openPi = PendingIntent.getActivity(this, 1002, openIntent, PendingIntent.FLAG_IMMUTABLE);
+
+        Notification notif = new Notification.Builder(this, CHANNEL_WATCH)
+                .setContentTitle("Pilot was unpaired")
+                .setContentText("Open Pilot and scan the new code on your Mac.")
+                .setSmallIcon(android.R.drawable.stat_sys_headset)
+                .setContentIntent(openPi)
+                .setAutoCancel(true)
+                .build();
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null) nm.notify(1002, notif);
     }
 
     private void postApprovalNotification(JSONObject item) {

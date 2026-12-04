@@ -652,6 +652,7 @@ document.getElementById("pairButton").addEventListener("click", () => {
     try { window.AndroidPilot.savePairing(window.location.host, key); } catch {}
   }
   showScreen("dashboard");
+  startPolling();
   poll();
 });
 
@@ -688,8 +689,28 @@ async function maybeCheckAndroidUpdate() {
   } catch {}
 }
 
+let pollIntervalId = null;
+let rateLimitRetryTimer = null;
+
+function stopPolling() {
+  if (pollIntervalId !== null) {
+    clearInterval(pollIntervalId);
+    pollIntervalId = null;
+  }
+  if (rateLimitRetryTimer !== null) {
+    clearTimeout(rateLimitRetryTimer);
+    rateLimitRetryTimer = null;
+  }
+}
+
+function startPolling() {
+  stopPolling();
+  pollIntervalId = setInterval(poll, 2000);
+}
+
 async function poll() {
   if (!PAIRING_KEY) {
+    stopPolling();
     connDotEl.className = "signal-dot";
     if (connStatusEl) connStatusEl.textContent = "OFFLINE";
     showPairScreen();
@@ -698,13 +719,28 @@ async function poll() {
   try {
     const res = await fetch(`${API_BASE}/v1/state`, { headers: signedHeaders("GET", "/v1/state") });
     if (res.status === 401) {
+      stopPolling();
       connDotEl.className = "signal-dot";
       if (connStatusEl) connStatusEl.textContent = "OFFLINE";
+      if (offlineBannerEl) offlineBannerEl.hidden = true;
       welcomeVerified = false;
       showPairScreen({
         unpaired: true,
         error: openedWithKeyFragment ? "This code has expired. Scan the new code on your Mac." : "",
       });
+      return;
+    }
+    if (res.status === 429) {
+      stopPolling();
+      connDotEl.className = "signal-dot";
+      if (connStatusEl) connStatusEl.textContent = "OFFLINE";
+      if (offlineBannerEl) offlineBannerEl.hidden = true;
+      showPairScreen({ error: "[TOO MANY TRIES — WAIT A MINUTE]" });
+      rateLimitRetryTimer = setTimeout(() => {
+        rateLimitRetryTimer = null;
+        startPolling();
+        poll();
+      }, 60000);
       return;
     }
     if (!res.ok) throw new Error("HTTP " + res.status);
@@ -741,5 +777,7 @@ async function poll() {
   }
   await poll();
   maybeCheckAndroidUpdate();
-  setInterval(poll, 2000);
+  if (PAIRING_KEY && activeView !== "pair") {
+    startPolling();
+  }
 })();

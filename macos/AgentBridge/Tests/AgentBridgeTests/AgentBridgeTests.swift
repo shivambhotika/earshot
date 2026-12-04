@@ -251,4 +251,47 @@ final class AgentBridgeTests: XCTestCase {
         XCTAssertEqual(server.currentLastPairedDevice?.isAndroidApp, true)
         XCTAssertEqual(server.currentLastPairedDevice?.clientHeader, "android/1.0.1")
     }
+
+    func testValidSignatureBypassesRateLimitAndResetsFailures() {
+        let key = "fresh-rotated-pairing-key"
+        let server = AgentBridgeServer(port: 0, agentToken: "tok", pairingKey: key)
+        let ip = "192.168.1.88"
+        let ts = String(Int(Date().timeIntervalSince1970))
+
+        // 12 failed attempts: first 9 return 401, 10..12 return 429
+        for attempt in 1...12 {
+            let status = server.evaluatePhoneAuthStatus(
+                method: "GET",
+                path: "/v1/state",
+                headers: ["x-pilot-ts": ts, "x-pilot-sig": "bad-\(attempt)"],
+                remoteIP: ip
+            )
+            if attempt < 10 {
+                XCTAssertEqual(status, 401)
+            } else {
+                XCTAssertEqual(status, 429)
+            }
+        }
+
+        // Now a valid signature from the SAME IP MUST succeed (200) and reset failure count
+        let validSig = BridgeSecurity.hmacSignatureHex(
+            key: key, method: "GET", path: "/v1/state", timestamp: ts, body: Data()
+        )
+        let okStatus = server.evaluatePhoneAuthStatus(
+            method: "GET",
+            path: "/v1/state",
+            headers: ["x-pilot-ts": ts, "x-pilot-sig": validSig],
+            remoteIP: ip
+        )
+        XCTAssertEqual(okStatus, 200)
+
+        // Next single bad request returns 401 (not 429), proving the failure count was reset
+        let afterReset = server.evaluatePhoneAuthStatus(
+            method: "GET",
+            path: "/v1/state",
+            headers: ["x-pilot-ts": ts, "x-pilot-sig": "bad-after-reset"],
+            remoteIP: ip
+        )
+        XCTAssertEqual(afterReset, 401)
+    }
 }
