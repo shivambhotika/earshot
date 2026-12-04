@@ -223,13 +223,15 @@ body {
 .steer-input {
   width: 100%;
   font-family: "Space Grotesk", sans-serif;
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 1.35;
   color: var(--text-primary);
   background: var(--black);
   border: 1px solid var(--border-visible);
   border-radius: 6px;
   padding: 10px 12px;
   outline: none;
+  resize: none;
 }
 
 .steer-input:focus {

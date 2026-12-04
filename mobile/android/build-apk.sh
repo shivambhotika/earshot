@@ -12,11 +12,11 @@ DIST_DIR="$SCRIPT_DIR/dist"
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR/classes" "$BUILD_DIR/dex" "$DIST_DIR"
 
-# 1. Compile Java -> bytecode (Java 11 target for d8 compatibility)
+# 1. Compile all Java sources -> bytecode (Java 11 target for d8 compatibility)
 javac -source 11 -target 11 \
   -classpath "$PLATFORM" \
   -d "$BUILD_DIR/classes" \
-  "$SCRIPT_DIR/src/com/nothingpilot/mobile/MainActivity.java"
+  "$SCRIPT_DIR"/src/com/nothingpilot/mobile/*.java
 
 # 2. Convert bytecode -> Android DEX (space-safe paths!)
 (cd "$BUILD_DIR/classes" && "$BUILD_TOOLS/d8" --lib "$PLATFORM" --output "$BUILD_DIR/dex" com/nothingpilot/mobile/*.class)

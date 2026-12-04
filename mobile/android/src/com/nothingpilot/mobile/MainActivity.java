@@ -54,6 +54,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             String h = uri.getQueryParameter("host");
             String p = uri.getQueryParameter("port");
             String k = uri.getQueryParameter("key");
+            if ((k == null || k.isEmpty()) && uri.getFragment() != null && uri.getFragment().startsWith("key=")) {
+                k = Uri.decode(uri.getFragment().substring(4));
+            }
             if (h != null && !h.isEmpty()) {
                 savedHost = h + ":" + (p != null ? p : "47321");
                 prefs.edit().putString(KEY_HOST, savedHost).apply();
@@ -62,6 +65,13 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             if (k != null && !k.isEmpty()) {
                 prefs.edit().putString(KEY_PAIRING, k).apply();
             }
+        }
+
+        // Start foreground background-watcher service if paired
+        if (!prefs.getString(KEY_PAIRING, "").isEmpty()) {
+            try {
+                startForegroundService(new Intent(this, PilotWatcherService.class));
+            } catch (Exception ignored) {}
         }
 
         LinearLayout root = new LinearLayout(this);

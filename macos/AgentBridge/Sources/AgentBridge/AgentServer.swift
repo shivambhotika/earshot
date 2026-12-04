@@ -68,6 +68,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
     private var currentPresence: PresenceState = .atDesk
     private var nextApprovalNumber: Int = 1
     private let rateLimiter = AuthRateLimiter(maxFailures: 10, windowSeconds: 60)
+    private let hmacValidator = HMACAuthValidator(maxSkewSeconds: 30)
 
     private let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -340,10 +341,30 @@ public final class AgentBridgeServer: @unchecked Sendable {
         return BridgeSecurity.constantTimeEquals(token, agentToken)
     }
 
-    private func isAuthorizedPhoneOrAgent(_ headers: [String: String], connection: NWConnection) -> Bool {
-        guard let token = extractBearerOrKey(headers) else { return false }
-        if BridgeSecurity.constantTimeEquals(token, pairingKey) { return true }
-        if isLoopback(connection) && BridgeSecurity.constantTimeEquals(token, agentToken) { return true }
+    private func isAuthorizedPhoneOrAgent(
+        method: String,
+        path: String,
+        headers: [String: String],
+        body: Data,
+        connection: NWConnection
+    ) -> Bool {
+        // 1. Per-request HMAC-SHA256 (`X-Pilot-Sig` + `X-Pilot-Ts`) for Phone Companion over LAN (raw key never sent!)
+        if hmacValidator.verify(
+            key: pairingKey,
+            method: method,
+            path: path,
+            timestampHeader: headers["x-pilot-ts"],
+            signatureHeader: headers["x-pilot-sig"],
+            body: body
+        ) {
+            return true
+        }
+        // 2. Localhost agent token (`Authorization: Bearer <agentToken>`) strictly on loopback
+        if isLoopback(connection),
+           let token = extractBearerOrKey(headers),
+           BridgeSecurity.constantTimeEquals(token, agentToken) {
+            return true
+        }
         return false
     }
 
@@ -375,9 +396,9 @@ public final class AgentBridgeServer: @unchecked Sendable {
             return
         }
 
-        // Phone + Local State (authenticated with pairingKey or local agentToken)
+        // Phone + Local State (authenticated with per-request HMAC or loopback agentToken)
         if method == "GET" && rawPath == "/v1/state" {
-            guard isAuthorizedPhoneOrAgent(headers, connection: connection) else {
+            guard isAuthorizedPhoneOrAgent(method: method, path: rawPath, headers: headers, body: body, connection: connection) else {
                 rejectAuth(connection: connection)
                 return
             }
@@ -489,9 +510,9 @@ public final class AgentBridgeServer: @unchecked Sendable {
             return
         }
 
-        // Phone / Remote Approval Decision (authenticated with pairingKey or local agentToken)
+        // Phone / Remote Approval Decision (authenticated with per-request HMAC or loopback agentToken)
         if method == "POST" && rawPath.hasPrefix("/v1/approvals/") && rawPath.hasSuffix("/decide") {
-            guard isAuthorizedPhoneOrAgent(headers, connection: connection) else {
+            guard isAuthorizedPhoneOrAgent(method: method, path: rawPath, headers: headers, body: body, connection: connection) else {
                 rejectAuth(connection: connection)
                 return
             }

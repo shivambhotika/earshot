@@ -22,11 +22,11 @@
   <header class="topbar">
     <div class="brand">
       <span class="signal-dot" id="connDot"></span>
-      <span class="label">NOTHING PILOT // AFK</span>
+      <span class="label">PILOT</span>
     </div>
     <div class="topbar-actions">
-      <button class="pill-btn" id="ttsToggle" type="button">TTS: ON</button>
-      <button class="pill-btn" id="themeToggle" type="button">LIGHT</button>
+      <button class="pill-btn" id="ttsToggle" type="button">VOICE ON</button>
+      <button class="pill-btn" id="themeToggle" type="button">DARK</button>
     </div>
   </header>
 
@@ -72,7 +72,7 @@
         </div>
         <div class="stat-row">
           <span class="label">MODE</span>
-          <span class="value">AFK HANDOFF</span>
+          <span class="value" id="presenceMode">AT DESK</span>
         </div>
       </div>
     </section>
@@ -84,7 +84,7 @@
         <span class="label" id="lastSync">[SYNCING...]</span>
       </div>
       <div id="approvalsList" class="stack">
-        <div class="empty-state">[NO PENDING APPROVALS — AGENTS RUNNING CLEAR]</div>
+        <div class="empty-state">[ALL CLEAR]</div>
       </div>
     </section>
 
@@ -94,7 +94,7 @@
         <span class="label">ACTIVE SESSIONS</span>
       </div>
       <div id="sessionsList" class="stack">
-        <div class="empty-state">[NO ACTIVE SESSIONS]</div>
+        <div class="empty-state">[NO AGENTS RUNNING]</div>
       </div>
     </section>
   </main>

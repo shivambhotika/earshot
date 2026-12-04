@@ -31,29 +31,104 @@ let PAIRING_KEY = extractPairingKey();
 const pendingCountEl = document.getElementById("pendingCount");
 const agentCountEl = document.getElementById("agentCount");
 const connStatusEl = document.getElementById("connStatus");
+const presenceModeEl = document.getElementById("presenceMode");
 const connDotEl = document.getElementById("connDot");
 const lastSyncEl = document.getElementById("lastSync");
 const approvalsListEl = document.getElementById("approvalsList");
 const sessionsListEl = document.getElementById("sessionsList");
 const ttsToggleEl = document.getElementById("ttsToggle");
 const themeToggleEl = document.getElementById("themeToggle");
+let currentPendingCount = 0;
 
 ttsToggleEl.addEventListener("click", () => {
   ttsEnabled = !ttsEnabled;
-  ttsToggleEl.textContent = ttsEnabled ? "TTS: ON" : "TTS: OFF";
+  ttsToggleEl.textContent = ttsEnabled ? "VOICE ON" : "VOICE OFF";
 });
 
 themeToggleEl.addEventListener("click", () => {
   const html = document.documentElement;
   const next = html.getAttribute("data-theme") === "dark" ? "light" : "dark";
   html.setAttribute("data-theme", next);
-  themeToggleEl.textContent = next === "dark" ? "LIGHT" : "DARK";
+  themeToggleEl.textContent = next === "dark" ? "DARK" : "LIGHT";
 });
 
-function authHeaders(isJSON = false) {
+// Pure-JS SHA-256 + HMAC-SHA256 (works on plain http://192.168.x.x where crypto.subtle is unavailable)
+function sha256Bytes(bytes) {
+  const K = [
+    0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+    0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+    0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+    0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+    0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+    0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+    0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+    0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2
+  ];
+  let h0=0x6a09e667,h1=0xbb67ae85,h2=0x3c6ef372,h3=0xa54ff53a,h4=0x510e527f,h5=0x9b05688c,h6=0x1f83d9ab,h7=0x5be0cd19;
+  const bitLen = bytes.length * 8;
+  const padLen = ((bytes.length + 9 + 63) & ~63);
+  const buf = new Uint8Array(padLen);
+  buf.set(bytes);
+  buf[bytes.length] = 0x80;
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(padLen - 8, Math.floor(bitLen / 0x100000000), false);
+  dv.setUint32(padLen - 4, bitLen >>> 0, false);
+  const w = new Uint32Array(64);
+  for (let off = 0; off < padLen; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4, false);
+    for (let i = 16; i < 64; i++) {
+      const s0 = ((w[i-15]>>>7)|(w[i-15]<<25)) ^ ((w[i-15]>>>18)|(w[i-15]<<14)) ^ (w[i-15]>>>3);
+      const s1 = ((w[i-2]>>>17)|(w[i-2]<<15)) ^ ((w[i-2]>>>19)|(w[i-2]<<13)) ^ (w[i-2]>>>10);
+      w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0;
+    }
+    let a=h0,b=h1,c=h2,d=h3,e=h4,f=h5,g=h6,h=h7;
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e>>>6)|(e<<26)) ^ ((e>>>11)|(e<<21)) ^ ((e>>>25)|(e<<7));
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+      const S0 = ((a>>>2)|(a<<30)) ^ ((a>>>13)|(a<<19)) ^ ((a>>>22)|(a<<10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const t2 = (S0 + maj) >>> 0;
+      h=g; g=f; f=e; e=(d+t1)>>>0; d=c; c=b; b=a; a=(t1+t2)>>>0;
+    }
+    h0=(h0+a)>>>0; h1=(h1+b)>>>0; h2=(h2+c)>>>0; h3=(h3+d)>>>0;
+    h4=(h4+e)>>>0; h5=(h5+f)>>>0; h6=(h6+g)>>>0; h7=(h7+h)>>>0;
+  }
+  const out = new Uint8Array(32);
+  const odv = new DataView(out.buffer);
+  [h0,h1,h2,h3,h4,h5,h6,h7].forEach((v, i) => odv.setUint32(i * 4, v, false));
+  return out;
+}
+
+function hmacSha256Hex(keyStr, msgStr) {
+  const enc = new TextEncoder();
+  let key = enc.encode(keyStr);
+  if (key.length > 64) key = sha256Bytes(key);
+  const ipad = new Uint8Array(64), opad = new Uint8Array(64);
+  ipad.fill(0x36); opad.fill(0x5c);
+  for (let i = 0; i < key.length; i++) { ipad[i] ^= key[i]; opad[i] ^= key[i]; }
+  const msg = enc.encode(msgStr);
+  const inner = new Uint8Array(64 + msg.length);
+  inner.set(ipad); inner.set(msg, 64);
+  const innerHash = sha256Bytes(inner);
+  const outer = new Uint8Array(64 + 32);
+  outer.set(opad); outer.set(innerHash, 64);
+  return Array.from(sha256Bytes(outer)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+let lastHmacTs = 0;
+function signedHeaders(method, path, bodyStr = "") {
   const h = {};
-  if (PAIRING_KEY) h["Authorization"] = `Bearer ${PAIRING_KEY}`;
-  if (isJSON) h["Content-Type"] = "application/json";
+  if (bodyStr) h["Content-Type"] = "application/json";
+  if (PAIRING_KEY) {
+    // Ensure strictly monotonic timestamp so rapid consecutive calls never collide in replay cache
+    let ts = Math.floor(Date.now() / 1000);
+    if (ts <= lastHmacTs) ts = lastHmacTs + 1;
+    lastHmacTs = ts;
+    const tsStr = String(ts);
+    h["X-Pilot-Ts"] = tsStr;
+    h["X-Pilot-Sig"] = hmacSha256Hex(PAIRING_KEY, `${method.toUpperCase()}${path}${tsStr}${bodyStr}`);
+  }
   return h;
 }
 
@@ -79,10 +154,12 @@ async function decide(id, resolution) {
   const effectiveResolution = steerMessage ? "deny" : resolution;
   steerDrafts.delete(id);
 
-  await fetch(`${API_BASE}/v1/approvals/${encodeURIComponent(id)}/decide`, {
+  const path = `/v1/approvals/${encodeURIComponent(id)}/decide`;
+  const bodyStr = JSON.stringify({ resolution: effectiveResolution, steerMessage, decidedBy: "phone" });
+  await fetch(`${API_BASE}${path}`, {
     method: "POST",
-    headers: authHeaders(true),
-    body: JSON.stringify({ resolution: effectiveResolution, steerMessage, decidedBy: "phone" }),
+    headers: signedHeaders("POST", path, bodyStr),
+    body: bodyStr,
   });
   lastApprovalsSignature = ""; // force immediate refresh
   await poll();
@@ -120,13 +197,24 @@ function render(snapshot) {
   const approvals = snapshot.pendingApprovals || [];
   const sessions = snapshot.sessions || [];
   const presence = snapshot.presence || "AT DESK";
+  currentPendingCount = approvals.length;
 
   pendingCountEl.textContent = String(approvals.length).padStart(2, "0");
   pendingCountEl.classList.toggle("urgent", approvals.length > 0);
   connDotEl.className = `signal-dot ${approvals.length > 0 ? "urgent" : "live"}`;
-  connStatusEl.textContent = presence;
+  connStatusEl.textContent = "LINKED";
+  if (presenceModeEl) {
+    presenceModeEl.textContent = presence === "AFK → PHONE" ? "AWAY" : "AT DESK";
+  }
   agentCountEl.textContent = String(sessions.length);
   lastSyncEl.textContent = `[SYNC ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}]`;
+
+  // Hide install card whenever approvals are pending so it never pushes an approval below the fold
+  if (approvals.length > 0) {
+    installCardEl.hidden = true;
+  } else {
+    renderInstallCard();
+  }
 
   for (const a of approvals) {
     speakIfNew(a, presence);
@@ -137,7 +225,7 @@ function render(snapshot) {
   if (approvalSig !== lastApprovalsSignature) {
     lastApprovalsSignature = approvalSig;
     if (approvals.length === 0) {
-      approvalsListEl.innerHTML = `<div class="empty-state">[NO PENDING APPROVALS — AGENTS RUNNING CLEAR]</div>`;
+      approvalsListEl.innerHTML = `<div class="empty-state">[ALL CLEAR]</div>`;
     } else {
       approvalsListEl.innerHTML = approvals.map((a) => {
         const isHighRisk = a.riskTier === "elevated" || a.riskTier === "critical";
@@ -159,9 +247,9 @@ function render(snapshot) {
             </div>
             <div class="card-summary">${escapeHTML(a.humanizedSummary)}</div>
             <pre class="cmd-box">${escapeHTML(a.rawCommand)}</pre>
-            <input class="steer-input" value="${draft}"
+            <textarea rows="2" class="steer-input"
               oninput="window.__pilotDraft('${safeID}', this.value)"
-              placeholder="Optional steering note (sends as feedback)..." />
+              placeholder="Tell the agent what to do instead">${draft}</textarea>
             <div class="btn-row">
               <button class="btn danger" onclick="window.__pilotDecide('${safeID}', 'deny')">DENY</button>
               ${approveBtn}
@@ -176,7 +264,7 @@ function render(snapshot) {
   if (sessionSig !== lastSessionsSignature) {
     lastSessionsSignature = sessionSig;
     if (sessions.length === 0) {
-      sessionsListEl.innerHTML = `<div class="empty-state">[NO ACTIVE SESSIONS]</div>`;
+      sessionsListEl.innerHTML = `<div class="empty-state">[NO AGENTS RUNNING]</div>`;
     } else {
       sessionsListEl.innerHTML = sessions.map((s) => `
         <div class="session-row">
@@ -218,7 +306,7 @@ async function poll() {
     return;
   }
   try {
-    const res = await fetch(`${API_BASE}/v1/state`, { headers: authHeaders(false) });
+    const res = await fetch(`${API_BASE}/v1/state`, { headers: signedHeaders("GET", "/v1/state") });
     if (res.status === 401) {
       connDotEl.className = "signal-dot";
       connStatusEl.textContent = "KEY MISMATCH";
@@ -284,7 +372,9 @@ document.getElementById("pairButton").addEventListener("click", () => {
 // ---------- Add to home screen ----------
 
 const INSTALL_DISMISSED_AT = "np_install_dismissed_at";
-const INSTALL_SNOOZE_MS = 14 * 24 * 60 * 60 * 1000;
+const INSTALL_DISMISS_COUNT = "np_install_dismiss_count";
+const INSTALL_SNOOZE_MS = 24 * 60 * 60 * 1000; // at most once a day
+const INSTALL_MAX_DISMISSALS = 3;
 const installCardEl = document.getElementById("installCard");
 const installStepsEl = document.getElementById("installSteps");
 const installActionsEl = document.getElementById("installActions");
@@ -298,8 +388,8 @@ function phonePlatform() {
   const ua = navigator.userAgent || "";
   if (/Android/.test(ua)) return "android";
   if (/iPhone|iPad|iPod/.test(ua)) return "ios";
-  // iPadOS reports itself as a Mac; a touch screen gives it away
-  if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return "ios";
+  // iPadOS Safari reports itself as Macintosh with touch; desktop Chrome with touch emulation includes "Chrome"
+  if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1 && !/Chrome|Edg|Firefox/.test(ua)) return "ios";
   return "other";
 }
 
@@ -311,6 +401,8 @@ function isInstalled() {
 
 function installSnoozed() {
   try {
+    const count = Number(localStorage.getItem(INSTALL_DISMISS_COUNT) || 0);
+    if (count >= INSTALL_MAX_DISMISSALS) return true;
     const at = Number(localStorage.getItem(INSTALL_DISMISSED_AT) || 0);
     return at > 0 && Date.now() - at < INSTALL_SNOOZE_MS;
   } catch {
@@ -320,12 +412,12 @@ function installSnoozed() {
 
 function appDeepLink() {
   const { hostname, port } = window.location;
-  return `nothingpilot://pair?host=${encodeURIComponent(hostname)}&port=${encodeURIComponent(port || "80")}&key=${encodeURIComponent(PAIRING_KEY)}`;
+  return `nothingpilot://pair?host=${encodeURIComponent(hostname)}&port=${encodeURIComponent(port || "80")}#key=${encodeURIComponent(PAIRING_KEY)}`;
 }
 
 function renderInstallCard() {
   const platform = phonePlatform();
-  if (!PAIRING_KEY || isInstalled() || installSnoozed() || platform === "other") {
+  if (!PAIRING_KEY || currentPendingCount > 0 || isInstalled() || installSnoozed() || platform === "other") {
     installCardEl.hidden = true;
     return;
   }
@@ -374,7 +466,11 @@ function renderInstallCard() {
 }
 
 document.getElementById("installClose").addEventListener("click", () => {
-  try { localStorage.setItem(INSTALL_DISMISSED_AT, String(Date.now())); } catch { /* storage blocked */ }
+  try {
+    const prev = Number(localStorage.getItem(INSTALL_DISMISS_COUNT) || 0);
+    localStorage.setItem(INSTALL_DISMISS_COUNT, String(prev + 1));
+    localStorage.setItem(INSTALL_DISMISSED_AT, String(Date.now()));
+  } catch { /* storage blocked */ }
   installCardEl.hidden = true;
   if (phonePlatform() === "ios") history.replaceState(null, "", window.location.pathname);
 });

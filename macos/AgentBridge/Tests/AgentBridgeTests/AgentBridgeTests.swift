@@ -152,4 +152,50 @@ final class AgentBridgeTests: XCTestCase {
         XCTAssertTrue(limiter.isRateLimited(ip: "10.0.0.9", now: t0.addingTimeInterval(30)))
         XCTAssertFalse(limiter.isRateLimited(ip: "10.0.0.9", now: t0.addingTimeInterval(61)))
     }
+
+    func testHMACAuthValidWrongKeyStaleAndReplay() {
+        let validator = HMACAuthValidator(maxSkewSeconds: 30)
+        let key = "test-pairing-key-base64"
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let ts = "1700000000"
+        let body = Data("{\"resolution\":\"allow\"}".utf8)
+        let validSig = BridgeSecurity.hmacSignatureHex(
+            key: key,
+            method: "POST",
+            path: "/v1/approvals/1/decide",
+            timestamp: ts,
+            body: body
+        )
+
+        // 1. Valid signature passes
+        XCTAssertTrue(validator.verify(
+            key: key, method: "POST", path: "/v1/approvals/1/decide",
+            timestampHeader: ts, signatureHeader: validSig, body: body, now: now
+        ))
+
+        // 2. Replay of the exact same signature is rejected
+        XCTAssertFalse(validator.verify(
+            key: key, method: "POST", path: "/v1/approvals/1/decide",
+            timestampHeader: ts, signatureHeader: validSig, body: body, now: now.addingTimeInterval(1)
+        ))
+
+        // 3. Wrong key is rejected
+        let wrongKeySig = BridgeSecurity.hmacSignatureHex(
+            key: "wrong-key", method: "GET", path: "/v1/state", timestamp: ts, body: Data()
+        )
+        XCTAssertFalse(validator.verify(
+            key: key, method: "GET", path: "/v1/state",
+            timestampHeader: ts, signatureHeader: wrongKeySig, body: Data(), now: now
+        ))
+
+        // 4. Stale timestamp (> 30s old) is rejected
+        let staleTs = "1699999900"
+        let staleSig = BridgeSecurity.hmacSignatureHex(
+            key: key, method: "GET", path: "/v1/state", timestamp: staleTs, body: Data()
+        )
+        XCTAssertFalse(validator.verify(
+            key: key, method: "GET", path: "/v1/state",
+            timestampHeader: staleTs, signatureHeader: staleSig, body: Data(), now: now
+        ))
+    }
 }
