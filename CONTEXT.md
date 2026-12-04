@@ -154,6 +154,9 @@
 - **Bridge Endpoints (loopback + `agentToken` only):** Added `/v1/status`, `/v1/buds/state`, `/v1/buds/noise`, `/v1/buds/ring`, `/v1/buds/capture`, `/v1/ask`, `/v1/ask/<id>/wait`, `/v1/ask/<id>/answer`, `/v1/notify`, `/v1/mute`, `/v1/snooze`, and `/v1/approvals/approve-safe`; risky questions matching Critical patterns disable earbud/voice answers (`Answer on screen — this sounds risky.`).
 - **`pilot` CLI (`macos/PilotCLI`):** Standalone Swift package (no `IOBluetooth` dependency) bundled at `Nothing Pilot.app/Contents/Resources/bin/pilot`, with `status`, `run` (exact subprocess exit code), `notify`, `ask`, `mute`/`unmute`, `snooze`, `approve-safe`, `buds`, `pair` (Unicode half-block QR), `hooks`, `doctor`, `logs`, `shell-init zsh`, and `install`/`uninstall`. Converted `tools/np-notify` to a thin shim and added `ask_user` to `tools/nothing-pilot-mcp.py`.
 
+### D-028: Phase 4 — Local Calendar Awareness (`EventKit` + `MeetingPolicy`) (2026-12-05)
+- **Calendar & Meeting Policy:** Added `NSCalendarsFullAccessUsageDescription` to `Info.plist`, pure `MeetingPolicy` in `AudioEngine` (`.free`, `.inMeeting`, `.preMeetingWarning`, `.postMeetingRecap`, `.betweenMeetings`, `.backToBack` with exhaustive unit tests for all-day, declined, free/busy, overlapping, midnight rollover, and call-without-event), and local in-memory `CalendarMonitor` (`EKEventStore.requestFullAccessToEvents` only when `MEETING AWARE` is toggled on, refreshed on `EKEventStoreChanged` + 5m timer). Exposed in Notch UI & `pilot status`.
+
 ---
 
 ## Open Items / Blockers

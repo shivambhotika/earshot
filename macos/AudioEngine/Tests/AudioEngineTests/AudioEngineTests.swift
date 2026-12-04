@@ -185,4 +185,55 @@ final class AudioEngineTests: XCTestCase {
             "Claude finished in nothing-pilot after 4 minutes."
         )
     }
+
+    func testMeetingPolicyRulesAndEdgeCases() {
+        let base = Date(timeIntervalSince1970: 1_765_000_000)
+        let cfg = MeetingPolicyConfig(enabled: true, ignoreAllDay: true, ignoreDeclined: true, treatFreeAsNotMeeting: true)
+
+        // 1. Call with no calendar event -> inMeeting("Active call")
+        XCTAssertEqual(
+            MeetingPolicy.evaluate(now: base, events: [], isInCall: true, hasRunningAgents: true, pendingCount: 0, completedDuringMeeting: 0, config: cfg),
+            .inMeeting(title: "Active call")
+        )
+
+        // 2. All-day, declined, and free events are ignored
+        let ignoredEvents = [
+            CalendarEventSnapshot(id: "allday", title: "Holiday", startDate: base.addingTimeInterval(-3600), endDate: base.addingTimeInterval(3600), isAllDay: true),
+            CalendarEventSnapshot(id: "declined", title: "Skipped", startDate: base.addingTimeInterval(-600), endDate: base.addingTimeInterval(600), isDeclined: true),
+            CalendarEventSnapshot(id: "free", title: "Focus Block", startDate: base.addingTimeInterval(-600), endDate: base.addingTimeInterval(600), isFree: true),
+        ]
+        XCTAssertEqual(
+            MeetingPolicy.evaluate(now: base, events: ignoredEvents, isInCall: false, hasRunningAgents: true, pendingCount: 0, completedDuringMeeting: 0, config: cfg),
+            .free
+        )
+
+        // 3. Pre-meeting warning (<= 5 min, agents running)
+        let upcoming = CalendarEventSnapshot(id: "standup", title: "Standup", startDate: base.addingTimeInterval(240), endDate: base.addingTimeInterval(1800))
+        XCTAssertEqual(
+            MeetingPolicy.evaluate(now: base, events: [upcoming], isInCall: false, hasRunningAgents: true, pendingCount: 0, completedDuringMeeting: 0, config: cfg),
+            .preMeetingWarning(title: "Standup", minutesUntil: 4)
+        )
+
+        // 4. Overlapping / back-to-back events
+        let m1 = CalendarEventSnapshot(id: "m1", title: "Design", startDate: base.addingTimeInterval(-600), endDate: base.addingTimeInterval(600))
+        let m2 = CalendarEventSnapshot(id: "m2", title: "Eng Sync", startDate: base.addingTimeInterval(660), endDate: base.addingTimeInterval(2400))
+        XCTAssertEqual(
+            MeetingPolicy.evaluate(now: base, events: [m1, m2], isInCall: false, hasRunningAgents: true, pendingCount: 0, completedDuringMeeting: 0, config: cfg),
+            .backToBack(currentTitle: "Design", nextTitle: "Eng Sync")
+        )
+
+        // 5. Post-meeting recap (ended 60s ago with completed work)
+        let ended = CalendarEventSnapshot(id: "ended", title: "Retro", startDate: base.addingTimeInterval(-3660), endDate: base.addingTimeInterval(-60))
+        XCTAssertEqual(
+            MeetingPolicy.evaluate(now: base, events: [ended], isInCall: false, hasRunningAgents: false, pendingCount: 1, completedDuringMeeting: 2, config: cfg),
+            .postMeetingRecap(completedCount: 2, pendingCount: 1)
+        )
+
+        // 6. Midnight rollover event (23:45 -> 00:30 next day)
+        let midnightEv = CalendarEventSnapshot(id: "late", title: "Late Deploy", startDate: base.addingTimeInterval(-900), endDate: base.addingTimeInterval(1800))
+        XCTAssertEqual(
+            MeetingPolicy.evaluate(now: base, events: [midnightEv], isInCall: false, hasRunningAgents: false, pendingCount: 0, completedDuringMeeting: 0, config: cfg),
+            .inMeeting(title: "Late Deploy")
+        )
+    }
 }

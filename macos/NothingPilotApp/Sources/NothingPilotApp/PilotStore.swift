@@ -219,6 +219,21 @@ public final class PilotStore {
         didSet { UserDefaults.standard.set(selectedSTTModel, forKey: "np_stt_model") }
     }
     public var isInCall: Bool = false
+    public var meetingConfig = MeetingPolicyConfig() {
+        didSet {
+            UserDefaults.standard.set(meetingConfig.enabled, forKey: "np_meeting_aware")
+            UserDefaults.standard.set(meetingConfig.ignoreAllDay, forKey: "np_meeting_ignore_allday")
+            UserDefaults.standard.set(meetingConfig.ignoreDeclined, forKey: "np_meeting_ignore_declined")
+            UserDefaults.standard.set(meetingConfig.treatFreeAsNotMeeting, forKey: "np_meeting_ignore_free")
+            UserDefaults.standard.set(Array(meetingConfig.selectedCalendarIDs), forKey: "np_meeting_cals")
+            recomputeMeetingMode()
+        }
+    }
+    public var meetingMode: MeetingMode = .free
+    public var availableCalendars: [CalendarChoice] = []
+    public var calendarAccessDenied: Bool = false
+    private let calendarMonitor = CalendarMonitor()
+    private var completedDuringMeetingCount: Int = 0
     public var onAutoExpandRequested: (() -> Void)?
 
     public var availableTTSModels: [String] {
@@ -335,6 +350,22 @@ public final class PilotStore {
         bindPinchController()
         bindVoiceListener()
 
+        if let saved = UserDefaults.standard.array(forKey: "np_meeting_cals") as? [String] {
+            self.meetingConfig.selectedCalendarIDs = Set(saved)
+        }
+        self.meetingConfig.ignoreAllDay = UserDefaults.standard.object(forKey: "np_meeting_ignore_allday") as? Bool ?? true
+        self.meetingConfig.ignoreDeclined = UserDefaults.standard.object(forKey: "np_meeting_ignore_declined") as? Bool ?? true
+        self.meetingConfig.treatFreeAsNotMeeting = UserDefaults.standard.object(forKey: "np_meeting_ignore_free") as? Bool ?? true
+        self.meetingConfig.enabled = UserDefaults.standard.bool(forKey: "np_meeting_aware")
+
+        calendarMonitor.onEventsUpdated = { [weak self] _, cals in
+            self?.availableCalendars = cals
+            self?.recomputeMeetingMode()
+        }
+        if self.meetingConfig.enabled && calendarMonitor.isAuthorized {
+            calendarMonitor.refreshEvents()
+        }
+
         micLock.start()
         client.start()
         media.start()
@@ -364,6 +395,7 @@ public final class PilotStore {
                     self.agentServer.setPresence(nextPresence)
                 }
                 self.refreshLANAddress()
+                self.recomputeMeetingMode()
             }
         }
         agentServer.setPresence(presenceState)
@@ -510,6 +542,54 @@ public final class PilotStore {
         let zshrc = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".zshrc")
         guard let content = try? String(contentsOf: zshrc, encoding: .utf8) else { return false }
         return content.contains("pilot shell-init zsh")
+    }
+
+    public func setMeetingAware(_ enabled: Bool) {
+        if enabled {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let granted = await self.calendarMonitor.requestAccessAndStart()
+                self.calendarAccessDenied = !granted
+                self.meetingConfig.enabled = granted
+                self.availableCalendars = self.calendarMonitor.availableCalendars
+                self.recomputeMeetingMode()
+            }
+        } else {
+            calendarMonitor.stop()
+            meetingConfig.enabled = false
+            recomputeMeetingMode()
+        }
+    }
+
+    public func toggleCalendarSelection(_ id: String) {
+        var next = meetingConfig.selectedCalendarIDs
+        if next.contains(id) { next.remove(id) } else { next.insert(id) }
+        meetingConfig.selectedCalendarIDs = next
+    }
+
+    public func recomputeMeetingMode(now: Date = Date()) {
+        let prev = meetingMode
+        let callActive = CallDetector.isMicrophoneActiveInCall(excludingOwnVoiceListening: isListeningVoice)
+        isInCall = callActive
+        let hasRunning = agentSnapshot.sessions.contains { $0.status == .running || $0.status == .waitingApproval }
+        let next = MeetingPolicy.evaluate(
+            now: now,
+            events: calendarMonitor.cachedEvents,
+            isInCall: callActive,
+            hasRunningAgents: hasRunning,
+            pendingCount: agentSnapshot.pendingApprovals.count,
+            completedDuringMeeting: completedDuringMeetingCount,
+            config: meetingConfig
+        )
+        meetingMode = next
+        if case .postMeetingRecap(let done, let pending) = next, prev != next {
+            completedDuringMeetingCount = 0
+            if canPlayEarbudAudio && audioMode == .fullTTS {
+                tts.speakNow("Meeting ended. \(done) finished, \(pending) waiting.", interrupt: false)
+            }
+        } else if case .free = next {
+            completedDuringMeetingCount = 0
+        }
     }
 
     public func installCLISymlink() {
@@ -1026,7 +1106,7 @@ public final class PilotStore {
                     phoneConnected: self.agentSnapshot.lastPairedDevice != nil,
                     phoneFamily: self.agentSnapshot.lastPairedDevice?.family,
                     buds: buds,
-                    meetingMode: "FREE"
+                    meetingMode: self.meetingMode.shortLabel
                 )
             }
         }
@@ -1126,7 +1206,10 @@ public final class PilotStore {
                         durationSeconds: duration
                     ))
                     self.todaySessions = self.historyStore.loadTodaySessions()
-                    if self.canPlayEarbudAudio && self.presenceState == .atDesk && self.audioMode != .silent {
+                    if self.meetingMode.isQuiet {
+                        self.completedDuringMeetingCount += 1
+                    }
+                    if self.canPlayEarbudAudio && !self.meetingMode.isQuiet && self.presenceState == .atDesk && self.audioMode != .silent {
                         if self.spatialEarconsEnabled { self.earcons.play(.agentDoneLeft) }
                         if self.audioMode == .fullTTS,
                            let speech = DurationFormatter.formatCompletionSpeech(agentName: agent, repoName: repo, durationSeconds: duration) {

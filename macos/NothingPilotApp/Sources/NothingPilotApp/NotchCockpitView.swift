@@ -537,6 +537,9 @@ public struct NotchCockpitView: View {
                 VStack(alignment: .trailing, spacing: 5) {
                     metaRow("SESSIONS", "\(store.agentSnapshot.sessions.count)")
                     metaRow("PRESENCE", store.presenceState.rawValue)
+                    if store.meetingMode != .free {
+                        metaRow("MEETING", store.meetingMode.shortLabel)
+                    }
                     metaRow("BRIDGE", store.statusMessage)
                 }
             }
@@ -1190,6 +1193,38 @@ public struct NotchCockpitView: View {
                 settingRow("SHOULDER TAP", detail: "Brief transparency pulse when an approval arrives", isOn: $store.physicalANCTapEnabled)
                 settingRow("SEND ALERTS TO PHONE", detail: "Handle approvals from your phone instead of this Mac", isOn: $store.forcePhoneMode)
                 settingRow("TOUCH ID FOR CRITICAL", detail: "Ask for Touch ID or Mac password before approving Critical commands", isOn: $store.touchIDForCriticalEnabled)
+                VStack(alignment: .leading, spacing: 6) {
+                    settingRow(
+                        "MEETING AWARE",
+                        detail: store.calendarAccessDenied
+                            ? "[CALENDAR ACCESS DENIED — OPEN PRIVACY SETTINGS]"
+                            : "Quiet spoken alerts during calendar meetings (on-device EventKit)",
+                        isOn: Binding(
+                            get: { store.meetingConfig.enabled },
+                            set: { store.setMeetingAware($0) }
+                        )
+                    )
+                    if store.meetingConfig.enabled {
+                        settingRow("IGNORE ALL-DAY EVENTS", detail: "Treat all-day calendar items as free", isOn: $store.meetingConfig.ignoreAllDay)
+                        settingRow("IGNORE EVENTS I DECLINED", detail: "Skip meetings you declined", isOn: $store.meetingConfig.ignoreDeclined)
+                        settingRow("TREAT \"FREE\" EVENTS AS NOT A MEETING", detail: "Only quiet alerts for Busy events", isOn: $store.meetingConfig.treatFreeAsNotMeeting)
+                        if !store.availableCalendars.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("CALENDARS (EMPTY = ALL)")
+                                    .font(NothingType.label(8))
+                                    .foregroundStyle(p.textSecondary)
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 6)], spacing: 6) {
+                                    ForEach(store.availableCalendars) { cal in
+                                        let active = store.meetingConfig.selectedCalendarIDs.contains(cal.id)
+                                        modeSegment(cal.title.uppercased(), active: active) {
+                                            store.toggleCalendarSelection(cal.id)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 VStack(alignment: .leading, spacing: 6) {
                     settingRow(
                         "OPEN AT LOGIN",

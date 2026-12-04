@@ -34,6 +34,8 @@
     <string>Nothing Pilot uses on-device speech recognition for approve, deny, and steer commands.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>Nothing Pilot controls playback and volume in Spotify, Music, and supported browsers.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Nothing Pilot reads your local calendar to quiet spoken alerts during meetings.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>
