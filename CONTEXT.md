@@ -139,6 +139,11 @@
 - **Earbud Controls & Copy:** Added 30s auto-reset + disconnect reset + in-ear confirmation + `RING BOTH`; optimistic toggle updates with 2s hardware confirmation revert (`[DIDN'T STICK — RETRY]`); 3-way `SILENT / SOUNDS / VOICE` alert control; full `UserDefaults` persistence for all user settings; greyed-out disconnected controls; plain-English Mac UI labels, sentence-case menu bar with real key equivalents, concise `Info.plist`, and `Stop` hook transcript summary.
 - **iOS Project:** Added `mobile/ios/project.yml` (XcodeGen) + `Info.plist` (`nothingpilot://` scheme, local network usage), generated `NothingPilotMobile.xcodeproj`, and verified clean `iPhone 17` simulator build.
 
+### D-023: Standalone Pairing View, One-QR Android/iPhone Flow & Mac/Phone UI Polish (2026-12-05)
+- **Mac Standalone Pairing View:** Replaced `showQRDrawer` with `CockpitScreen.pairing` (184pt 4x Retina QR with `M` error correction + 12pt white quiet zone, exact 3-step copy, `[WAITING FOR PHONE]` → `[PHONE CONNECTED ✓]` / `[ANDROID APP CONNECTED ✓]` auto-close, `NO WI-FI` / `CAN'T START` edge states, inline `NEW CODE` rotation, `Pair phone…` menu bar item, `Esc` dismiss, and first-launch nudge).
+- **One-QR Phone Landing & Versioned APK:** Added full-screen `#welcome` (Android APK download + Chrome `intent://` handoff with `pilot_host`/`pilot_port`/`pilot_key` extras, iPhone Safari vs non-Safari Add to Home Screen keeping `#key=`, Desktop fallback) and full-screen `#pairCard` (with `401` unpaired copy); versioned `NothingPilot-1.0.1.apk` + `latest.json` + daily in-app update banner + `NP_KEYSTORE`/`NP_KEYSTORE_PASS` release signing.
+- **Phone & Mac UI Polish:** Self-hosted OFL woff2 fonts in `mobile/fonts/` (allowlisted as `font/woff2`), approval card hierarchy (`SHOW COMMAND ▾`, 48px buttons, collapsible `STEER`), sticky bottom thumb bar, `ALL CLEAR` hero, 2-failure offline banner + relative sync time, `AUTO/DARK/LIGHT` theme, `aria-live`, haptics, app badge; Mac top bar reduced to 4 icons, pinned oldest approval across all tabs with keyboard shortcuts (`⏎`/`⌫`/`S`/`Esc`), empty-state CTAs (`SET UP CLAUDE CODE`, `OPEN BLUETOOTH SETTINGS`), `accessibilityReduceMotion`, `.accessibilityLabel`, and uniform 8pt card corners.
+
 ---
 
 ## Open Items / Blockers

@@ -129,9 +129,22 @@ public final class NotchWindowController {
 
     private func installLocalKeyMonitor() {
         removeLocalKeyMonitor()
-        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
             guard let self, self.store.isExpanded else { return event }
-            if event.keyCode == 53 { // Esc
+
+            // Release Return cancels any in-progress Elevated/Critical keyboard hold
+            if event.type == .keyUp {
+                if event.keyCode == 36 && self.store.isHoldingKeyboardApprove {
+                    Task { @MainActor [weak self] in
+                        self?.store.cancelKeyboardApproveHold()
+                    }
+                    return nil
+                }
+                return event
+            }
+
+            // Esc always closes pairing view or collapses notch
+            if event.keyCode == 53 {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     if self.store.activeScreen == .pairing {
@@ -139,6 +152,42 @@ public final class NotchWindowController {
                     } else {
                         self.setExpanded(false)
                     }
+                }
+                return nil
+            }
+
+            // Don't hijack typing when user is focused inside a TextField
+            if NSApp.keyWindow?.firstResponder is NSTextView {
+                return event
+            }
+
+            guard self.store.activeScreen == .main,
+                  let pinned = self.store.agentSnapshot.pendingApprovals.first else {
+                return event
+            }
+
+            if event.keyCode == 36 { // Return
+                let isHighRisk = pinned.riskTier == .elevated || pinned.riskTier == .critical
+                if isHighRisk {
+                    if !event.isARepeat {
+                        Task { @MainActor [weak self] in
+                            self?.store.startKeyboardApproveHold(for: pinned)
+                        }
+                    }
+                } else if !event.isARepeat {
+                    Task { @MainActor [weak self] in
+                        self?.store.approve(pinned.id, by: "keyboard")
+                    }
+                }
+                return nil
+            } else if event.keyCode == 51 && !event.isARepeat { // Backspace/Delete
+                Task { @MainActor [weak self] in
+                    self?.store.deny(pinned.id, by: "keyboard")
+                }
+                return nil
+            } else if event.charactersIgnoringModifiers?.lowercased() == "s" && !event.isARepeat {
+                Task { @MainActor [weak self] in
+                    self?.store.focusPinnedSteerTrigger += 1
                 }
                 return nil
             }

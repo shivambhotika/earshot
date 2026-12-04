@@ -10,8 +10,8 @@ public struct NothingPalette: Sendable {
     public var surfaceRaised: Color { isDark ? Color(hex: 0x1A1A1A) : Color(hex: 0xF0F0F0) }
     public var border: Color { isDark ? Color(hex: 0x222222) : Color(hex: 0xE8E8E8) }
     public var borderVisible: Color { isDark ? Color(hex: 0x333333) : Color(hex: 0xCCCCCC) }
-    public var textDisabled: Color { isDark ? Color(hex: 0x666666) : Color(hex: 0x999999) }
-    public var textSecondary: Color { isDark ? Color(hex: 0x999999) : Color(hex: 0x666666) }
+    public var textDisabled: Color { isDark ? Color(hex: 0x666666) : Color(hex: 0x767676) }
+    public var textSecondary: Color { isDark ? Color(hex: 0x999999) : Color(hex: 0x595959) }
     public var textPrimary: Color { isDark ? Color(hex: 0xE8E8E8) : Color(hex: 0x1A1A1A) }
     public var textDisplay: Color { isDark ? Color(hex: 0xFFFFFF) : Color(hex: 0x000000) }
 

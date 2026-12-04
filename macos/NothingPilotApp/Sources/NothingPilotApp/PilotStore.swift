@@ -18,6 +18,14 @@ public enum CockpitScreen: Equatable {
     case pairing
 }
 
+public enum AppAppearanceMode: String, CaseIterable, Identifiable {
+    case auto = "AUTO"
+    case dark = "DARK"
+    case light = "LIGHT"
+
+    public var id: String { rawValue }
+}
+
 public enum EarbudAudioMode: String, CaseIterable, Identifiable {
     case silent = "SILENT"
     case earcons = "SOUNDS"
@@ -33,10 +41,23 @@ public final class PilotStore {
     public var deviceState = NothingDeviceState()
     public var useSimulator = false
 
-    // UI state (Nothing Design System v3.0 — Dark & Light both first-class)
-    public var isDarkMode = true {
-        didSet { UserDefaults.standard.set(isDarkMode, forKey: "np_dark") }
+    // UI state (Nothing Design System v3.0 — follows system appearance by default)
+    public var appearanceMode: AppAppearanceMode = .auto {
+        didSet { UserDefaults.standard.set(appearanceMode.rawValue, forKey: "np_appearance_mode") }
     }
+    public var isDarkMode: Bool {
+        switch appearanceMode {
+        case .dark: return true
+        case .light: return false
+        case .auto:
+            let best = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua])
+            return best != .aqua
+        }
+    }
+    public var claudeHookSetupMessage: String? = nil
+    public var focusPinnedSteerTrigger: Int = 0
+    public var isHoldingKeyboardApprove: Bool = false
+    private var keyboardHoldWorkItem: DispatchWorkItem?
     public var isExpanded = false {
         didSet {
             media.isNotchExpanded = isExpanded
@@ -207,7 +228,12 @@ public final class PilotStore {
 
         // Restore persisted user preferences
         let defaults = UserDefaults.standard
-        if defaults.object(forKey: "np_dark") != nil { self.isDarkMode = defaults.bool(forKey: "np_dark") }
+        if let rawAppearance = defaults.string(forKey: "np_appearance_mode"),
+           let parsedAppearance = AppAppearanceMode(rawValue: rawAppearance) {
+            self.appearanceMode = parsedAppearance
+        } else if defaults.object(forKey: "np_dark") != nil {
+            self.appearanceMode = defaults.bool(forKey: "np_dark") ? .dark : .light
+        }
         if defaults.object(forKey: "np_autohide") != nil { self.autoHideNotch = defaults.bool(forKey: "np_autohide") }
         if defaults.object(forKey: "np_miclock") != nil { self.micLockEnabled = defaults.bool(forKey: "np_miclock") }
         if defaults.object(forKey: "np_earbuds_only") != nil { self.onlySpeakInEarbuds = defaults.bool(forKey: "np_earbuds_only") }
@@ -294,6 +320,77 @@ public final class PilotStore {
             }
         }
         agentServer.setPresence(presenceState)
+    }
+
+    public func openBluetoothSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    public func installClaudeCodeHooks() {
+        var candidates: [String] = []
+        if let resURL = Bundle.main.resourceURL {
+            candidates.append(resURL.appendingPathComponent("tools/install-claude-hooks.sh").path)
+        }
+        candidates.append(FileManager.default.currentDirectoryPath + "/tools/install-claude-hooks.sh")
+        guard let scriptPath = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
+            claudeHookSetupMessage = "Could not find tools/install-claude-hooks.sh"
+            return
+        }
+        claudeHookSetupMessage = "Installing Claude Code hooks..."
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+            proc.arguments = ["bash", scriptPath]
+            let outPipe = Pipe()
+            let errPipe = Pipe()
+            proc.standardOutput = outPipe
+            proc.standardError = errPipe
+            do {
+                try proc.run()
+                proc.waitUntilExit()
+                let outText = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                let errText = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                let msg: String
+                if proc.terminationStatus == 0 {
+                    msg = outText.split(separator: "\n").last.map(String.init) ?? "Claude Code hooks installed."
+                } else {
+                    msg = errText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? "Install failed (exit \(proc.terminationStatus))."
+                        : errText.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                Task { @MainActor [weak self] in
+                    self?.claudeHookSetupMessage = msg
+                    self?.refreshSystemDiscovery()
+                }
+            } catch {
+                Task { @MainActor [weak self] in
+                    self?.claudeHookSetupMessage = "Failed to run installer: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    public func startKeyboardApproveHold(for approval: PendingApproval) {
+        guard !isHoldingKeyboardApprove else { return }
+        isHoldingKeyboardApprove = true
+        keyboardHoldWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.isHoldingKeyboardApprove else { return }
+                self.isHoldingKeyboardApprove = false
+                self.approve(approval.id, by: "keyboard")
+            }
+        }
+        keyboardHoldWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: item)
+    }
+
+    public func cancelKeyboardApproveHold() {
+        keyboardHoldWorkItem?.cancel()
+        keyboardHoldWorkItem = nil
+        isHoldingKeyboardApprove = false
     }
 
     // MARK: - Pairing View Actions
@@ -552,7 +649,7 @@ public final class PilotStore {
     /// Persist key preferences whenever toggled from UI.
     public func savePreferences() {
         let d = UserDefaults.standard
-        d.set(isDarkMode, forKey: "np_dark")
+        d.set(appearanceMode.rawValue, forKey: "np_appearance_mode")
         d.set(autoHideNotch, forKey: "np_autohide")
         d.set(micLockEnabled, forKey: "np_miclock")
         d.set(onlySpeakInEarbuds, forKey: "np_earbuds_only")

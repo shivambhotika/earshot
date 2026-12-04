@@ -47,6 +47,13 @@ if [ -f "$APP_ROOT/../../tools/kokoro-speak.py" ]; then
   mkdir -p "$APP_BUNDLE/Contents/Resources/tools"
   cp "$APP_ROOT/../../tools/kokoro-speak.py" "$APP_BUNDLE/Contents/Resources/tools/kokoro-speak.py"
 fi
+for script in install-claude-hooks.sh claude-hook.sh; do
+  if [ -f "$APP_ROOT/../../tools/$script" ]; then
+    mkdir -p "$APP_BUNDLE/Contents/Resources/tools"
+    cp "$APP_ROOT/../../tools/$script" "$APP_BUNDLE/Contents/Resources/tools/$script"
+    chmod +x "$APP_BUNDLE/Contents/Resources/tools/$script"
+  fi
+done
 
 # Ad-hoc sign so macOS TCC Bluetooth permission sticks cleanly across launches
 codesign --force --deep --sign - "$APP_BUNDLE"
