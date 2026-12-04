@@ -154,6 +154,21 @@ public struct NotchCockpitView: View {
                             if let q = store.agentSnapshot.pendingQuestions.first {
                                 pendingQuestionCard(q)
                             }
+                            if let recap = store.returnToDeskRecap {
+                                HStack(spacing: 8) {
+                                    Text(recap)
+                                        .font(NothingType.body(11, weight: .medium))
+                                        .foregroundStyle(p.textPrimary)
+                                    Spacer()
+                                    Button("×") { store.returnToDeskRecap = nil }
+                                        .font(NothingType.label(10))
+                                        .foregroundStyle(p.textSecondary)
+                                        .buttonStyle(.plain)
+                                }
+                                .padding(8)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
+                            }
                             switch store.selectedTab {
                             case .agents: pilotTab
                             case .nothingX: budsTab
@@ -1317,6 +1332,18 @@ public struct NotchCockpitView: View {
                     ForEach([2.0, 2.5, 3.5], id: \.self) { sec in
                         modeSegment(String(format: "%.1fS", sec), active: store.voiceSilenceSeconds == sec) {
                             store.voiceSilenceSeconds = sec
+                        }
+                    }
+                }
+
+                HStack(spacing: 6) {
+                    Text("AWAY AFTER")
+                        .font(NothingType.label(8))
+                        .foregroundStyle(p.textSecondary)
+                        .frame(width: 112, alignment: .leading)
+                    ForEach([2, 5, 10], id: \.self) { mins in
+                        modeSegment("\(mins) MIN", active: store.awayAfterMinutes == mins) {
+                            store.awayAfterMinutes = mins
                         }
                     }
                 }

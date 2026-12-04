@@ -147,7 +147,13 @@ public final class PilotStore {
     public var forcePhoneMode = false {
         didSet { UserDefaults.standard.set(forcePhoneMode, forKey: "np_force_phone") }
     }
+    public var awayAfterMinutes: Int = 5 {
+        didSet { UserDefaults.standard.set(awayAfterMinutes, forKey: "np_away_minutes") }
+    }
     public var presenceState: PresenceState = .atDesk
+    public var presenceReason: String = "At desk"
+    public var returnToDeskRecap: String? = nil
+    private var presenceTracker = PresenceTransitionTracker(initial: .atDesk)
 
     // Live On-Device Speech-to-Text (Apple SFSpeechRecognizer — 0 MB extra download)
     public var isListeningVoice = false
@@ -353,6 +359,8 @@ public final class PilotStore {
         if let saved = UserDefaults.standard.array(forKey: "np_meeting_cals") as? [String] {
             self.meetingConfig.selectedCalendarIDs = Set(saved)
         }
+        let savedAway = UserDefaults.standard.integer(forKey: "np_away_minutes")
+        if [2, 5, 10].contains(savedAway) { self.awayAfterMinutes = savedAway }
         self.meetingConfig.ignoreAllDay = UserDefaults.standard.object(forKey: "np_meeting_ignore_allday") as? Bool ?? true
         self.meetingConfig.ignoreDeclined = UserDefaults.standard.object(forKey: "np_meeting_ignore_declined") as? Bool ?? true
         self.meetingConfig.treatFreeAsNotMeeting = UserDefaults.standard.object(forKey: "np_meeting_ignore_free") as? Bool ?? true
@@ -386,13 +394,33 @@ public final class PilotStore {
         presenceTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                let nextPresence = PresenceDetector.evaluate(
-                    earbudsConnectedToMac: self.deviceState.isConnected,
-                    forcePhoneMode: self.forcePhoneMode
-                )
-                if nextPresence != self.presenceState {
-                    self.presenceState = nextPresence
-                    self.agentServer.setPresence(nextPresence)
+                let bothCharging = (self.deviceState.battery.left?.isCharging == true) && (self.deviceState.battery.right?.isCharging == true)
+                let budsInCase = !self.deviceState.isConnected || bothCharging
+                let phoneSeenRecently: Bool = {
+                    guard let last = self.agentSnapshot.lastPairedDevice?.lastSeenAt else { return false }
+                    return Date().timeIntervalSince(last) < 60
+                }()
+                let decision = PresenceEngine.evaluate(PresenceSignals(
+                    isScreenLocked: PresenceDetector.isScreenLocked(),
+                    idleSeconds: PresenceDetector.systemIdleSeconds(),
+                    budsInCase: budsInCase,
+                    bothBudsNotWorn: false,
+                    bothBudsNotWornSeconds: 0,
+                    isInMeeting: self.meetingMode.isQuiet,
+                    manualAwayOverride: self.forcePhoneMode,
+                    awayAfterMinutes: self.awayAfterMinutes,
+                    phoneSeenRecently: phoneSeenRecently
+                ))
+                self.presenceReason = decision.reason
+                if decision.state != self.presenceState {
+                    self.presenceState = decision.state
+                    self.agentServer.setPresence(decision.state)
+                }
+                if let recap = self.presenceTracker.update(to: decision.state, pendingNow: self.agentSnapshot.pendingApprovals.count) {
+                    self.returnToDeskRecap = recap
+                    if self.canPlayEarbudAudio && !self.meetingMode.isQuiet && self.audioMode == .fullTTS {
+                        self.tts.speakNow(recap, interrupt: false)
+                    }
                 }
                 self.refreshLANAddress()
                 self.recomputeMeetingMode()
@@ -1174,6 +1202,7 @@ public final class PilotStore {
                     self.agentSnapshot = snap
                     self.refreshPinnedApprovalTimestamp()
                 case .approvalRequested(let approval):
+                    self.presenceTracker.recordApproval()
                     if self.activeScreen == .pairing {
                         self.activeScreen = .main
                         self.pairingStatusOverride = nil
@@ -1197,6 +1226,7 @@ public final class PilotStore {
                 case .approvalResolved:
                     self.activePinchApprovalID = nil
                 case .agentCompleted(let agent, let repo, let summary, let duration):
+                    self.presenceTracker.recordCompleted()
                     self.historyStore.append(HistoryEventRecord(
                         sessionID: "\(agent)-\(repo)",
                         agentName: agent,

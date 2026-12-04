@@ -157,6 +157,9 @@
 ### D-028: Phase 4 — Local Calendar Awareness (`EventKit` + `MeetingPolicy`) (2026-12-05)
 - **Calendar & Meeting Policy:** Added `NSCalendarsFullAccessUsageDescription` to `Info.plist`, pure `MeetingPolicy` in `AudioEngine` (`.free`, `.inMeeting`, `.preMeetingWarning`, `.postMeetingRecap`, `.betweenMeetings`, `.backToBack` with exhaustive unit tests for all-day, declined, free/busy, overlapping, midnight rollover, and call-without-event), and local in-memory `CalendarMonitor` (`EKEventStore.requestFullAccessToEvents` only when `MEETING AWARE` is toggled on, refreshed on `EKEventStoreChanged` + 5m timer). Exposed in Notch UI & `pilot status`.
 
+### D-029: Phase 5 — Pure Local `PresenceEngine` & Return-to-Desk Recap (2026-12-05)
+- **Presence Engine:** Added pure `PresenceEngine` & `PresenceTransitionTracker` in `AgentBridge` evaluating strictly local signals (manual away > screen lock > verified both-buds-not-worn 30s > buds-in-case + 2m idle > configurable `AWAY AFTER` 2/5/10 min idle > at desk), plus return-to-desk recap banner + spoken recap when work completed or approvals arrived while away.
+
 ---
 
 ## Open Items / Blockers

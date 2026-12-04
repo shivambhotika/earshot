@@ -402,4 +402,47 @@ final class AgentBridgeTests: XCTestCase {
         XCTAssertEqual(screenAns?.choice, "No")
         XCTAssertEqual(screenAns?.answeredBy, "mac")
     }
+
+    func testPresenceEnginePriorityRulesAndReturnRecap() {
+        // 1. Default -> AT DESK
+        XCTAssertEqual(PresenceEngine.evaluate(PresenceSignals()).state, .atDesk)
+
+        // 2. Manual override wins
+        let manual = PresenceEngine.evaluate(PresenceSignals(manualAwayOverride: true))
+        XCTAssertEqual(manual.state, .afk)
+        XCTAssertEqual(manual.reason, "Manual away")
+
+        // 3. Screen locked -> AWAY
+        let locked = PresenceEngine.evaluate(PresenceSignals(isScreenLocked: true))
+        XCTAssertEqual(locked.state, .afk)
+        XCTAssertEqual(locked.reason, "Screen locked")
+
+        // 4. Both buds not worn for >= 30s -> AWAY (below 30s -> AT DESK)
+        XCTAssertEqual(PresenceEngine.evaluate(PresenceSignals(bothBudsNotWorn: true, bothBudsNotWornSeconds: 20)).state, .atDesk)
+        let notWorn = PresenceEngine.evaluate(PresenceSignals(bothBudsNotWorn: true, bothBudsNotWornSeconds: 30))
+        XCTAssertEqual(notWorn.state, .afk)
+        XCTAssertEqual(notWorn.reason, "Buds not worn")
+
+        // 5. Buds in case + idle >= 2m -> AWAY (below 2m -> AT DESK)
+        XCTAssertEqual(PresenceEngine.evaluate(PresenceSignals(idleSeconds: 90, budsInCase: true)).state, .atDesk)
+        let inCase = PresenceEngine.evaluate(PresenceSignals(idleSeconds: 120, budsInCase: true))
+        XCTAssertEqual(inCase.state, .afk)
+        XCTAssertEqual(inCase.reason, "Buds in case")
+
+        // 6. Idle >= awayAfterMinutes -> AWAY
+        XCTAssertEqual(PresenceEngine.evaluate(PresenceSignals(idleSeconds: 119, awayAfterMinutes: 2)).state, .atDesk)
+        XCTAssertEqual(PresenceEngine.evaluate(PresenceSignals(idleSeconds: 120, awayAfterMinutes: 2)).state, .afk)
+
+        // 7. Return-to-desk recap fires only when something happened while away
+        var tracker = PresenceTransitionTracker(initial: .atDesk)
+        XCTAssertNil(tracker.update(to: .afk, pendingNow: 0))
+        tracker.recordCompleted()
+        tracker.recordCompleted()
+        tracker.recordApproval()
+        let recap = tracker.update(to: .atDesk, pendingNow: 1)
+        XCTAssertEqual(recap, "Welcome back — 2 finished, 1 waiting for approval.")
+        // Second return with nothing happening -> nil
+        _ = tracker.update(to: .afk, pendingNow: 0)
+        XCTAssertNil(tracker.update(to: .atDesk, pendingNow: 0))
+    }
 }
