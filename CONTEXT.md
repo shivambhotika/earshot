@@ -40,14 +40,18 @@
 ### D-006: Presence-Aware Mobile Handoff & Zero-Cost E2EE Transport (2026-12-04)
 - **Decision:** Mac and Phone never double-notify. Presence detection (Mac lock/idle + earbud Bluetooth link) hands off alerts to the Mobile Companion when AFK. Pairing uses QR-exchanged `X25519` / `AES-256-GCM` keys (no login/accounts). Transport uses Bonjour local Wi-Fi first, with an E2EE Cloudflare Worker relay (free tier) or optional Tailscale direct tunnel when away from Wi-Fi.
 
+### D-007: Issue Tracking Fallback to GitHub Issues (2026-12-04)
+- **Decision:** Linear plugin is unavailable for the user right now, so we will track all 3 phases, epics, and issues (`NP-1`–`NP-28`) via **GitHub Milestones & Issues** (using `/opt/homebrew/bin/gh`) plus `CONTEXT.md`.
+- **Rationale:** Zero extra setup once `gh` is re-authenticated, keeps code + commits + issues tightly linked in one place.
+
 ---
 
 ## Open Items / Blockers
-- [ ] **Linear Integration:** Linear plugin (`antigravity-plugins-partners/plugin/linear`) needs to be installed by the user before we can create the Linear project and issues automatically.
-- [ ] **GitHub Remote:** `gh` CLI is not installed yet; need either a GitHub repo URL from the user (to `git remote add origin`) or `gh` CLI installed to create and push the repo.
+- [ ] **GitHub Auth:** `/opt/homebrew/bin/gh` is installed (`v2.97.0`), but the token for `shivambhotika` is expired/invalid. Needs `gh auth login -h github.com` to create the `nothing-pilot` repo, push `main`, and seed GitHub Milestones & Issues.
 - [ ] **User Device Confirmation:** Confirm which physical Nothing/CMF device(s) the user has on hand for live Phase 1 hardware testing.
 
 ---
 
 ## Change Log
 - **2026-12-04:** Initialized `nothing-pilot` repo, created `AGENTS.md`, `CONTEXT.md`, and comprehensive 3-phase `SPEC.md`.
+- **2026-12-04:** Verified `/opt/homebrew/bin/gh` (needs `gh auth login`), switched issue tracking plan from Linear to GitHub Milestones & Issues (`D-007`).
