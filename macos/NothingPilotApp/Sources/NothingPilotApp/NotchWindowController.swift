@@ -9,49 +9,51 @@ public struct NotchGeometry: Equatable, Sendable {
 
     public static func current(for screen: NSScreen? = NSScreen.main ?? NSScreen.screens.first) -> NotchGeometry {
         guard let screen else {
-            return NotchGeometry(hasHardwareNotch: false, notchHeight: 0, cutoutWidth: 0)
+            return NotchGeometry(hasHardwareNotch: false, notchHeight: 34, cutoutWidth: 0)
         }
         let topInset = screen.safeAreaInsets.top
         guard topInset > 0 else {
-            return NotchGeometry(hasHardwareNotch: false, notchHeight: 0, cutoutWidth: 0)
+            return NotchGeometry(hasHardwareNotch: false, notchHeight: 34, cutoutWidth: 0)
         }
         let leftWidth = screen.auxiliaryTopLeftArea?.width ?? 0
         let rightWidth = screen.auxiliaryTopRightArea?.width ?? 0
-        let cutout = max(160, screen.frame.width - leftWidth - rightWidth)
+        let cutout = max(172, screen.frame.width - leftWidth - rightWidth)
         return NotchGeometry(hasHardwareNotch: true, notchHeight: topInset, cutoutWidth: cutout)
     }
 }
 
-/// Borderless, flat NSPanel anchored flush to the MacBook notch.
-/// Leaves exact clearance around the hardware camera cutout in both Dormant Pill and Expanded Cockpit states.
+/// Borderless, flat NSPanel anchored flush to the MacBook hardware notch.
+/// Uses a fixed-width top canvas during expansion for fluid, zero-jitter animation + click-outside collapse.
 @MainActor
 public final class NotchWindowController {
     private let panel: NSPanel
     private let store: PilotStore
     private let geometry: NotchGeometry
+    private var outsideClickMonitor: Any?
 
     private var collapsedSize: NSSize {
         if geometry.hasHardwareNotch {
-            // Left wing (82pt) + hardware camera cutout + Right wing (82pt)
-            return NSSize(width: geometry.cutoutWidth + 164, height: max(32, geometry.notchHeight))
+            return NSSize(width: geometry.cutoutWidth + 196, height: max(34, geometry.notchHeight))
         }
-        return NSSize(width: 260, height: 34)
+        return NSSize(width: 280, height: 34)
     }
 
     private var expandedSize: NSSize {
-        NSSize(width: 460, height: 430 + (geometry.hasHardwareNotch ? geometry.notchHeight : 0))
+        // Wide enough so Left Wing (PILOT/BUDS/VOICE) + Camera Cutout + Right Wing (Icons) sit on ONE flush top row!
+        let width: CGFloat = geometry.hasHardwareNotch ? max(560, geometry.cutoutWidth + 360) : 500
+        return NSSize(width: width, height: 420)
     }
 
     public init(store: PilotStore) {
         self.store = store
         self.geometry = NotchGeometry.current()
 
-        let initialSize = geometry.hasHardwareNotch
-            ? NSSize(width: geometry.cutoutWidth + 164, height: max(32, geometry.notchHeight))
-            : NSSize(width: 260, height: 34)
+        let startSize = geometry.hasHardwareNotch
+            ? NSSize(width: geometry.cutoutWidth + 196, height: max(34, geometry.notchHeight))
+            : NSSize(width: 280, height: 34)
 
         let panel = NSPanel(
-            contentRect: NSRect(origin: .zero, size: initialSize),
+            contentRect: NSRect(origin: .zero, size: startSize),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -69,8 +71,9 @@ public final class NotchWindowController {
         let rootView = NotchCockpitView(
             store: store,
             geometry: geometry,
+            expandedWidth: expandedSize.width,
             onExpandChanged: { [weak self] expanded in
-                self?.resize(expanded: expanded)
+                self?.setExpanded(expanded)
             }
         )
         panel.contentView = NSHostingView(rootView: rootView)
@@ -82,13 +85,42 @@ public final class NotchWindowController {
     }
 
     public func toggleExpanded() {
-        store.isExpanded.toggle()
-        resize(expanded: store.isExpanded)
+        setExpanded(!store.isExpanded)
     }
 
-    public func resize(expanded: Bool) {
-        let targetSize = expanded ? expandedSize : collapsedSize
-        positionPanel(size: targetSize, animated: true)
+    public func setExpanded(_ expanded: Bool) {
+        store.isExpanded = expanded
+        if expanded {
+            positionPanel(size: expandedSize, animated: false)
+            installOutsideClickMonitor()
+        } else {
+            removeOutsideClickMonitor()
+            // Let SwiftUI collapse animation finish smoothly before shrinking the hit-test window
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) { [weak self] in
+                guard let self, !self.store.isExpanded else { return }
+                self.positionPanel(size: self.collapsedSize, animated: false)
+            }
+        }
+    }
+
+    private func installOutsideClickMonitor() {
+        removeOutsideClickMonitor()
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.store.isExpanded else { return }
+                let mouseLoc = NSEvent.mouseLocation
+                if !self.panel.frame.contains(mouseLoc) {
+                    self.setExpanded(false)
+                }
+            }
+        }
+    }
+
+    private func removeOutsideClickMonitor() {
+        if let monitor = outsideClickMonitor {
+            NSEvent.removeMonitor(monitor)
+            outsideClickMonitor = nil
+        }
     }
 
     private func positionPanel(size: NSSize, animated: Bool) {
@@ -97,15 +129,6 @@ public final class NotchWindowController {
         let x = frame.midX - (size.width / 2.0)
         let y = frame.maxY - size.height
         let targetRect = NSRect(x: x, y: y, width: size.width, height: size.height)
-
-        if animated {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.20
-                ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1.0)
-                panel.animator().setFrame(targetRect, display: true)
-            }
-        } else {
-            panel.setFrame(targetRect, display: true)
-        }
+        panel.setFrame(targetRect, display: true, animate: animated)
     }
 }

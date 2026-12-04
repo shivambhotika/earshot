@@ -77,6 +77,11 @@
 - **QR in Nothing X Tab:** Moved `phonePairingCard` directly into the `NOTHING X` hardware tab so all device + phone pairing controls live together.
 - **Universal Multi-Agent Architecture:** Built zero-dependency stdio MCP server (`tools/nothing-pilot-mcp.py`), universal auto-detector/installer (`tools/pilot-setup.sh` supporting Claude Code, Codex, Gemini/Antigravity, Cursor), and cloud webhook endpoint (`POST /webhook/:source/:deviceID` in `relay/worker.js` for Devin & CI agents).
 
+### D-013: True Around-the-Notch Bezel Layout, Fluid Animation, Crisp Naming & Live Media Bar (2026-12-05)
+- **True Around-the-Notch Geometry:** Added `NotchBezelShape` with concave top ears curving seamlessly from the screen bezel. Expanded top bar (`560pt` wide) sits directly **ON the physical camera notch row** (Left = `PILOT | BUDS | VOICE` tabs, Center = physical camera cutout, Right = monoline icons for `mic`, `sun.max`/`moon`, `chevron.up`), eliminating all wasted space below the notch.
+- **Fluid Motion + Click-Outside Collapse:** Single-canvas SwiftUI cubic-bezier animation (`0.22, 1.0, 0.36, 1.0`, `240ms`) + global outside-click monitor so clicking anywhere on the desktop collapses the Notch smoothly.
+- **Live Media Player + Per-App Volume (`MediaControlManager.swift`):** Polls Spotify & Apple Music natively for track, artist, album artwork thumbnail (shown in both Dormant Pill left wing and persistent Expanded Now Playing bar), Prev/Play-Pause/Next controls, and **app-specific media volume + mute toggle** (adjusting only Spotify/Music without touching system or TTS volume).
+
 ---
 
 ## Open Items / Blockers

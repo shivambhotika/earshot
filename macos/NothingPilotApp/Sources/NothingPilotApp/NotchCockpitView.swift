@@ -4,13 +4,57 @@ import NothingProtocol
 import AgentBridge
 import AudioEngine
 
-/// MacBook Notch Cockpit redesigned strictly with Nothing Design System v3.0:
-/// - OLED Dark (#000000) & Printed Paper Light (#F5F5F5)
-/// - Three-Layer asymmetric hierarchy (oversized display metric, tight body, ALL CAPS mono labels)
-/// - Zero gradients, zero shadows, zero spring/bounce, max 16px radius, red #D71921 ONLY for urgent signals.
+/// True macOS Notch shape with smooth concave top ears curving seamlessly out of the top bezel.
+public struct NotchBezelShape: Shape {
+    var topEarRadius: CGFloat = 10
+    var bottomRadius: CGFloat = 16
+
+    public var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(topEarRadius, bottomRadius) }
+        set {
+            topEarRadius = newValue.first
+            bottomRadius = newValue.second
+        }
+    }
+
+    public func path(in rect: CGRect) -> Path {
+        let ear = min(topEarRadius, rect.width / 6)
+        let bot = min(bottomRadius, rect.height / 2)
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        // Concave left ear
+        p.addQuadCurve(
+            to: CGPoint(x: rect.minX + ear, y: rect.minY + ear),
+            control: CGPoint(x: rect.minX + ear, y: rect.minY)
+        )
+        p.addLine(to: CGPoint(x: rect.minX + ear, y: rect.maxY - bot))
+        // Bottom-left rounded corner
+        p.addQuadCurve(
+            to: CGPoint(x: rect.minX + ear + bot, y: rect.maxY),
+            control: CGPoint(x: rect.minX + ear, y: rect.maxY)
+        )
+        p.addLine(to: CGPoint(x: rect.maxX - ear - bot, y: rect.maxY))
+        // Bottom-right rounded corner
+        p.addQuadCurve(
+            to: CGPoint(x: rect.maxX - ear, y: rect.maxY - bot),
+            control: CGPoint(x: rect.maxX - ear, y: rect.maxY)
+        )
+        p.addLine(to: CGPoint(x: rect.maxX - ear, y: rect.minY + ear))
+        // Concave right ear
+        p.addQuadCurve(
+            to: CGPoint(x: rect.maxX, y: rect.minY),
+            control: CGPoint(x: rect.maxX - ear, y: rect.minY)
+        )
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// MacBook Notch Cockpit — Nothing Design System v3.0 + True Around-the-Notch Layout + Live Media Bar.
 public struct NotchCockpitView: View {
     @Bindable var store: PilotStore
     let geometry: NotchGeometry
+    let expandedWidth: CGFloat
     let onExpandChanged: (Bool) -> Void
 
     @State private var steerDrafts: [String: String] = [:]
@@ -19,47 +63,114 @@ public struct NotchCockpitView: View {
     @State private var isRingingRight = false
 
     private var p: NothingPalette { store.palette }
-
-    public var body: some View {
-        ZStack(alignment: .top) {
-            if store.isExpanded {
-                expandedCockpit
-                    .transition(.opacity)
-            } else {
-                dormantPill
-                    .transition(.opacity)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(.easeOut(duration: 0.18), value: store.isExpanded)
+    private var topBarHeight: CGFloat { max(34, geometry.notchHeight) }
+    private var collapsedWidth: CGFloat {
+        geometry.hasHardwareNotch ? geometry.cutoutWidth + 196 : 280
     }
 
-    // MARK: - Dormant Notch Pill (Wraps cleanly around left & right wings of the hardware camera notch)
-
-    private var dormantPill: some View {
+    public var body: some View {
+        let currentWidth = store.isExpanded ? expandedWidth : collapsedWidth
+        let currentHeight: CGFloat = store.isExpanded ? 420 : topBarHeight
         let pendingCount = store.agentSnapshot.pendingApprovals.count
-        let pillWidth = geometry.hasHardwareNotch ? geometry.cutoutWidth + 164 : 260
-        let pillHeight = geometry.hasHardwareNotch ? max(32, geometry.notchHeight) : 34
-        return HStack(spacing: 0) {
-            // Left wing (strictly left of camera cutout)
-            HStack(spacing: 6) {
-                Circle()
-                    .fill(pendingCount > 0 ? p.accent : p.success)
-                    .frame(width: 6, height: 6)
-                Text(pendingCount > 0 ? String(format: "%02d REQ", pendingCount) : "PILOT")
-                    .font(NothingType.label(10, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(pendingCount > 0 ? p.accent : p.textDisplay)
+
+        VStack(spacing: 0) {
+            if store.isExpanded {
+                // Top bar sits DIRECTLY LEFT & RIGHT of the physical camera cutout (ZERO wasted vertical space!)
+                expandedTopBar
+                    .frame(height: topBarHeight)
+
+                Rectangle().fill(p.border).frame(height: 1)
+
+                // Main Content
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        switch store.selectedTab {
+                        case .agents: pilotTab
+                        case .nothingX: budsTab
+                        case .audio: voiceTab
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 14)
+                }
+
+                // Persistent Live Media Bar (Spotify / Apple Music thumbnail + controls + app-specific volume)
+                if store.media.state.hasMedia {
+                    Rectangle().fill(p.border).frame(height: 1)
+                    nowPlayingBar
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 10)
+                        .background(p.surface)
+                }
+            } else {
+                dormantPillContent
+                    .frame(height: topBarHeight)
             }
-            .frame(width: geometry.hasHardwareNotch ? 82 : nil, alignment: .leading)
+        }
+        .frame(width: currentWidth, height: currentHeight, alignment: .top)
+        .background(
+            ZStack {
+                p.black
+                if store.isExpanded {
+                    DotMatrixBackground(dotColor: p.border)
+                }
+            }
+        )
+        .clipShape(NotchBezelShape(topEarRadius: store.isExpanded ? 12 : 8, bottomRadius: store.isExpanded ? 16 : 12))
+        .overlay(
+            NotchBezelShape(topEarRadius: store.isExpanded ? 12 : 8, bottomRadius: store.isExpanded ? 16 : 12)
+                .stroke(pendingCount > 0 ? p.accent : p.borderVisible, lineWidth: 1)
+        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.24), value: store.isExpanded)
+    }
+
+    // MARK: - Dormant Pill (Wraps seamlessly around left & right of camera notch)
+
+    private var dormantPillContent: some View {
+        let pendingCount = store.agentSnapshot.pendingApprovals.count
+        let wingWidth: CGFloat = geometry.hasHardwareNotch ? 86 : 112
+
+        return HStack(spacing: 0) {
+            // Left Wing: Urgent approval count OR mini album thumbnail + PILOT
+            HStack(spacing: 6) {
+                if pendingCount > 0 {
+                    Circle().fill(p.accent).frame(width: 6, height: 6)
+                    Text(String(format: "%02d REQ", pendingCount))
+                        .font(NothingType.label(10, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(p.accent)
+                } else if store.media.state.hasMedia, let url = store.media.state.artworkURL {
+                    AsyncImage(url: url) { img in
+                        img.resizable().scaledToFill()
+                    } placeholder: {
+                        Rectangle().fill(p.surfaceRaised)
+                    }
+                    .frame(width: 18, height: 18)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(p.borderVisible, lineWidth: 0.5))
+
+                    Text(store.media.state.isPlaying ? "PLAY" : "PAUSED")
+                        .font(NothingType.label(9))
+                        .tracking(0.6)
+                        .foregroundStyle(p.textPrimary)
+                } else {
+                    Circle().fill(p.success).frame(width: 6, height: 6)
+                    Text("PILOT")
+                        .font(NothingType.label(10, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(p.textDisplay)
+                }
+            }
+            .frame(width: wingWidth, alignment: .leading)
 
             if geometry.hasHardwareNotch {
                 Spacer().frame(width: geometry.cutoutWidth)
             } else {
-                Spacer(minLength: 24)
+                Spacer(minLength: 16)
             }
 
-            // Right wing (strictly right of camera cutout)
+            // Right Wing: ANC + Live Battery %
             HStack(spacing: 6) {
                 Text(ancShortCode)
                     .font(NothingType.label(9))
@@ -76,169 +187,201 @@ public struct NotchCockpitView: View {
                         .foregroundStyle(p.textDisabled)
                 }
             }
-            .frame(width: geometry.hasHardwareNotch ? 82 : nil, alignment: .trailing)
+            .frame(width: wingWidth, alignment: .trailing)
         }
-        .padding(.horizontal, 12)
-        .frame(width: pillWidth, height: pillHeight)
-        .background(
-            UnevenRoundedRectangle(
-                topLeadingRadius: 0,
-                bottomLeadingRadius: 14,
-                bottomTrailingRadius: 14,
-                topTrailingRadius: 0
-            )
-            .fill(p.black)
-            .overlay(
-                UnevenRoundedRectangle(
-                    topLeadingRadius: 0,
-                    bottomLeadingRadius: 14,
-                    bottomTrailingRadius: 14,
-                    topTrailingRadius: 0
-                )
-                .stroke(pendingCount > 0 ? p.accent : p.borderVisible, lineWidth: 1)
-            )
-        )
+        .padding(.horizontal, 16)
         .contentShape(Rectangle())
         .onTapGesture {
-            store.isExpanded = true
             onExpandChanged(true)
         }
     }
 
-    // MARK: - Expanded Cockpit (Clears hardware camera notch completely)
+    // MARK: - Expanded Top Bar (Sits ON the Notch Row — Left = Tabs, Center = Camera, Right = Icons)
 
-    private var expandedCockpit: some View {
-        let topClearance: CGFloat = geometry.hasHardwareNotch ? geometry.notchHeight + 8 : 14
-        let totalHeight: CGFloat = 430 + (geometry.hasHardwareNotch ? geometry.notchHeight : 0)
-        return VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                HStack(spacing: 2) {
-                    ForEach(CockpitTab.allCases) { tab in
-                        let active = store.selectedTab == tab
-                        Button {
-                            store.selectedTab = tab
-                        } label: {
-                            Text(tab.rawValue)
-                                .font(NothingType.label(10, weight: active ? .bold : .regular))
-                                .tracking(0.8)
-                                .foregroundStyle(active ? p.black : p.textSecondary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Capsule().fill(active ? p.textDisplay : Color.clear))
-                        }
-                        .buttonStyle(.plain)
+    private var expandedTopBar: some View {
+        HStack(spacing: 0) {
+            // Left of Camera Cutout: Clean 1-word tabs (PILOT • BUDS • VOICE)
+            HStack(spacing: 4) {
+                ForEach(CockpitTab.allCases) { tab in
+                    let active = store.selectedTab == tab
+                    Button {
+                        store.selectedTab = tab
+                    } label: {
+                        Text(tab.rawValue)
+                            .font(NothingType.label(10, weight: active ? .bold : .regular))
+                            .tracking(0.8)
+                            .foregroundStyle(active ? p.textDisplay : p.textSecondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .overlay(alignment: .bottom) {
+                                if active {
+                                    Rectangle()
+                                        .fill(p.textDisplay)
+                                        .frame(height: 1.5)
+                                }
+                            }
                     }
+                    .buttonStyle(.plain)
                 }
-                .padding(2)
-                .background(Capsule().fill(p.surface).overlay(Capsule().stroke(p.border, lineWidth: 1)))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
-                Spacer()
+            // Center: Exact physical camera cutout width (pure black — zero overlap!)
+            if geometry.hasHardwareNotch {
+                Spacer().frame(width: geometry.cutoutWidth)
+            }
 
-                Button {
+            // Right of Camera Cutout: Minimal Monoline Icon Controls
+            HStack(spacing: 12) {
+                iconButton(
+                    systemName: store.isListeningVoice ? "waveform" : "mic",
+                    tint: store.isListeningVoice ? p.accent : p.textSecondary,
+                    help: "On-Device Voice Steer (⌥⇧V)"
+                ) {
+                    store.toggleVoiceListening()
+                }
+
+                iconButton(
+                    systemName: store.isDarkMode ? "sun.max" : "moon",
+                    tint: p.textSecondary,
+                    help: store.isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"
+                ) {
                     store.isDarkMode.toggle()
-                } label: {
-                    Text(store.isDarkMode ? "LIGHT" : "DARK")
-                        .font(NothingType.label(9))
-                        .tracking(0.8)
-                        .foregroundStyle(p.textSecondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                 }
-                .buttonStyle(.plain)
 
-                Button {
-                    store.isExpanded = false
+                iconButton(
+                    systemName: "chevron.up",
+                    tint: p.textSecondary,
+                    help: "Collapse Notch (⌥⇧Space)"
+                ) {
                     onExpandChanged(false)
-                } label: {
-                    Image(systemName: "chevron.up")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(p.textSecondary)
-                        .frame(width: 24, height: 24)
-                        .overlay(Circle().stroke(p.borderVisible, lineWidth: 1))
                 }
-                .buttonStyle(.plain)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, topClearance)
-            .padding(.bottom, 12)
-
-            Rectangle().fill(p.border).frame(height: 1)
-
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 20) {
-                    switch store.selectedTab {
-                    case .agents: agentsTab
-                    case .nothingX: nothingXTab
-                    case .audio: audioAndAFKTab
-                    }
-                }
-                .padding(16)
-            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .frame(width: 460, height: totalHeight)
-        .background(
-            ZStack {
-                p.black
-                DotMatrixBackground(dotColor: p.border)
-            }
-            .clipShape(
-                UnevenRoundedRectangle(
-                    topLeadingRadius: 0,
-                    bottomLeadingRadius: 16,
-                    bottomTrailingRadius: 16,
-                    topTrailingRadius: 0
-                )
-            )
-            .overlay(
-                UnevenRoundedRectangle(
-                    topLeadingRadius: 0,
-                    bottomLeadingRadius: 16,
-                    bottomTrailingRadius: 16,
-                    topTrailingRadius: 0
-                )
-                .stroke(p.borderVisible, lineWidth: 1)
-            )
-        )
+        .padding(.horizontal, 22)
     }
 
-    // MARK: - Tab 1: Agents
+    // MARK: - Live Now Playing Bar (Thumbnail + Controls + App-Specific Media Volume)
 
-    private var agentsTab: some View {
+    private var nowPlayingBar: some View {
+        let media = store.media.state
+        return HStack(spacing: 12) {
+            // Album Artwork Thumbnail
+            Group {
+                if let url = media.artworkURL {
+                    AsyncImage(url: url) { img in
+                        img.resizable().scaledToFill()
+                    } placeholder: {
+                        Image(systemName: "music.note")
+                            .font(.system(size: 13))
+                            .foregroundStyle(p.textSecondary)
+                    }
+                } else {
+                    Image(systemName: "music.note")
+                        .font(.system(size: 13))
+                        .foregroundStyle(p.textSecondary)
+                }
+            }
+            .frame(width: 36, height: 36)
+            .background(p.surfaceRaised)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.borderVisible, lineWidth: 1))
+
+            // Track Info
+            VStack(alignment: .leading, spacing: 2) {
+                Text(media.title)
+                    .font(NothingType.body(12, weight: .medium))
+                    .foregroundStyle(p.textDisplay)
+                    .lineLimit(1)
+                Text("\(media.artist) • \(media.app.rawValue.uppercased())")
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.textSecondary)
+                    .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            // Transport Controls
+            HStack(spacing: 10) {
+                iconButton(systemName: "backward.end", tint: p.textPrimary, help: "Previous Track") {
+                    store.media.previousTrack()
+                }
+                iconButton(systemName: media.isPlaying ? "pause" : "play", tint: p.textDisplay, help: "Play / Pause") {
+                    store.media.playPause()
+                }
+                iconButton(systemName: "forward.end", tint: p.textPrimary, help: "Next Track") {
+                    store.media.nextTrack()
+                }
+            }
+
+            Rectangle().fill(p.borderVisible).frame(width: 1, height: 20)
+
+            // Media-Specific App Volume Toggle + Mechanical Slider
+            HStack(spacing: 6) {
+                iconButton(
+                    systemName: media.appVolume == 0 ? "speaker.slash" : "speaker.wave.2",
+                    tint: media.appVolume == 0 ? p.accent : p.textSecondary,
+                    help: "Mute/Unmute \(media.app.rawValue) Only"
+                ) {
+                    store.media.toggleMuteMedia()
+                }
+
+                Slider(
+                    value: Binding(
+                        get: { Double(store.media.state.appVolume) },
+                        set: { store.media.setAppVolume(Int($0)) }
+                    ),
+                    in: 0...100
+                )
+                .controlSize(.mini)
+                .tint(p.textDisplay)
+                .frame(width: 66)
+
+                Text("\(media.appVolume)")
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.textSecondary)
+                    .frame(width: 22, alignment: .trailing)
+            }
+        }
+    }
+
+    // MARK: - Tab 1: PILOT (Agents & Approvals)
+
+    private var pilotTab: some View {
         let pending = store.agentSnapshot.pendingApprovals
-        return VStack(alignment: .leading, spacing: 20) {
+        return VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text("PENDING APPROVALS")
                         .font(NothingType.label(10))
                         .tracking(1.0)
                         .foregroundStyle(p.textSecondary)
                     Text(String(format: "%02d", pending.count))
-                        .font(NothingType.display(48))
+                        .font(NothingType.display(44))
                         .foregroundStyle(pending.isEmpty ? p.textDisplay : p.accent)
                 }
 
                 Spacer()
 
-                VStack(alignment: .trailing, spacing: 6) {
+                VStack(alignment: .trailing, spacing: 5) {
                     metaRow("SESSIONS", "\(store.agentSnapshot.sessions.count)")
                     metaRow("PRESENCE", store.presenceState.rawValue)
-                    metaRow("STATUS", store.statusMessage)
+                    metaRow("BRIDGE", store.statusMessage)
                 }
             }
-            .padding(.bottom, 12)
+            .padding(.bottom, 10)
             .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
 
             if pending.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("[NO PENDING APPROVALS — AGENTS CLEAR]")
+                    Text("[NO PENDING APPROVALS — AGENTS RUNNING CLEAR]")
                         .font(NothingType.label(10))
                         .tracking(0.8)
                         .foregroundStyle(p.textDisabled)
 
                     HStack(spacing: 8) {
-                        actionPill("SIMULATE SAFE", filled: false) { store.simulateApproval(critical: false) }
-                        actionPill("SIMULATE CRITICAL", filled: false, isDanger: true) { store.simulateApproval(critical: true) }
+                        actionPill("TEST SAFE", filled: false) { store.simulateApproval(critical: false) }
+                        actionPill("TEST CRITICAL", filled: false, isDanger: true) { store.simulateApproval(critical: true) }
                     }
                 }
             } else {
@@ -280,7 +423,7 @@ public struct NotchCockpitView: View {
 
     private func approvalCard(_ item: PendingApproval) -> some View {
         let isCritical = item.riskTier == .critical
-        let isPinchLive = store.activePinchApprovalID == item.id
+        let isGestureLive = store.activePinchApprovalID == item.id
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("\(item.agentName.uppercased()) // \(item.repoName.uppercased())")
@@ -310,7 +453,7 @@ public struct NotchCockpitView: View {
                 .background(RoundedRectangle(cornerRadius: 6).fill(p.surfaceRaised))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.border, lineWidth: 1))
 
-            if isPinchLive {
+            if isGestureLive {
                 Text("[\(store.controlStyle.shortControlBadge)]")
                     .font(NothingType.label(9))
                     .foregroundStyle(p.success)
@@ -347,19 +490,19 @@ public struct NotchCockpitView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(isCritical ? p.accent : p.borderVisible, lineWidth: 1))
     }
 
-    // MARK: - Tab 2: Nothing X Hardware
+    // MARK: - Tab 2: BUDS (Nothing / CMF Hardware + Phone QR)
 
-    private var nothingXTab: some View {
-        VStack(alignment: .leading, spacing: 20) {
+    private var budsTab: some View {
+        VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(store.deviceState.deviceName?.uppercased() ?? "SCANNING HARDWARE")
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.deviceState.deviceName?.uppercased() ?? "SCANNING NOTHING / CMF")
                         .font(NothingType.label(10))
                         .tracking(1.0)
                         .foregroundStyle(p.textSecondary)
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
                         Text(store.deviceState.battery.lowestPrimaryLevel.map { "\($0)" } ?? "--")
-                            .font(NothingType.display(48))
+                            .font(NothingType.display(44))
                             .foregroundStyle(p.textDisplay)
                         Text("%")
                             .font(NothingType.label(12))
@@ -369,8 +512,8 @@ public struct NotchCockpitView: View {
 
                 Spacer()
 
-                VStack(alignment: .trailing, spacing: 6) {
-                    metaRow("TRANSPORT", store.useSimulator ? "SIMULATOR" : "RFCOMM")
+                VStack(alignment: .trailing, spacing: 5) {
+                    metaRow("INPUT", store.controlStyle.rawValue.uppercased())
                     metaRow("FIRMWARE", store.deviceState.firmwareVersion ?? "--")
                     Button("RECONNECT") { store.reconnect() }
                         .font(NothingType.label(9, weight: .bold))
@@ -379,7 +522,7 @@ public struct NotchCockpitView: View {
                         .buttonStyle(.plain)
                 }
             }
-            .padding(.bottom, 12)
+            .padding(.bottom, 10)
             .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
 
             if case .contention(_, let msg) = store.deviceState.connection {
@@ -389,14 +532,14 @@ public struct NotchCockpitView: View {
             }
 
             if store.deviceState.isConnected {
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     segmentedBattery("LEFT", store.deviceState.battery.left)
                     segmentedBattery("RIGHT", store.deviceState.battery.right)
                     segmentedBattery("CASE", store.deviceState.battery.caseUnit)
                 }
 
                 if let caps = store.deviceState.capabilities, caps.supportsANC || caps.supportsTransparency {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text("NOISE CONTROL")
                                 .font(NothingType.label(10))
@@ -426,7 +569,7 @@ public struct NotchCockpitView: View {
                 }
 
                 if let caps = store.deviceState.capabilities, caps.bassSteps > 0 {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text(caps.brand == .cmf ? "ULTRA BASS" : "BASS ENHANCE")
                                 .font(NothingType.label(10))
@@ -453,7 +596,7 @@ public struct NotchCockpitView: View {
                 }
 
                 if let caps = store.deviceState.capabilities {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 6) {
                         Text(caps.brand == .cmf ? "DIRAC / EQ PRESETS" : "EQUALIZER")
                             .font(NothingType.label(10))
                             .tracking(1.0)
@@ -488,10 +631,10 @@ public struct NotchCockpitView: View {
                 }
             }
 
-            // Phone Companion QR right at the top of Nothing X (zero scrolling needed)
+            // Phone Companion QR integrated right alongside Nothing hardware controls
             phonePairingCard
 
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 settingRow("MIC-LOCK (ANTI-HFP)", detail: store.lockedMicName, isOn: $store.micLockEnabled)
                 settingRow("CMF BUDS SIMULATOR", detail: "Hardware-free UI preview", isOn: Binding(
                     get: { store.useSimulator },
@@ -501,20 +644,20 @@ public struct NotchCockpitView: View {
         }
     }
 
-    // MARK: - Tab 3: Audio, Voice & Mobile AFK Pairing
+    // MARK: - Tab 3: VOICE (Models, Earcons, STT & Harnesses)
 
-    private var audioAndAFKTab: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 8) {
+    private var voiceTab: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("EARBUD SIGNALING MODE")
+                    Text("SIGNALING MODE")
                         .font(NothingType.label(10))
                         .tracking(1.0)
                         .foregroundStyle(p.textSecondary)
                     Spacer()
-                    Text("INPUT: \(store.controlStyle.rawValue.uppercased())")
-                        .font(NothingType.label(9))
-                        .foregroundStyle(p.textPrimary)
+                    Text("[\(store.controlStyle.shortControlBadge)]")
+                        .font(NothingType.label(8))
+                        .foregroundStyle(p.textDisabled)
                 }
                 HStack(spacing: 6) {
                     ForEach(EarbudAudioMode.allCases) { mode in
@@ -524,32 +667,68 @@ public struct NotchCockpitView: View {
                         }
                     }
                 }
-                Text("[\(store.controlStyle.shortControlBadge)]")
-                    .font(NothingType.label(9))
-                    .foregroundStyle(p.textDisabled)
             }
 
-            VStack(spacing: 10) {
-                settingRow("A1: SPATIAL EARCONS", detail: "L = Done • R = Approval • C = Risk", isOn: $store.spatialEarconsEnabled)
-                settingRow("A2: PHYSICAL ANC TAP", detail: "1.5s Transparency pulse on approval", isOn: $store.physicalANCTapEnabled)
-                settingRow("FORCE PHONE AFK MODE", detail: "Route alerts to Phone Companion", isOn: $store.forcePhoneMode)
+            // Interactive Local Model Selector (TTS & STT)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("LOCAL MODELS (FREE • OFFLINE)")
+                        .font(NothingType.label(9, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(p.textSecondary)
+                    Spacer()
+                    Button("RESCAN") { store.refreshSystemDiscovery() }
+                        .font(NothingType.label(9, weight: .bold))
+                        .foregroundStyle(p.interactive)
+                        .buttonStyle(.plain)
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("TTS VOICE MODEL")
+                        .font(NothingType.label(8))
+                        .foregroundStyle(p.textSecondary)
+                    HStack(spacing: 6) {
+                        ForEach(store.availableTTSModels, id: \.self) { model in
+                            modeSegment(model.uppercased(), active: store.selectedTTSModel == model) {
+                                store.selectedTTSModel = model
+                                store.statusMessage = "[TTS: \(model)]"
+                            }
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("STT SPEECH MODEL")
+                        .font(NothingType.label(8))
+                        .foregroundStyle(p.textSecondary)
+                    HStack(spacing: 6) {
+                        ForEach(store.availableSTTModels, id: \.self) { model in
+                            modeSegment(model.uppercased(), active: store.selectedSTTModel == model) {
+                                store.selectedSTTModel = model
+                                store.statusMessage = "[STT: \(model)]"
+                            }
+                        }
+                    }
+                }
             }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
 
             HStack(spacing: 6) {
                 actionPill("EARCON L", filled: false) { store.playTestEarcon(.agentDoneLeft) }
                 actionPill("EARCON R", filled: false) { store.playTestEarcon(.approvalRight) }
-                actionPill("TEST LOCAL TTS", filled: false) { store.testLocalTTS() }
+                actionPill("TEST TTS", filled: false) { store.testLocalTTS() }
             }
 
-            // Live On-Device Speech-to-Text + Intent Tester
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("ON-DEVICE VOICE STEERING (STT)")
-                        .font(NothingType.label(10))
-                        .tracking(1.0)
+                    Text("ON-DEVICE VOICE STEER")
+                        .font(NothingType.label(9, weight: .bold))
                         .foregroundStyle(p.textSecondary)
                     Spacer()
-                    Button(store.isListeningVoice ? "STOP LISTENING" : "LISTEN (⌥⇧V)") {
+                    Button(store.isListeningVoice ? "STOP" : "LISTEN (⌥⇧V)") {
                         store.toggleVoiceListening()
                     }
                     .font(NothingType.label(9, weight: .bold))
@@ -558,13 +737,13 @@ public struct NotchCockpitView: View {
                 }
 
                 if store.isListeningVoice || !store.liveTranscript.isEmpty {
-                    Text(store.liveTranscript.isEmpty ? "[LISTENING ON-DEVICE... SPEAK NOW]" : "\"\(store.liveTranscript)\"")
+                    Text(store.liveTranscript.isEmpty ? "[LISTENING...]" : "\"\(store.liveTranscript)\"")
                         .font(NothingType.label(10))
                         .foregroundStyle(store.isListeningVoice ? p.accent : p.textPrimary)
                 }
 
                 HStack(spacing: 6) {
-                    TextField("Or type intent: 'status', 'approve all safe', 'tell Claude...'", text: $voiceCommandInput)
+                    TextField("Say or type: 'status', 'approve all safe', 'tell Claude...'", text: $voiceCommandInput)
                         .textFieldStyle(.plain)
                         .font(NothingType.body(12))
                         .foregroundStyle(p.textPrimary)
@@ -584,73 +763,19 @@ public struct NotchCockpitView: View {
                 }
             }
 
-            // Interactive Local Model Selector (TTS & STT)
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("LOCAL MODELS (FREE • OFFLINE)")
-                        .font(NothingType.label(9, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(p.textSecondary)
-                    Spacer()
-                    Button("RESCAN") { store.refreshSystemDiscovery() }
-                        .font(NothingType.label(9, weight: .bold))
-                        .foregroundStyle(p.interactive)
-                        .buttonStyle(.plain)
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("TTS VOICE MODEL")
-                        .font(NothingType.label(8))
-                        .foregroundStyle(p.textSecondary)
-                    HStack(spacing: 6) {
-                        ForEach(store.availableTTSModels, id: \.self) { model in
-                            modeSegment(model.uppercased(), active: store.selectedTTSModel == model) {
-                                store.selectedTTSModel = model
-                                store.statusMessage = "[TTS: \(model)]"
-                            }
-                        }
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("STT SPEECH MODEL")
-                        .font(NothingType.label(8))
-                        .foregroundStyle(p.textSecondary)
-                    HStack(spacing: 6) {
-                        ForEach(store.availableSTTModels, id: \.self) { model in
-                            modeSegment(model.uppercased(), active: store.selectedSTTModel == model) {
-                                store.selectedSTTModel = model
-                                store.statusMessage = "[STT: \(model)]"
-                            }
-                        }
-                    }
-                }
-
-                if !store.discoveredModels.isEmpty {
-                    ForEach(store.discoveredModels) { m in
-                        Text("✓ [\(m.role)] \(m.name) (\(m.sizeMB) MB)")
-                            .font(NothingType.label(9))
-                            .foregroundStyle(p.success)
-                    }
-                }
+            VStack(spacing: 8) {
+                settingRow("SPATIAL EARCONS (A1)", detail: "L = Done • R = Approval • C = Risk", isOn: $store.spatialEarconsEnabled)
+                settingRow("PHYSICAL ANC TAP (A2)", detail: "1.5s Transparency pulse on approval", isOn: $store.physicalANCTapEnabled)
+                settingRow("FORCE PHONE AFK", detail: "Route alerts to Phone Companion", isOn: $store.forcePhoneMode)
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
 
-            // Universal Multi-Agent Harnesses Detected
-            VStack(alignment: .leading, spacing: 6) {
-                Text("DETECTED AGENT HARNESSES (MCP + HOOKS)")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("WIRED HARNESSES (MCP + HOOKS)")
                     .font(NothingType.label(9, weight: .bold))
-                    .tracking(0.8)
                     .foregroundStyle(p.textSecondary)
                 Text(store.installedHarnesses.isEmpty ? "Run tools/pilot-setup.sh" : store.installedHarnesses.joined(separator: " • "))
                     .font(NothingType.label(9))
                     .foregroundStyle(p.textPrimary)
-                Text("CLOUD (DEVIN): POST /webhook/devin/\(store.pairing.deviceID)")
-                    .font(NothingType.label(9))
-                    .foregroundStyle(p.textDisabled)
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -659,14 +784,16 @@ public struct NotchCockpitView: View {
         }
     }
 
+    // MARK: - Shared Components
+
     private var phonePairingCard: some View {
         HStack(spacing: 14) {
             if let qr = generateQRCode(from: store.pairing.localCompanionURL) {
                 Image(nsImage: qr)
                     .interpolation(.none)
                     .resizable()
-                    .frame(width: 84, height: 84)
-                    .padding(6)
+                    .frame(width: 76, height: 76)
+                    .padding(5)
                     .background(Color.white)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
@@ -675,7 +802,7 @@ public struct NotchCockpitView: View {
                     .font(NothingType.label(10, weight: .bold))
                     .tracking(0.8)
                     .foregroundStyle(p.textDisplay)
-                Text("Scan on same Wi-Fi to open Nothing Pilot AFK on iOS or Android. E2EE key embedded.")
+                Text("Scan on same Wi-Fi to open Nothing Pilot AFK on iOS or Android.")
                     .font(NothingType.body(11))
                     .foregroundStyle(p.textSecondary)
                 Text("ID: \(store.pairing.deviceID) • :\(store.pairing.port)/mobile")
@@ -683,12 +810,23 @@ public struct NotchCockpitView: View {
                     .foregroundStyle(p.textDisabled)
             }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(p.surface))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(p.borderVisible, lineWidth: 1))
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(p.surface))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(p.borderVisible, lineWidth: 1))
     }
 
-    // MARK: - Components
+    private func iconButton(systemName: String, tint: Color, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 12, weight: .regular))
+                .foregroundStyle(tint)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
 
     private var ancShortCode: String {
         switch store.deviceState.noiseControl?.mode {
@@ -784,7 +922,7 @@ public struct NotchCockpitView: View {
                 .toggleStyle(.switch)
                 .tint(p.accent)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, 6)
         .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
     }
 
@@ -805,6 +943,6 @@ public struct NotchCockpitView: View {
         guard let output = filter.outputImage else { return nil }
         let scaled = output.transformed(by: CGAffineTransform(scaleX: 6, y: 6))
         guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
-        return NSImage(cgImage: cgImage, size: NSSize(width: 84, height: 84))
+        return NSImage(cgImage: cgImage, size: NSSize(width: 76, height: 76))
     }
 }

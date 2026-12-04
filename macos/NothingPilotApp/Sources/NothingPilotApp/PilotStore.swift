@@ -6,9 +6,9 @@ import AgentBridge
 import AudioEngine
 
 public enum CockpitTab: String, CaseIterable, Identifiable {
-    case agents = "AGENTS"
-    case nothingX = "NOTHING X"
-    case audio = "AUDIO / AFK"
+    case agents = "PILOT"
+    case nothingX = "BUDS"
+    case audio = "VOICE"
 
     public var id: String { rawValue }
 }
@@ -85,6 +85,9 @@ public final class PilotStore {
     // Pairing credentials (E2EE QR)
     public let pairing: PairingCredentials
 
+    // Live Media Player (Spotify / Apple Music + per-app volume)
+    public let media = MediaControlManager()
+
     private var client: NothingDeviceClient
     private let micLock = MicLockManager()
     private let agentServer: AgentBridgeServer
@@ -117,6 +120,7 @@ public final class PilotStore {
 
         micLock.start()
         client.start()
+        media.start()
         refreshSystemDiscovery()
 
         do {
