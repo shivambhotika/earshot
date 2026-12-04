@@ -168,6 +168,9 @@
 - **Bridge Long-Poll:** Added monotonic `revision` on `AgentBridgeSnapshot` and `GET /v1/wait?since=<rev>` (HMAC-signed, holds up to 25s, returns `200` instantly on state change or `204` on timeout, caps 2/IP & 16 total → `429`), verified with real loopback HTTP integration test (`testLongPollWaitEndpointAuthWakeupTimeoutAndCap`).
 - **Mobile & Watch:** Switched `mobile/app.js` and Android `PilotWatcherService.java` to `/v1/wait` with `2s → 5s → 15s` network backoff (preserving 401 immediate stop + 429 60s backoff) and Android 15 `onTimeout` handling. Added pure `NotificationPolicy.java` with per-tier channels (`pilot_safe`, `pilot_standard`, `pilot_risky`, `pilot_done`), `setLocalOnly(false)`, and strict Deny+Open-only actions for Elevated/Critical. Added optional `TAILSCALE ADDRESS` setting and documented Tailscale + CMF Watch caveat in `README.md`.
 
+### D-032: Phase 8 — Nothing Phone Glyph Lights (Reflection + Pure Policy + DND/Face-Down Guard) (2026-12-05)
+- **Glyph Integration:** Verified Nothing Glyph Developer Kit (`com.nothing.ketchum.GlyphManager`) rules: local debug uses `<meta-data android:name="NothingKey" android:value="test" />` (API key restriction lifted on Android 16+; Android 14–15 requires `adb shell settings put global nt_glyph_interface_debug_enable 1`). Implemented reflection-based `GlyphController.java` (zero proprietary AAR vendored in git; clean no-op on non-Nothing phones) + pure `GlyphPatternPolicy.java` respecting `glyph_enabled`, `glyph_face_down_only` (`Sensor.TYPE_ACCELEROMETER` Z < -7.5), and Android DND (`NotificationManager.getCurrentInterruptionFilter()`). Added `mobile/android/test-logic.sh` running JVM unit assertions for both `NotificationPolicy` and `GlyphPatternPolicy`.
+
 ---
 
 ## Open Items / Blockers

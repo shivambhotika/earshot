@@ -40,5 +40,9 @@
         <receiver
             android:name=".ApprovalActionReceiver"
             android:exported="false" />
+        <!-- Nothing Glyph Developer Kit local debug key (lifted on Android 16+; requires adb debug flag on 14-15) -->
+        <meta-data
+            android:name="NothingKey"
+            android:value="test" />
     </application>
 </manifest>

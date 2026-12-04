@@ -33,6 +33,7 @@ public class PilotWatcherService extends Service {
 
     private volatile boolean running = false;
     private Thread workerThread;
+    private GlyphController glyphController;
     private final Set<String> notifiedIds = new HashSet<>();
     private long lastTs = 0;
     private long lastRevision = 0;
@@ -53,6 +54,7 @@ public class PilotWatcherService extends Service {
                 .build();
         startForeground(FOREGROUND_ID, persistent);
 
+        glyphController = new GlyphController(this);
         running = true;
         workerThread = new Thread(this::waitLoop, "PilotWaitLoop");
         workerThread.start();
@@ -74,6 +76,7 @@ public class PilotWatcherService extends Service {
     public void onDestroy() {
         running = false;
         if (workerThread != null) workerThread.interrupt();
+        if (glyphController != null) glyphController.release();
         super.onDestroy();
     }
 
@@ -151,6 +154,9 @@ public class PilotWatcherService extends Service {
                         if (id.isEmpty() || notifiedIds.contains(id)) continue;
                         notifiedIds.add(id);
                         postApprovalNotification(item);
+                        if (glyphController != null) {
+                            glyphController.triggerForRisk(item.optString("riskTier", "standard"));
+                        }
                     }
                 }
             } catch (Exception ignored) {
