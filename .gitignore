@@ -14,8 +14,11 @@ DerivedData/
 *.xcodeproj/project.xcworkspace/xcuserdata/
 Package.resolved
 
-# Local models / secrets
+# Local models / secrets / Python / Android build
 *.onnx
 *.safetensors
 .env
 .env.local
+mobile/android/build/
+__pycache__/
+*.pyc

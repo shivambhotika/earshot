@@ -30,6 +30,9 @@ To uninstall Claude Code hooks cleanly:
 ./tools/install-claude-hooks.sh --uninstall
 ```
 
+## Icons
+Run `python3 brand/make-icons.py` to regenerate every Mac, Android, iOS, and web icon from `brand/` (needs Pillow; `iconutil` on macOS).
+
 ## Protocol Attribution
 Bluetooth RFCOMM framing (`0x55 0x60`, CRC-16/Modbus, UUID `aeac4a03-dff5-498f-843a-34487cf133eb`) and model capability tables reference the open-source community projects [ear-web](https://github.com/radiance-project/ear-web) and [nothing-x-mac](https://github.com/yashraut362/nothing-x-mac). UI design system references [nothing-design-skill](https://github.com/dominikmartn/nothing-design-skill).
 
