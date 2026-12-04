@@ -44,12 +44,27 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate {
         }
 
         let menu = NSMenu()
-        menu.addItem(NSMenuItem(title: "Toggle Notch Cockpit (⌥⇧Space)", action: #selector(toggleCockpit), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "Mute / Unmute All Voice", action: #selector(toggleMute), keyEquivalent: "m"))
-        menu.addItem(NSMenuItem(title: "Cycle Noise Control (⌥⇧A)", action: #selector(cycleNoise), keyEquivalent: ""))
-        menu.addItem(NSMenuItem(title: "Voice Steer / Listen (⌥⇧V)", action: #selector(toggleVoice), keyEquivalent: ""))
+        let showItem = NSMenuItem(title: "Show cockpit", action: #selector(toggleCockpit), keyEquivalent: " ")
+        showItem.keyEquivalentModifierMask = [.option, .shift]
+        menu.addItem(showItem)
+
+        let muteItem = NSMenuItem(title: "Mute voice", action: #selector(toggleMute), keyEquivalent: "m")
+        muteItem.keyEquivalentModifierMask = [.command]
+        menu.addItem(muteItem)
+
+        let noiseItem = NSMenuItem(title: "Change noise control", action: #selector(cycleNoise), keyEquivalent: "a")
+        noiseItem.keyEquivalentModifierMask = [.option, .shift]
+        menu.addItem(noiseItem)
+
+        let voiceItem = NSMenuItem(title: "Talk to Pilot", action: #selector(toggleVoice), keyEquivalent: "v")
+        voiceItem.keyEquivalentModifierMask = [.option, .shift]
+        menu.addItem(voiceItem)
+
         menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: "Reconnect Earbuds", action: #selector(reconnectEarbuds), keyEquivalent: "r"))
+        let reconnectItem = NSMenuItem(title: "Reconnect buds", action: #selector(reconnectEarbuds), keyEquivalent: "r")
+        reconnectItem.keyEquivalentModifierMask = [.command]
+        menu.addItem(reconnectItem)
+
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit Nothing Pilot", action: #selector(quitApp), keyEquivalent: "q"))
 

@@ -72,12 +72,48 @@ try:
         }
         print(json.dumps(out))
     elif event_kind == "Stop":
+        summary = "Turn completed"
+        transcript_path = data.get("transcript_path") or ""
+        if transcript_path and os.path.isfile(transcript_path):
+            try:
+                last_text = ""
+                with open(transcript_path, "r", encoding="utf-8", errors="ignore") as tf:
+                    for line in tf:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            entry = json.loads(line)
+                        except Exception:
+                            continue
+                        msg = entry.get("message") if isinstance(entry.get("message"), dict) else entry
+                        role = msg.get("role") or entry.get("type") or ""
+                        if role != "assistant":
+                            continue
+                        content = msg.get("content")
+                        if isinstance(content, str) and content.strip():
+                            last_text = content.strip()
+                        elif isinstance(content, list):
+                            texts = [
+                                blk.get("text", "").strip()
+                                for blk in content
+                                if isinstance(blk, dict) and blk.get("type") == "text" and blk.get("text", "").strip()
+                            ]
+                            if texts:
+                                last_text = " ".join(texts)
+                if last_text:
+                    words = last_text.replace("\n", " ").split()
+                    summary = " ".join(words[:12])
+                    if len(words) > 12:
+                        summary += "..."
+            except Exception:
+                pass
         post_json("/v1/events", {
             "type": "completed",
             "sessionID": session_id,
             "agentName": "Claude Code",
             "repoName": repo_name,
-            "summary": "Turn completed",
+            "summary": summary,
         }, timeout=3)
     else:
         notif_type = data.get("notification_type") or ""

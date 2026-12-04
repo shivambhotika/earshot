@@ -253,9 +253,9 @@ public final class PilotStore {
 
         do {
             try agentServer.start()
-            statusMessage = "[BRIDGE :47321 LIVE]"
+            statusMessage = "[READY]"
         } catch {
-            statusMessage = "[BRIDGE ERR: \(error.localizedDescription)]"
+            statusMessage = "[CAN'T START — PORT 47321 IN USE]"
         }
 
         presenceTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
@@ -479,14 +479,14 @@ public final class PilotStore {
                 guard let self else { return }
                 self.isListeningVoice = false
                 if self.liveTranscript.isEmpty && self.statusMessage == "[LISTENING ON-DEVICE...]" {
-                    self.statusMessage = "[NO SPEECH DETECTED]"
+                    self.statusMessage = "[DIDN'T CATCH THAT]"
                 }
             }
         }
-        voiceListener.onError = { [weak self] err in
+        voiceListener.onError = { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.isListeningVoice = false
-                self?.statusMessage = "[VOICE ERR: \(err)]"
+                self?.statusMessage = "[MIC UNAVAILABLE]"
             }
         }
     }
@@ -530,7 +530,7 @@ public final class PilotStore {
                 if canPlayEarbudAudio { tts.speakNow("Approved.", interrupt: true) }
             } else {
                 if canPlayEarbudAudio { tts.speakNow("High-risk action requires screen approval.", interrupt: true) }
-                statusMessage = "[VOICE BLOCKED: HIGH RISK]"
+                statusMessage = "[REVIEW ON SCREEN]"
             }
         case .deny:
             if let target = targetApproval {
@@ -547,8 +547,8 @@ public final class PilotStore {
                 deny(target.id, steer: instruction, by: "voice")
                 if canPlayEarbudAudio { tts.speakNow("Steering sent.", interrupt: true) }
             }
-        case .unknown(let raw):
-            statusMessage = "[VOICE UNMATCHED: \(raw)]"
+        case .unknown:
+            statusMessage = "[DIDN'T CATCH THAT]"
         }
     }
 
@@ -614,11 +614,17 @@ public final class PilotStore {
                     self.handleIncomingApproval(approval)
                 case .approvalResolved:
                     self.activePinchApprovalID = nil
-                case .agentCompleted(let agent, let repo, _):
+                case .agentCompleted(let agent, let repo, let summary):
                     if self.canPlayEarbudAudio && self.presenceState == .atDesk && self.audioMode != .silent {
                         if self.spatialEarconsEnabled { self.earcons.play(.agentDoneLeft) }
                         if self.audioMode == .fullTTS {
-                            self.tts.announceCompletion(agentName: agent, repoName: repo)
+                            let cleanSummary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !cleanSummary.isEmpty && cleanSummary.lowercased() != "turn completed" {
+                                let label = repo.isEmpty ? agent : "\(agent) in \(repo)"
+                                self.tts.speakNow("\(label) finished. \(cleanSummary)", interrupt: false)
+                            } else {
+                                self.tts.announceCompletion(agentName: agent, repoName: repo)
+                            }
                         }
                     }
                 case .agentErrored(let agent, let repo, _):
@@ -638,12 +644,13 @@ public final class PilotStore {
         if isHighRisk {
             // ALWAYS auto-expand the Notch for Critical/Elevated review, even during a call!
             selectedTab = .agents
+            statusMessage = "[REVIEW ON SCREEN]"
             onAutoExpandRequested?()
         }
 
         // Presence Handoff: when AFK, stay quiet on Mac so Phone Companion handles audio
         guard presenceState == .atDesk else {
-            statusMessage = "[ROUTED TO PHONE AFK]"
+            statusMessage = "[SENT TO PHONE]"
             return
         }
 
@@ -651,7 +658,7 @@ public final class PilotStore {
         let callActive = CallDetector.isMicrophoneActiveInCall(excludingOwnVoiceListening: isListeningVoice)
         self.isInCall = callActive
         if callActive {
-            statusMessage = "[IN CALL — AUDIO MUTED]"
+            statusMessage = "[ON A CALL — SOUND OFF]"
             return
         }
 

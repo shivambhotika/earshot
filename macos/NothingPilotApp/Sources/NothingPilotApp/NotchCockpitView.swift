@@ -644,8 +644,8 @@ public struct NotchCockpitView: View {
             .padding(.bottom, 10)
             .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
 
-            if case .contention(_, let msg) = store.deviceState.connection {
-                Text("[RFCOMM BUSY: \(msg)]")
+            if case .contention = store.deviceState.connection {
+                Text("[BUDS BUSY ON YOUR PHONE — RETRYING]")
                     .font(NothingType.label(9))
                     .foregroundStyle(p.warning)
             }
@@ -790,7 +790,7 @@ public struct NotchCockpitView: View {
 
             VStack(spacing: 8) {
                 settingRow("AUTO-HIDE NOTCH", detail: "Hides flush in bezel until hover or alert", isOn: $store.autoHideNotch)
-                settingRow("MIC-LOCK (ANTI-HFP)", detail: store.lockedMicName, isOn: $store.micLockEnabled)
+                settingRow("KEEP MAC MIC", detail: "Stop buds switching to low-quality call mic (\(store.lockedMicName))", isOn: $store.micLockEnabled)
             }
         }
     }
@@ -801,8 +801,8 @@ public struct NotchCockpitView: View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(spacing: 8) {
                 settingRow(
-                    "EARBUDS-ONLY SPEECH",
-                    detail: "Never speaks through MacBook speakers when buds are in case",
+                    "ONLY SPEAK IN EARBUDS",
+                    detail: "Stay quiet when your buds are in the case",
                     isOn: $store.onlySpeakInEarbuds
                 )
                 VStack(alignment: .leading, spacing: 6) {
@@ -822,9 +822,9 @@ public struct NotchCockpitView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
-                settingRow("SPATIAL EARCONS (A1)", detail: "L = Done • R = Approval • C = Risk", isOn: $store.spatialEarconsEnabled)
-                settingRow("PHYSICAL ANC TAP (A2)", detail: "1.5s Transparency pulse on approval", isOn: $store.physicalANCTapEnabled)
-                settingRow("FORCE PHONE AFK", detail: "Route alerts to Phone Companion", isOn: $store.forcePhoneMode)
+                settingRow("SOUND CUES", detail: "Left = done • Right = approval • Center = high risk", isOn: $store.spatialEarconsEnabled)
+                settingRow("SHOULDER TAP", detail: "Brief transparency pulse when an approval arrives", isOn: $store.physicalANCTapEnabled)
+                settingRow("SEND ALERTS TO PHONE", detail: "Handle approvals from your phone instead of this Mac", isOn: $store.forcePhoneMode)
             }
 
             // Human-Friendly Earbud Gesture Mapping + Live Calibration
@@ -872,16 +872,16 @@ public struct NotchCockpitView: View {
 
             // Sweet-Spot Timing Controls
             VStack(alignment: .leading, spacing: 8) {
-                Text("TIMING WINDOWS")
+                Text("TIMING")
                     .font(NothingType.label(9, weight: .bold))
                     .tracking(0.8)
                     .foregroundStyle(p.textSecondary)
 
                 HStack(spacing: 6) {
-                    Text("APPROVAL")
+                    Text("APPROVE WITHIN")
                         .font(NothingType.label(8))
                         .foregroundStyle(p.textSecondary)
-                        .frame(width: 64, alignment: .leading)
+                        .frame(width: 112, alignment: .leading)
                     ForEach([15.0, 30.0, 60.0], id: \.self) { sec in
                         modeSegment("\(Int(sec))S", active: store.approvalWindowSeconds == sec) {
                             store.approvalWindowSeconds = sec
@@ -890,10 +890,10 @@ public struct NotchCockpitView: View {
                 }
 
                 HStack(spacing: 6) {
-                    Text("VOICE END")
+                    Text("STOP LISTENING AFTER")
                         .font(NothingType.label(8))
                         .foregroundStyle(p.textSecondary)
-                        .frame(width: 64, alignment: .leading)
+                        .frame(width: 112, alignment: .leading)
                     ForEach([2.0, 2.5, 3.5], id: \.self) { sec in
                         modeSegment(String(format: "%.1fS", sec), active: store.voiceSilenceSeconds == sec) {
                             store.voiceSilenceSeconds = sec
@@ -909,7 +909,7 @@ public struct NotchCockpitView: View {
             // Interactive Local Model Selector (TTS & STT)
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text("LOCAL MODELS (FREE • OFFLINE)")
+                    Text("VOICE MODELS (ON DEVICE)")
                         .font(NothingType.label(9, weight: .bold))
                         .tracking(0.8)
                         .foregroundStyle(p.textSecondary)
@@ -1001,7 +1001,7 @@ public struct NotchCockpitView: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("WIRED HARNESSES (MCP + HOOKS)")
+                Text("CONNECTED AGENTS")
                     .font(NothingType.label(9, weight: .bold))
                     .foregroundStyle(p.textSecondary)
                 Text(store.installedHarnesses.isEmpty ? "Run tools/pilot-setup.sh" : store.installedHarnesses.joined(separator: " • "))
