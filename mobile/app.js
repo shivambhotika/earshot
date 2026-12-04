@@ -13,20 +13,27 @@ const steerDrafts = new Map();
 let lastApprovalsSignature = "";
 let lastSessionsSignature = "";
 
+let openedWithKeyFragment = false;
+
 function extractPairingKey() {
   const hash = window.location.hash || "";
   const match = hash.match(/key=([^&]+)/);
   if (match && match[1]) {
+    openedWithKeyFragment = true;
     const decoded = decodeURIComponent(match[1]);
-    localStorage.setItem("np_pairing_key", decoded);
-    // Clean key out of address bar history
-    history.replaceState(null, "", window.location.pathname);
+    try { localStorage.setItem("np_pairing_key", decoded); } catch { /* storage blocked */ }
+    if (window.AndroidPilot && typeof window.AndroidPilot.savePairing === "function") {
+      try { window.AndroidPilot.savePairing(window.location.host, decoded); } catch {}
+    }
     return decoded;
   }
-  return localStorage.getItem("np_pairing_key") || "";
+  try { return localStorage.getItem("np_pairing_key") || ""; } catch { return ""; }
 }
 
 let PAIRING_KEY = extractPairingKey();
+let apkDownloadPath = "/mobile/android/dist/NothingPilot-1.0.1.apk";
+let welcomeVerified = false;
+let activeView = "dashboard"; // "welcome" | "pair" | "dashboard"
 
 const pendingCountEl = document.getElementById("pendingCount");
 const agentCountEl = document.getElementById("agentCount");
@@ -120,6 +127,12 @@ let lastHmacTs = 0;
 function signedHeaders(method, path, bodyStr = "") {
   const h = {};
   if (bodyStr) h["Content-Type"] = "application/json";
+  if (window.AndroidPilot && typeof window.AndroidPilot.getAppVersion === "function") {
+    try {
+      const ver = window.AndroidPilot.getAppVersion();
+      if (ver) h["X-Pilot-Client"] = `android/${ver}`;
+    } catch {}
+  }
   if (PAIRING_KEY) {
     // Ensure strictly monotonic timestamp so rapid consecutive calls never collide in replay cache
     let ts = Math.floor(Date.now() / 1000);
@@ -209,13 +222,6 @@ function render(snapshot) {
   agentCountEl.textContent = String(sessions.length);
   lastSyncEl.textContent = `[SYNC ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}]`;
 
-  // Hide install card whenever approvals are pending so it never pushes an approval below the fold
-  if (approvals.length > 0) {
-    installCardEl.hidden = true;
-  } else {
-    renderInstallCard();
-  }
-
   for (const a of approvals) {
     speakIfNew(a, presence);
   }
@@ -297,56 +303,163 @@ window.__pilotHoldStart = startHoldApprove;
 window.__pilotHoldCancel = cancelHoldApprove;
 window.__pilotDraft = (id, val) => steerDrafts.set(id, val);
 
-async function poll() {
-  if (!PAIRING_KEY) {
-    connDotEl.className = "signal-dot";
-    connStatusEl.textContent = "NOT PAIRED";
-    lastSyncEl.textContent = "[SCAN THE QR ON YOUR MAC]";
-    showPairCard("");
-    return;
-  }
-  try {
-    const res = await fetch(`${API_BASE}/v1/state`, { headers: signedHeaders("GET", "/v1/state") });
-    if (res.status === 401) {
-      connDotEl.className = "signal-dot";
-      connStatusEl.textContent = "KEY MISMATCH";
-      lastSyncEl.textContent = "[RESCAN QR FROM NOTCH]";
-      showPairCard("This phone's key doesn't match your Mac. Scan the QR code again.");
-      return;
-    }
-    hidePairCard();
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    const data = await res.json();
-    render(data);
-  } catch {
-    connDotEl.className = "signal-dot";
-    connStatusEl.textContent = "OFFLINE";
-    lastSyncEl.textContent = "[RECONNECTING...]";
-  }
-}
-
-// ---------- Pairing fallback ----------
-// A home-screen app on iOS has its own storage, separate from Safari. If it opens without
-// the key, the user can paste the phone link instead of being stuck on "NOT PAIRED".
-
+const welcomeEl = document.getElementById("welcome");
+const welcomeTitleEl = document.getElementById("welcomeTitle");
+const welcomeCheckEl = document.getElementById("welcomeCheck");
+const welcomeBodyEl = document.getElementById("welcomeBody");
+const useBrowserBtnEl = document.getElementById("useBrowserBtn");
 const pairCardEl = document.getElementById("pairCard");
+const pairTitleEl = document.getElementById("pairTitle");
+const pairBodyEl = document.getElementById("pairBody");
 const pairInputEl = document.getElementById("pairInput");
 const pairErrorEl = document.getElementById("pairError");
+const dashboardEl = document.getElementById("dashboard");
+const updateBannerEl = document.getElementById("updateBanner");
+const updateLinkEl = document.getElementById("updateLink");
 
-function showPairCard(message) {
-  pairCardEl.hidden = false;
-  pairErrorEl.hidden = !message;
-  pairErrorEl.textContent = message || "";
+const SHARE_GLYPH = `<span class="glyph" aria-label="Share"><svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M6 1v8M3 4l3-3 3 3M2 6.5H1v6.5h10V6.5h-1"/></svg></span>`;
+
+function phonePlatform() {
+  const ua = navigator.userAgent || "";
+  if (/Android/.test(ua)) return "android";
+  if (/iPhone|iPad|iPod/.test(ua)) return "ios";
+  if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1 && !/Chrome|Edg|Firefox/.test(ua)) return "ios";
+  return "other";
 }
 
-function hidePairCard() {
-  pairCardEl.hidden = true;
+function isIOSSafari() {
+  const ua = navigator.userAgent || "";
+  return /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo|FBAN|FBAV|Instagram|Line/.test(ua);
 }
+
+function isInstalled() {
+  return window.matchMedia("(display-mode: standalone)").matches
+    || window.navigator.standalone === true
+    || Boolean(window.AndroidPilot);
+}
+
+function shouldShowWelcome() {
+  if (!openedWithKeyFragment || !PAIRING_KEY || isInstalled()) return false;
+  try {
+    if (localStorage.getItem("np_use_browser") === "1") return false;
+  } catch {}
+  return true;
+}
+
+function showScreen(view) {
+  activeView = view;
+  welcomeEl.hidden = view !== "welcome";
+  pairCardEl.hidden = view !== "pair";
+  dashboardEl.hidden = view !== "dashboard";
+  // Keep #key= in the address bar only while iPhone welcome is showing (so Add to Home Screen starts paired)
+  if (view === "welcome" && phonePlatform() === "ios" && PAIRING_KEY) {
+    history.replaceState(null, "", `${window.location.pathname}#key=${encodeURIComponent(PAIRING_KEY)}`);
+  } else if (window.location.hash) {
+    history.replaceState(null, "", window.location.pathname);
+  }
+}
+
+function androidIntentURL() {
+  const host = window.location.hostname;
+  const port = window.location.port || "47321";
+  const fallbackUrl = `${window.location.origin}${apkDownloadPath}`;
+  return `intent://pair#Intent;scheme=nothingpilot;package=com.nothingpilot.mobile;`
+    + `S.pilot_host=${encodeURIComponent(host)};`
+    + `S.pilot_port=${encodeURIComponent(port)};`
+    + `S.pilot_key=${encodeURIComponent(PAIRING_KEY)};`
+    + `S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end`;
+}
+
+function renderWelcomeScreen() {
+  const platform = phonePlatform();
+  welcomeCheckEl.hidden = !welcomeVerified;
+
+  if (platform === "android") {
+    let downloaded = false;
+    try { downloaded = Boolean(localStorage.getItem("np_apk_downloaded")); } catch {}
+    welcomeTitleEl.textContent = "PILOT FOR ANDROID";
+    const getBtnClass = downloaded ? "btn welcome-btn" : "btn primary welcome-btn";
+    const openBtnClass = downloaded ? "btn primary welcome-btn" : "btn welcome-btn";
+    const getBtnLabel = downloaded ? "DOWNLOAD AGAIN" : "GET THE APP";
+    welcomeBodyEl.innerHTML = `
+      <div class="welcome-step">
+        <span class="welcome-step-num">1</span>
+        <div class="welcome-step-content">
+          <div>Get the app</div>
+          <a class="${getBtnClass}" id="getAppBtn" href="${escapeHTML(apkDownloadPath)}" download>${getBtnLabel}</a>
+        </div>
+      </div>
+      <div class="welcome-step">
+        <span class="welcome-step-num">2</span>
+        <div class="welcome-step-content">
+          <div>Open the download and tap Install.<br/>If Android asks, allow Chrome to install apps.</div>
+        </div>
+      </div>
+      <div class="welcome-step">
+        <span class="welcome-step-num">3</span>
+        <div class="welcome-step-content">
+          <div>Come back here and open Pilot.</div>
+          <a class="${openBtnClass}" id="openPilotBtn" href="${escapeHTML(androidIntentURL())}">OPEN PILOT</a>
+        </div>
+      </div>
+    `;
+    const getAppBtn = document.getElementById("getAppBtn");
+    if (getAppBtn) {
+      getAppBtn.addEventListener("click", () => {
+        try { localStorage.setItem("np_apk_downloaded", String(Date.now())); } catch {}
+        getAppBtn.textContent = "DOWNLOADING… CHECK YOUR NOTIFICATIONS";
+        setTimeout(() => {
+          if (activeView === "welcome") renderWelcomeScreen();
+        }, 4000);
+      });
+    }
+  } else if (platform === "ios") {
+    welcomeTitleEl.textContent = "ADD PILOT TO YOUR HOME SCREEN";
+    const step1 = isIOSSafari()
+      ? `Tap the Share button ${SHARE_GLYPH} at the bottom of Safari.`
+      : `Open this page in Safari first. Tap ⋯ then Open in Safari.`;
+    welcomeBodyEl.innerHTML = `
+      <div class="welcome-step">
+        <span class="welcome-step-num">1</span>
+        <div class="welcome-step-content"><div>${step1}</div></div>
+      </div>
+      <div class="welcome-step">
+        <span class="welcome-step-num">2</span>
+        <div class="welcome-step-content"><div>Scroll down and tap Add to Home Screen.</div></div>
+      </div>
+      <div class="welcome-step">
+        <span class="welcome-step-num">3</span>
+        <div class="welcome-step-content"><div>Tap Add. Open Pilot from your home screen.</div></div>
+      </div>
+    `;
+  } else {
+    welcomeTitleEl.textContent = "PILOT";
+    welcomeBodyEl.innerHTML = `<p class="pair-copy">Open this link on your phone.</p>`;
+  }
+
+  showScreen("welcome");
+}
+
+function showPairScreen({ unpaired = false, error = "" } = {}) {
+  pairTitleEl.textContent = unpaired ? "THIS PHONE WAS UNPAIRED" : "PAIR WITH YOUR MAC";
+  pairBodyEl.textContent = unpaired
+    ? "Your Mac made a new code. Scan it to reconnect."
+    : "On your Mac, click the QR icon in the notch and scan the code.";
+  pairErrorEl.hidden = !error;
+  pairErrorEl.textContent = error || "";
+  showScreen("pair");
+}
+
+useBrowserBtnEl.addEventListener("click", () => {
+  try { localStorage.setItem("np_use_browser", "1"); } catch {}
+  showScreen("dashboard");
+  poll();
+});
 
 document.getElementById("pairButton").addEventListener("click", () => {
   const raw = pairInputEl.value.trim();
   if (!raw) {
-    showPairCard("Paste the phone link from your Mac first.");
+    showPairScreen({ error: "Paste the phone link from your Mac first." });
     return;
   }
   let key = raw;
@@ -355,137 +468,102 @@ document.getElementById("pairButton").addEventListener("click", () => {
     try {
       const url = new URL(raw);
       if (url.origin !== window.location.origin) {
-        // The link points at the Mac's current address: go there, it carries the key
         window.location.href = raw;
         return;
       }
-    } catch { /* not a full URL: fall through and use the key */ }
+    } catch {}
     key = decodeURIComponent(match[1]);
   }
-  try { localStorage.setItem("np_pairing_key", key); } catch { /* storage blocked */ }
+  try { localStorage.setItem("np_pairing_key", key); } catch {}
   PAIRING_KEY = key;
   pairInputEl.value = "";
-  hidePairCard();
-  poll().then(renderInstallCard);
+  if (window.AndroidPilot && typeof window.AndroidPilot.savePairing === "function") {
+    try { window.AndroidPilot.savePairing(window.location.host, key); } catch {}
+  }
+  showScreen("dashboard");
+  poll();
 });
 
-// ---------- Add to home screen ----------
-
-const INSTALL_DISMISSED_AT = "np_install_dismissed_at";
-const INSTALL_DISMISS_COUNT = "np_install_dismiss_count";
-const INSTALL_SNOOZE_MS = 24 * 60 * 60 * 1000; // at most once a day
-const INSTALL_MAX_DISMISSALS = 3;
-const installCardEl = document.getElementById("installCard");
-const installStepsEl = document.getElementById("installSteps");
-const installActionsEl = document.getElementById("installActions");
-let deferredInstallPrompt = null;
-
-const SHARE_GLYPH = `<span class="glyph" aria-label="Share"><svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M6 1v8M3 4l3-3 3 3M2 6.5H1v6.5h10V6.5h-1"/></svg></span>`;
-const MENU_GLYPH = `<span class="glyph" aria-label="Menu">⋮</span>`;
-const PLUS_GLYPH = `<span class="glyph" aria-hidden="true">+</span>`;
-
-function phonePlatform() {
-  const ua = navigator.userAgent || "";
-  if (/Android/.test(ua)) return "android";
-  if (/iPhone|iPad|iPod/.test(ua)) return "ios";
-  // iPadOS Safari reports itself as Macintosh with touch; desktop Chrome with touch emulation includes "Chrome"
-  if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1 && !/Chrome|Edg|Firefox/.test(ua)) return "ios";
-  return "other";
-}
-
-function isInstalled() {
-  return window.matchMedia("(display-mode: standalone)").matches
-    || window.navigator.standalone === true
-    || Boolean(window.AndroidPilot); // already inside the Android app
-}
-
-function installSnoozed() {
+async function fetchLatestApkMeta() {
   try {
-    const count = Number(localStorage.getItem(INSTALL_DISMISS_COUNT) || 0);
-    if (count >= INSTALL_MAX_DISMISSALS) return true;
-    const at = Number(localStorage.getItem(INSTALL_DISMISSED_AT) || 0);
-    return at > 0 && Date.now() - at < INSTALL_SNOOZE_MS;
+    const res = await fetch(`${API_BASE}/mobile/android/dist/latest.json`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const meta = await res.json();
+    if (meta && meta.filename) {
+      apkDownloadPath = `/mobile/android/dist/${meta.filename}`;
+    }
+    return meta;
   } catch {
-    return false;
+    return null;
   }
 }
 
-function appDeepLink() {
-  const { hostname, port } = window.location;
-  return `nothingpilot://pair?host=${encodeURIComponent(hostname)}&port=${encodeURIComponent(port || "80")}#key=${encodeURIComponent(PAIRING_KEY)}`;
+async function maybeCheckAndroidUpdate() {
+  if (!window.AndroidPilot || typeof window.AndroidPilot.getVersionCode !== "function") return;
+  const LAST_CHECK = "np_apk_update_checked_at";
+  try {
+    const last = Number(localStorage.getItem(LAST_CHECK) || 0);
+    if (last > 0 && Date.now() - last < 24 * 60 * 60 * 1000) return;
+    localStorage.setItem(LAST_CHECK, String(Date.now()));
+  } catch {}
+  const meta = await fetchLatestApkMeta();
+  if (!meta || typeof meta.versionCode !== "number") return;
+  try {
+    const ownCode = Number(window.AndroidPilot.getVersionCode());
+    if (meta.versionCode > ownCode) {
+      updateLinkEl.href = apkDownloadPath;
+      updateBannerEl.hidden = false;
+    }
+  } catch {}
 }
 
-function renderInstallCard() {
-  const platform = phonePlatform();
-  if (!PAIRING_KEY || currentPendingCount > 0 || isInstalled() || installSnoozed() || platform === "other") {
-    installCardEl.hidden = true;
+async function poll() {
+  if (!PAIRING_KEY) {
+    connDotEl.className = "signal-dot";
+    if (connStatusEl) connStatusEl.textContent = "OFFLINE";
+    showPairScreen();
     return;
   }
-
-  let steps = [];
-  let actions = "";
-  if (platform === "ios") {
-    steps = [
-      `Tap ${SHARE_GLYPH} Share in the browser toolbar.`,
-      `Scroll down and tap ${PLUS_GLYPH} <strong>Add to Home Screen</strong>.`,
-      `Tap <strong>Add</strong>. Pilot opens paired, no QR needed.`,
-    ];
-    // The home-screen app opens the URL it was added from, and iOS gives it fresh storage,
-    // so keep the pairing key in the address while the user is adding it.
-    history.replaceState(null, "", `${window.location.pathname}#key=${encodeURIComponent(PAIRING_KEY)}`);
-  } else {
-    if (deferredInstallPrompt) {
-      actions += `<button class="btn primary" id="installNow" type="button">INSTALL</button>`;
-      steps = [`Tap <strong>Install</strong>, then confirm.`];
-    } else {
-      steps = [
-        `Tap ${MENU_GLYPH} in Chrome's top-right corner.`,
-        `Tap <strong>Add to Home screen</strong>, then <strong>Add</strong>.`,
-      ];
+  try {
+    const res = await fetch(`${API_BASE}/v1/state`, { headers: signedHeaders("GET", "/v1/state") });
+    if (res.status === 401) {
+      connDotEl.className = "signal-dot";
+      if (connStatusEl) connStatusEl.textContent = "OFFLINE";
+      welcomeVerified = false;
+      showPairScreen({
+        unpaired: true,
+        error: openedWithKeyFragment ? "This code has expired. Scan the new code on your Mac." : "",
+      });
+      return;
     }
-    actions += `<a class="btn" href="/mobile/android/dist/NothingPilot.apk" download>GET ANDROID APP</a>`;
-    actions += `<a class="btn" href="${escapeHTML(appDeepLink())}">OPEN IN APP</a>`;
-  }
-
-  installStepsEl.innerHTML = steps.map((step) => `<li>${step}</li>`).join("");
-  installActionsEl.innerHTML = actions;
-  installActionsEl.hidden = actions === "";
-  installCardEl.hidden = false;
-
-  const installNow = document.getElementById("installNow");
-  if (installNow) {
-    installNow.addEventListener("click", async () => {
-      const promptEvent = deferredInstallPrompt;
-      deferredInstallPrompt = null;
-      if (!promptEvent) return;
-      promptEvent.prompt();
-      await promptEvent.userChoice.catch(() => null);
-      renderInstallCard();
-    });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    welcomeVerified = true;
+    if (activeView === "welcome") {
+      welcomeCheckEl.hidden = false;
+      return;
+    }
+    if (activeView === "pair") {
+      showScreen("dashboard");
+    }
+    render(data);
+  } catch {
+    connDotEl.className = "signal-dot";
+    if (connStatusEl) connStatusEl.textContent = "OFFLINE";
+    lastSyncEl.textContent = "[RECONNECTING...]";
   }
 }
 
-document.getElementById("installClose").addEventListener("click", () => {
-  try {
-    const prev = Number(localStorage.getItem(INSTALL_DISMISS_COUNT) || 0);
-    localStorage.setItem(INSTALL_DISMISS_COUNT, String(prev + 1));
-    localStorage.setItem(INSTALL_DISMISSED_AT, String(Date.now()));
-  } catch { /* storage blocked */ }
-  installCardEl.hidden = true;
-  if (phonePlatform() === "ios") history.replaceState(null, "", window.location.pathname);
-});
-
-// Chrome only fires this on HTTPS; over the Mac's local http:// address the manual steps show instead
-window.addEventListener("beforeinstallprompt", (event) => {
-  event.preventDefault();
-  deferredInstallPrompt = event;
-  renderInstallCard();
-});
-
-window.addEventListener("appinstalled", () => {
-  installCardEl.hidden = true;
-});
-
-renderInstallCard();
-poll();
-setInterval(poll, 2000);
+(async function init() {
+  await fetchLatestApkMeta();
+  if (shouldShowWelcome()) {
+    renderWelcomeScreen();
+  } else if (!PAIRING_KEY) {
+    showPairScreen();
+  } else {
+    showScreen("dashboard");
+  }
+  await poll();
+  maybeCheckAndroidUpdate();
+  setInterval(poll, 2000);
+})();

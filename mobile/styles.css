@@ -385,4 +385,130 @@ body {
 a.btn {
   text-align: center;
   text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.fullscreen-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px 0 32px;
+}
+
+.fullscreen-screen[hidden],
+.dashboard[hidden],
+.update-banner[hidden] {
+  display: none !important;
+}
+
+.welcome-icon {
+  border-radius: 16px;
+  border: 1px solid var(--border-visible);
+}
+
+.welcome-title {
+  font-family: "Space Mono", monospace;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-display);
+}
+
+.welcome-check {
+  font-family: "Space Grotesk", system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--success);
+}
+
+.welcome-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.welcome-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.welcome-step-num {
+  font-family: "Space Mono", monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  min-width: 16px;
+  padding-top: 2px;
+}
+
+.welcome-step-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+
+.welcome-btn {
+  width: 100%;
+  min-height: 48px;
+}
+
+.btn-row.full .btn {
+  width: 100%;
+  min-height: 48px;
+}
+
+.text-link {
+  align-self: flex-start;
+  background: transparent;
+  border: none;
+  padding: 12px 0;
+  min-height: 44px;
+  font-family: "Space Grotesk", system-ui, sans-serif;
+  font-size: 14px;
+  color: var(--text-secondary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border-visible);
+  border-radius: 8px;
+}
+
+.update-text {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.update-link {
+  font-family: "Space Mono", monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-display);
+  text-decoration: none;
+  padding: 8px 12px;
+  border: 1px solid var(--border-visible);
+  border-radius: 999px;
 }

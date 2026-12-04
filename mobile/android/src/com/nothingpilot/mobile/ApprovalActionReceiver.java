@@ -46,6 +46,7 @@ public class ApprovalActionReceiver extends BroadcastReceiver {
                 conn.setRequestProperty("Content-Type", "application/json");
                 conn.setRequestProperty("X-Pilot-Ts", ts);
                 conn.setRequestProperty("X-Pilot-Sig", sig);
+                conn.setRequestProperty("X-Pilot-Client", "android/1.0.1");
                 try (OutputStream os = conn.getOutputStream()) {
                     os.write(body.getBytes(StandardCharsets.UTF_8));
                 }

@@ -95,6 +95,7 @@ public class PilotWatcherService extends Service {
             conn.setReadTimeout(3000);
             conn.setRequestProperty("X-Pilot-Ts", tsStr);
             conn.setRequestProperty("X-Pilot-Sig", sig);
+            conn.setRequestProperty("X-Pilot-Client", "android/1.0.1");
 
             if (conn.getResponseCode() != 200) return;
             BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));

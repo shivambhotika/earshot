@@ -22,3 +22,5 @@ Package.resolved
 mobile/android/build/
 __pycache__/
 *.pyc
+*.keystore
+*.jks

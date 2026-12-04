@@ -104,7 +104,7 @@ final class MobilePilotStore: ObservableObject {
         req.httpMethod = method
         let ts = String(Int(Date().timeIntervalSince1970))
         let bodyStr = body.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-        let canonical = "\(method.uppercased())\n\(path)\n\(ts)\n\(bodyStr)"
+        let canonical = "\(method.uppercased())\(path)\(ts)\(bodyStr)"
         let keyData = SymmetricKey(data: Data(pairingKey.utf8))
         let mac = HMAC<SHA256>.authenticationCode(for: Data(canonical.utf8), using: keyData)
         let sigHex = mac.map { String(format: "%02x", $0) }.joined()

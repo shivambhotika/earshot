@@ -26,9 +26,18 @@ if [ -d "$APP_ROOT/../../mobile" ]; then
   mkdir -p "$MOBILE_DST"
   cp "$MOBILE_SRC"/index.html "$MOBILE_SRC"/app.js "$MOBILE_SRC"/styles.css "$MOBILE_SRC"/manifest.json "$MOBILE_DST/"
   cp -R "$MOBILE_SRC/icons" "$MOBILE_DST/icons"
-  if [ -f "$MOBILE_SRC/android/dist/NothingPilot.apk" ]; then
+  if [ -d "$MOBILE_SRC/android/dist" ]; then
     mkdir -p "$MOBILE_DST/android/dist"
-    cp "$MOBILE_SRC/android/dist/NothingPilot.apk" "$MOBILE_DST/android/dist/NothingPilot.apk"
+    for apk in "$MOBILE_SRC"/android/dist/NothingPilot*.apk; do
+      [ -f "$apk" ] && cp "$apk" "$MOBILE_DST/android/dist/"
+    done
+    if [ -f "$MOBILE_SRC/android/dist/latest.json" ]; then
+      cp "$MOBILE_SRC/android/dist/latest.json" "$MOBILE_DST/android/dist/latest.json"
+    elif [ -f "$MOBILE_DST/android/dist/NothingPilot.apk" ]; then
+      APK_SHA256="$(shasum -a 256 "$MOBILE_DST/android/dist/NothingPilot.apk" | awk '{print $1}')"
+      APK_SIZE="$(stat -f%z "$MOBILE_DST/android/dist/NothingPilot.apk")"
+      printf '{\n  "version": "1.0.1",\n  "versionCode": 2,\n  "filename": "NothingPilot-1.0.1.apk",\n  "sha256": "%s",\n  "size": %s\n}\n' "$APK_SHA256" "$APK_SIZE" > "$MOBILE_DST/android/dist/latest.json"
+    fi
   fi
 fi
 if [ -f "$APP_ROOT/../../tools/kokoro-speak.py" ]; then

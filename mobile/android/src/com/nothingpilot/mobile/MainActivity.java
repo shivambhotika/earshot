@@ -22,13 +22,16 @@ import java.util.Locale;
 /**
  * Nothing Pilot — Native Android AFK Companion
  * OLED Black (#000000), connects directly to Mac AgentBridge (:47321/mobile),
- * and exposes native Android TextToSpeech into Dual-Connected Nothing / CMF earbuds.
+ * supports Chrome intent:// extras + nothingpilot://pair deep links,
+ * and exposes native Android TextToSpeech + app version to the WebView.
  */
 public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
     private static final String PREFS = "nothing_pilot_prefs";
     private static final String KEY_HOST = "mac_host";
     private static final String KEY_PAIRING = "pairing_key";
     private static final String DEFAULT_HOST = "192.168.0.8:47321";
+    private static final String APP_VERSION_NAME = "1.0.1";
+    private static final int APP_VERSION_CODE = 2;
 
     private WebView webView;
     private EditText hostInput;
@@ -45,34 +48,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         tts = new TextToSpeech(this, this);
 
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        applyPairingFromIntent(getIntent(), prefs);
         String savedHost = prefs.getString(KEY_HOST, DEFAULT_HOST);
 
-        // Handle deep-link QR pairing: nothingpilot://pair?host=...&port=...
-        Intent intent = getIntent();
-        if (intent != null && intent.getData() != null) {
-            Uri uri = intent.getData();
-            String h = uri.getQueryParameter("host");
-            String p = uri.getQueryParameter("port");
-            String k = uri.getQueryParameter("key");
-            if ((k == null || k.isEmpty()) && uri.getFragment() != null && uri.getFragment().startsWith("key=")) {
-                k = Uri.decode(uri.getFragment().substring(4));
-            }
-            if (h != null && !h.isEmpty()) {
-                savedHost = h + ":" + (p != null ? p : "47321");
-                prefs.edit().putString(KEY_HOST, savedHost).apply();
-            }
-            // The Mac's bridge rejects requests without the pairing key, so keep it from the QR link
-            if (k != null && !k.isEmpty()) {
-                prefs.edit().putString(KEY_PAIRING, k).apply();
-            }
-        }
-
-        // Start foreground background-watcher service if paired
-        if (!prefs.getString(KEY_PAIRING, "").isEmpty()) {
-            try {
-                startForegroundService(new Intent(this, PilotWatcherService.class));
-            } catch (Exception ignored) {}
-        }
+        maybeStartWatcher(prefs);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -130,11 +109,73 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         loadHost(savedHost);
     }
 
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (applyPairingFromIntent(intent, prefs)) {
+            String updatedHost = prefs.getString(KEY_HOST, DEFAULT_HOST);
+            if (hostInput != null) hostInput.setText(updatedHost);
+            maybeStartWatcher(prefs);
+            loadHost(updatedHost);
+        }
+    }
+
+    private boolean applyPairingFromIntent(Intent intent, SharedPreferences prefs) {
+        if (intent == null) return false;
+        boolean changed = false;
+
+        // 1. Preferred: Chrome intent:// string extras (key never in URL query string)
+        String extraHost = intent.getStringExtra("pilot_host");
+        String extraPort = intent.getStringExtra("pilot_port");
+        String extraKey = intent.getStringExtra("pilot_key");
+        if (extraHost != null && !extraHost.isEmpty()) {
+            String combined = extraHost.contains(":")
+                    ? extraHost
+                    : extraHost + ":" + ((extraPort != null && !extraPort.isEmpty()) ? extraPort : "47321");
+            prefs.edit().putString(KEY_HOST, combined).apply();
+            changed = true;
+        }
+        if (extraKey != null && !extraKey.isEmpty()) {
+            prefs.edit().putString(KEY_PAIRING, extraKey).apply();
+            changed = true;
+        }
+
+        // 2. Legacy: nothingpilot://pair?host=...&port=...#key=...
+        Uri uri = intent.getData();
+        if (uri != null) {
+            String h = uri.getQueryParameter("host");
+            String p = uri.getQueryParameter("port");
+            String k = uri.getQueryParameter("key");
+            if ((k == null || k.isEmpty()) && uri.getFragment() != null && uri.getFragment().startsWith("key=")) {
+                k = Uri.decode(uri.getFragment().substring(4));
+            }
+            if (h != null && !h.isEmpty()) {
+                prefs.edit().putString(KEY_HOST, h + ":" + (p != null ? p : "47321")).apply();
+                changed = true;
+            }
+            if (k != null && !k.isEmpty()) {
+                prefs.edit().putString(KEY_PAIRING, k).apply();
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private void maybeStartWatcher(SharedPreferences prefs) {
+        if (!prefs.getString(KEY_PAIRING, "").isEmpty()) {
+            try {
+                startForegroundService(new Intent(this, PilotWatcherService.class));
+            } catch (Exception ignored) {}
+        }
+    }
+
     private void loadHost(String hostAndPort) {
         String url = hostAndPort.startsWith("http")
                 ? hostAndPort
                 : "http://" + hostAndPort + "/mobile";
-        // Hand the pairing key to the web companion (it reads #key= and keeps it in localStorage)
+        // Hand the pairing key to the web companion via URL fragment (#key=...)
         String key = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_PAIRING, "");
         if (!url.contains("#") && key != null && !key.isEmpty()) {
             url = url + "#key=" + Uri.encode(key);
@@ -165,6 +206,26 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             if (ttsReady && text != null && !text.isEmpty()) {
                 tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "pilot-afk");
             }
+        }
+
+        @JavascriptInterface
+        public String getAppVersion() {
+            return APP_VERSION_NAME;
+        }
+
+        @JavascriptInterface
+        public int getVersionCode() {
+            return APP_VERSION_CODE;
+        }
+
+        @JavascriptInterface
+        public void savePairing(String host, String key) {
+            SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+            SharedPreferences.Editor ed = prefs.edit();
+            if (host != null && !host.isEmpty()) ed.putString(KEY_HOST, host);
+            if (key != null && !key.isEmpty()) ed.putString(KEY_PAIRING, key);
+            ed.apply();
+            maybeStartWatcher(prefs);
         }
     }
 }
