@@ -459,13 +459,36 @@ struct VoiceExtrasSectionsView: View {
                         .foregroundStyle(p.textSecondary)
                 }
                 .toggleStyle(.checkbox)
+                if let upd = store.availableUpdate {
+                    HStack(spacing: 8) {
+                        Button("INSTALL v\(upd.version) & RELAUNCH") {
+                            store.installAvailableUpdate()
+                        }
+                        .font(NothingType.label(9, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(p.accent))
+                        .buttonStyle(.plain)
+
+                        Button("SKIP") {
+                            store.skipAvailableUpdate()
+                        }
+                        .font(NothingType.label(9, weight: .bold))
+                        .foregroundStyle(p.textSecondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                        .buttonStyle(.plain)
+                    }
+                }
                 if let msg = store.updateStatusMessage {
                     Text(msg)
                         .font(NothingType.label(9))
                         .foregroundStyle(p.textPrimary)
                 }
                 if store.isHomebrewInstall {
-                    Text("Homebrew install detected — run `brew upgrade --cask nothing-pilot`.")
+                    Text("Homebrew install detected — you can also run `brew upgrade --cask nothing-pilot`.")
                         .font(NothingType.label(9))
                         .foregroundStyle(p.textDisabled)
                 }

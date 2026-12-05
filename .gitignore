@@ -26,3 +26,6 @@ __pycache__/
 *.jks
 docs/neon-*.md
 .vercel/
+
+# Local signing key backups (NEVER commit)
+.keys/

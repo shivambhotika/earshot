@@ -65,7 +65,7 @@ APP_BUNDLE="$REPO_ROOT/macos/NothingPilotApp/dist/Nothing Pilot.app"
 # 3. Code sign
 if [ -n "${NP_SIGN_IDENTITY:-}" ]; then
   echo "Signing with identity: $NP_SIGN_IDENTITY"
-  codesign --force --deep --options runtime --sign "$NP_SIGN_IDENTITY" "$APP_BUNDLE"
+  codesign --force --deep --sign "$NP_SIGN_IDENTITY" "$APP_BUNDLE"
 else
   echo "⚠️  WARNING: NP_SIGN_IDENTITY not set — signing ad-hoc (--sign -)." >&2
   echo "   Ad-hoc signatures change each build, so macOS will re-ask for permissions after updates." >&2
@@ -109,7 +109,11 @@ cat > "$REPO_ROOT/site/release.json" <<EOF
     "sha256": "${APK_SHA256}"
   },
   "homebrewTap": true,
-  "notes": "Custom 3-band EQ, Dual Connection, Auto Noise Control, Android Quick Settings tile & home widget, voice notes, and signed in-app updates.",
+  "notes": [
+    "Custom 3-band EQ, Dual Connection & Auto Noise Control",
+    "Android Quick Settings tile, Safe-only home widget & Flip-to-Look",
+    "1-click OTA updates on macOS and 1-tap OTA updates on Android"
+  ],
   "changelogUrl": "https://nothing-pilot.vercel.app/changelog#${ANCHOR}"
 }
 EOF

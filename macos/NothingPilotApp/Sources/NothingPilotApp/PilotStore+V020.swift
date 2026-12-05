@@ -265,6 +265,99 @@ extension PilotStore {
         showUpdateSheet = false
     }
 
+    /// 1-click OTA install: downloads signed release zip, verifies SHA-256 + bundle ID,
+    /// spawns rollback-safe swap script, and relaunches automatically.
+    public func installAvailableUpdate() {
+        guard let upd = availableUpdate else { return }
+        guard AppUpdateVerifier.isAllowedDownloadURL(upd.macZipUrl),
+              let url = URL(string: upd.macZipUrl) else {
+            updateStatusMessage = "[BLOCKED — DISALLOWED DOWNLOAD HOST]"
+            return
+        }
+        let currentAppPath = Bundle.main.bundlePath
+        guard currentAppPath.hasSuffix(".app") else {
+            updateStatusMessage = "[RUN FROM .APP BUNDLE TO AUTO-UPDATE]"
+            return
+        }
+        let currentVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.2.0"
+        let pid = ProcessInfo.processInfo.processIdentifier
+        updateStatusMessage = "[DOWNLOADING v\(upd.version)…]"
+
+        Task.detached(priority: .userInitiated) { [weak self] in
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.httpCookieAcceptPolicy = .never
+            cfg.httpShouldSetCookies = false
+            cfg.timeoutIntervalForResource = 120
+            let session = URLSession(configuration: cfg)
+
+            do {
+                let (zipData, resp) = try await session.data(from: url)
+                guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
+                    await MainActor.run { self?.updateStatusMessage = "[DOWNLOAD FAILED — TRY AGAIN]" }
+                    return
+                }
+                let actualSha = AppUpdateVerifier.sha256Hex(zipData)
+                guard BridgeSecurity.constantTimeEquals(actualSha.lowercased(), upd.sha256.lowercased()) else {
+                    await MainActor.run { self?.updateStatusMessage = "[SHA-256 MISMATCH — ABORTED]" }
+                    return
+                }
+
+                let stageDir = URL(fileURLWithPath: NSTemporaryDirectory())
+                    .appendingPathComponent("np-ota-\(UUID().uuidString)", isDirectory: true)
+                try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
+                let zipURL = stageDir.appendingPathComponent("update.zip")
+                try zipData.write(to: zipURL)
+
+                let ditto = Process()
+                ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                ditto.arguments = ["-x", "-k", zipURL.path, stageDir.path]
+                try ditto.run()
+                ditto.waitUntilExit()
+                guard ditto.terminationStatus == 0 else {
+                    await MainActor.run { self?.updateStatusMessage = "[UNZIP FAILED — ABORTED]" }
+                    return
+                }
+
+                let newAppURL = stageDir.appendingPathComponent("Nothing Pilot.app")
+                guard let newBundle = Bundle(url: newAppURL),
+                      newBundle.bundleIdentifier == "com.nothingpilot.app" else {
+                    await MainActor.run { self?.updateStatusMessage = "[INVALID APP BUNDLE — ABORTED]" }
+                    return
+                }
+
+                let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+                let rollbackDir = appSupport.appendingPathComponent("NothingPilot/rollback").path
+                let script = AppUpdateVerifier.installHelperScript(
+                    pid: pid,
+                    oldAppPath: currentAppPath,
+                    newAppPath: newAppURL.path,
+                    rollbackDir: rollbackDir,
+                    oldVersion: currentVer
+                )
+                let scriptURL = stageDir.appendingPathComponent("install-ota.sh")
+                try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+                try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
+
+                await MainActor.run {
+                    self?.updateStatusMessage = "[INSTALLING v\(upd.version) & RELAUNCHING…]"
+                }
+
+                let runner = Process()
+                runner.executableURL = URL(fileURLWithPath: "/bin/bash")
+                runner.arguments = [scriptURL.path]
+                try runner.run()
+
+                await MainActor.run {
+                    NSApplication.shared.terminate(nil)
+                }
+            } catch {
+                await MainActor.run {
+                    self?.updateStatusMessage = "[UPDATE FAILED — \(error.localizedDescription)]"
+                }
+            }
+        }
+    }
+
     public func checkForUpdates(silent: Bool = false) {
         guard checkForUpdatesEnabled || !silent else { return }
         let currentVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.2.0"

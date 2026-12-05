@@ -208,6 +208,11 @@
 - **Docs:** Updated `docs/RELEASING.md` (offline backup instructions for Mac signing cert, pinned Android keystore, and Ed25519 manifest key, plus exact 5-step publish order so live site never points at missing assets) and `README.md` (Updating section + v0.2.0 Safe-only Wear OS note).
 - **Full Verification:** Passed `NothingProtocolTests` (12/12), `AgentBridgeTests` (19/19), `AudioEngineTests` (12/12), `PilotCLITests` (4/4), `build-app.sh debug`, `AndroidPolicyTests`, `NothingPilot-0.2.0.apk`, `test-bundle-replace.sh`, `node --check`, and `bash -n`.
 
+### D-039: End-to-End 1-Click macOS OTA, 1-Tap Android OTA & One-Command Publisher (`scripts/publish.sh`) (2026-12-05)
+- **macOS 1-Click OTA:** Wired `PilotStore.installAvailableUpdate()` + `INSTALL v<ver> & RELAUNCH` button in `BudsNativeSections.swift`: downloads signed release zip from GitHub allowlist, verifies SHA-256 + `com.nothingpilot.app` bundle ID, executes rollback-safe atomic swap script (`AppUpdateVerifier.installHelperScript`), and relaunches automatically.
+- **Android 1-Tap OTA:** Added minimal `ApkFileProvider.java` (serves only `<cacheDir>/ota/update.apk`), `OtaUpdateManager.java` (plain GET `/release.json`, `UpdateVersionPolicy` `versionCode` check, HTTPS GitHub host allowlist + exact SHA-256 verification before launching Android's native package installer), and native OLED `UPDATE v<ver>` banner in `MainActivity.java`.
+- **One-Command Publisher (`scripts/publish.sh`):** Single command `./scripts/publish.sh <version>` auto-loads keys from gitignored `.keys/`, packages & signs Mac + Android + `release.json.sig`, creates the GitHub Release, bumps & pushes `shivambhotika/homebrew-tap`, pushes signed `release.json` + `.sig`, and deploys `site/` to Vercel.
+
 ---
 
 ## Open Items / Blockers

@@ -8,16 +8,21 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
+import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import java.util.Locale;
 
 /**
@@ -33,6 +38,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private static final String KEY_PAIRING = "pairing_key";
 
     private WebView webView;
+    private LinearLayout otaBanner;
+    private TextView otaLabel;
+    private Button otaInstallBtn;
+    private OtaUpdateManager.UpdateInfo pendingOta;
     private TextToSpeech tts;
     private boolean ttsReady = false;
 
@@ -43,7 +52,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 return info.versionName;
             }
         } catch (Exception ignored) {}
-        return "1.0.1";
+        return "0.2.0";
     }
 
     public static int resolveVersionCode(Context ctx) {
@@ -54,7 +63,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             }
             return info.versionCode;
         } catch (Exception ignored) {}
-        return 2;
+        return 3;
     }
 
     @Override
@@ -73,6 +82,34 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.BLACK);
 
+        // Native 1-tap OTA Update Banner (hidden until release.json reports a newer versionCode)
+        otaBanner = new LinearLayout(this);
+        otaBanner.setOrientation(LinearLayout.HORIZONTAL);
+        otaBanner.setGravity(Gravity.CENTER_VERTICAL);
+        otaBanner.setBackgroundColor(Color.parseColor("#141414"));
+        otaBanner.setPadding(28, 18, 20, 18);
+        otaBanner.setVisibility(View.GONE);
+
+        otaLabel = new TextView(this);
+        otaLabel.setTextColor(Color.WHITE);
+        otaLabel.setTextSize(11f);
+        otaLabel.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        otaBanner.addView(otaLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        otaInstallBtn = new Button(this);
+        otaInstallBtn.setText("UPDATE");
+        otaInstallBtn.setTextColor(Color.WHITE);
+        otaInstallBtn.setTextSize(10f);
+        otaInstallBtn.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        otaInstallBtn.setBackgroundColor(Color.parseColor("#D71921"));
+        otaInstallBtn.setPadding(24, 8, 24, 8);
+        otaInstallBtn.setOnClickListener(v -> triggerOtaInstall());
+        otaBanner.addView(otaInstallBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        root.addView(otaBanner, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         webView = new WebView(this);
         webView.setBackgroundColor(Color.BLACK);
         WebSettings settings = webView.getSettings();
@@ -82,10 +119,41 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         webView.addJavascriptInterface(new PilotBridge(), "AndroidPilot");
 
         root.addView(webView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
 
         routeCurrentState(prefs);
+        checkOtaInBackground();
+    }
+
+    private void checkOtaInBackground() {
+        OtaUpdateManager.checkInBackground(this, info -> runOnUiThread(() -> {
+            pendingOta = info;
+            otaLabel.setText("UPDATE v" + info.versionName + " AVAILABLE");
+            otaInstallBtn.setEnabled(true);
+            otaInstallBtn.setText("UPDATE");
+            otaBanner.setVisibility(View.VISIBLE);
+        }));
+    }
+
+    private void triggerOtaInstall() {
+        if (pendingOta == null) return;
+        otaInstallBtn.setEnabled(false);
+        OtaUpdateManager.downloadAndInstall(this, pendingOta, new OtaUpdateManager.InstallCallback() {
+            @Override
+            public void onStatus(String message) {
+                runOnUiThread(() -> otaLabel.setText(message));
+            }
+
+            @Override
+            public void onError(String message) {
+                runOnUiThread(() -> {
+                    otaLabel.setText(message);
+                    otaInstallBtn.setEnabled(true);
+                    otaInstallBtn.setText("RETRY");
+                });
+            }
+        });
     }
 
     @Override
