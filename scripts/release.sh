@@ -5,11 +5,13 @@ set -euo pipefail
 
 VERSION="${1:-}"
 ALLOW_ADHOC="false"
+CHANNEL="stable"
 for arg in "$@"; do
   if [ "$arg" = "--allow-adhoc" ]; then ALLOW_ADHOC="true"; fi
+  if [ "$arg" = "--beta" ]; then CHANNEL="beta"; fi
 done
-if [ -z "$VERSION" ] || [ "$VERSION" = "--allow-adhoc" ]; then
-  echo "Usage: ./scripts/release.sh <version> [--allow-adhoc]   (e.g. ./scripts/release.sh 0.2.0)" >&2
+if [ -z "$VERSION" ] || [ "$VERSION" = "--allow-adhoc" ] || [ "$VERSION" = "--beta" ]; then
+  echo "Usage: ./scripts/release.sh <version> [--beta] [--allow-adhoc]   (e.g. ./scripts/release.sh 0.2.4 --beta)" >&2
   exit 1
 fi
 
@@ -91,10 +93,19 @@ APK_VC="$(sed -n 's/.*android:versionCode="\([^"]*\)".*/\1/p' "$REPO_ROOT/mobile
 APK_VC="${APK_VC:-3}"
 ANCHOR="v${VERSION//./-}"
 
-# 5. Update site/release.json (schema 2 — keeps all v0.1.0 fields intact)
-cat > "$REPO_ROOT/site/release.json" <<EOF
+# 5. Update site/release.json OR site/release-beta.json (S9: NEVER put beta in /release.json!)
+MANIFEST_NAME="release.json"
+if [ "$CHANNEL" = "beta" ]; then
+  MANIFEST_NAME="release-beta.json"
+fi
+MANIFEST_PATH="$REPO_ROOT/site/${MANIFEST_NAME}"
+PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+cat > "$MANIFEST_PATH" <<EOF
 {
   "schema": 2,
+  "channel": "${CHANNEL}",
+  "publishedAt": "${PUBLISHED_AT}",
   "version": "${VERSION}",
   "date": "${TODAY}",
   "public": true,
@@ -108,29 +119,29 @@ cat > "$REPO_ROOT/site/release.json" <<EOF
     "versionCode": ${APK_VC},
     "sha256": "${APK_SHA256}"
   },
-  "homebrewTap": true,
+  "homebrewTap": $([ "$CHANNEL" = "stable" ] && echo "true" || echo "false"),
   "notes": [
-    "Custom 3-band EQ, Dual Connection & Auto Noise Control",
-    "Android Quick Settings tile, Safe-only home widget & Flip-to-Look",
-    "1-click OTA updates on macOS and 1-tap OTA updates on Android"
+    "Bridge v2 security: mutual Mac proof (S1), mandatory AES-256-GCM encryption (S2), per-device keys (S8), and Android Keystore wrapping",
+    "Non-intrusive defaults: Mic Lock, Shoulder Tap, and per-turn done sounds are off by default",
+    "Native Swift Claude hook (<=15ms p95), terminal-only hook scoping, and network trust labels"
   ],
   "changelogUrl": "https://nothing-pilot.vercel.app/changelog#${ANCHOR}"
 }
 EOF
 
-# 5b. Sign site/release.json with Ed25519 if private key exists
+# 5b. Sign manifest with Ed25519 if private key exists
 if [ -f "${NP_RELEASE_KEY:-$HOME/.config/nothing-pilot/release-ed25519.key}" ]; then
-  "$SCRIPT_DIR/release-key.sh" --sign "$REPO_ROOT/site/release.json"
+  "$SCRIPT_DIR/release-key.sh" --sign "$MANIFEST_PATH"
 else
-  echo "⚠️  NOTE: Ed25519 release key not found — run ./scripts/release-key.sh --init to sign site/release.json.sig." >&2
+  echo "⚠️  NOTE: Ed25519 release key not found — run ./scripts/release-key.sh --init to sign ${MANIFEST_NAME}.sig." >&2
 fi
 
 echo ""
-echo "✓ Artifacts ready in $OUT_DIR"
+echo "✓ Artifacts ready in $OUT_DIR (channel: $CHANNEL)"
 echo "  • $ZIP_OUT (${SIZE_MB} MB)"
 echo "  • $ZIP_OUT.sha256 ($SHA256)"
 echo "  • $APK_OUT"
-echo "  • Updated site/release.json"
+echo "  • Updated site/${MANIFEST_NAME}"
 echo ""
 echo "To publish on GitHub (not run automatically):"
 echo "  gh release create v${VERSION} \\"

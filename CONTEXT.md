@@ -250,6 +250,10 @@
 - **Part 2.6 — Two Macs, One Phone:** Store an array of `PairedMacRecord` (`macID`, `displayName`, `deviceID`, `deviceKey`, `endpoints[]`, `lastSeenAt`) in `KeystoreSecretStore` instead of a single `mac_host`. Android `PilotWatcherService` maintains one long-poll connection per paired Mac (or multiplexed foreground watcher with per-Mac backoff), tags notifications/approvals with `[MacName]`, and surfaces a Mac switcher pill at the top of `MainActivity`.
 - **Part 3.4 — Bluetooth Between Mac and iPhone Without a Native iOS App:** **Not possible.** iOS Safari and installed PWAs have no Web Bluetooth API and cannot act as a BLE peripheral or RFCOMM peer. Any direct Mac↔iPhone Bluetooth transport requires a native iOS app (CoreBluetooth GATT peripheral/central or MultipeerConnectivity), which is deferred to 0.3.0. For 0.2.5 iPhone without a native app, Tailscale HTTPS (`tailscale serve`) + Web Push + iOS Shortcuts is the sanctioned path.
 
+### D-046: v0.2.4 S9 Beta Channel, Honest Changelog & Site Corrections + Full Verification (2026-12-05)
+- **Beta Channel & 24h Gate (`scripts/release.sh`, `scripts/publish.sh`, `site/vercel.json`):** Added `--beta` support writing `/release-beta.json` + `.sig` (never touching `/release.json` or Homebrew tap), `Cache-Control: no-cache` headers for beta manifests, and a 24-hour beta bake gate before stable promotion (overridable only with `--hotfix "<reason>"`).
+- **Honest Changelog & Site (`CHANGELOG.md`, `site/changelog.html`, `site/index.html`):** Removed the inaccurate 0.2.2 `"zero plaintext even on untrusted public Wi-Fi"` and 0.2.1 `"verified strictly with your HMAC pairing_key"` claims with explicit corrections, added the full v0.2.4 security + tester-feedback changelog, regenerated `site/changelog.html`, and added the two new FAQs to `site/index.html`.
+
 ---
 
 ## Open Items / Blockers

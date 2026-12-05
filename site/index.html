@@ -684,6 +684,14 @@
             <summary>Will it slow my Mac down? <span class="faq-marker" aria-hidden="true"></span></summary>
             <p class="faq-answer">Pilot stays idle when the notch is collapsed, runs media checks on a background queue with adaptive 10-second idle polling, and only wakes speech recognition when you trigger it.</p>
           </details>
+          <details class="faq-item">
+            <summary>Does Pilot affect other apps that use Claude Code? <span class="faq-marker" aria-hidden="true"></span></summary>
+            <p class="faq-answer">No. By default, Pilot only gates interactive Claude Code sessions running in your terminal. Other apps built on Claude Code (such as T3 Code, Moshi, or SDK-based tools) are watch-only unless you explicitly enable them in Settings, and you can also install hooks per-project instead of globally.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Why did my mic / noise mode change? <span class="faq-marker" aria-hidden="true"></span></summary>
+            <p class="faq-answer">In 0.2.4+, Mic Lock, Shoulder Tap, and Auto Noise Control are all off by default — Pilot will never change your microphone or earbud noise mode unless you turn those features on in Settings. When Mic Lock is enabled, it only triggers within 5 seconds of your Nothing or CMF buds connecting (never during an active call) and shows a 3-second Undo chip.</p>
+          </details>
         </div>
       </div>
     </section>

@@ -33,6 +33,35 @@
       <h1>Changelog</h1>
       <p>Every release of Nothing Pilot for macOS and Android, including hardware safety notes.</p>
       <p>All notable changes to Nothing Pilot are documented here.</p>
+<section class="cl-release" id="v0-2-4"><h2>v0.2.4 — Mesh Security Fixes &amp; Non-Intrusive Defaults (2026-12-05)</h2>
+<h3>Security Fixes (Bridge v2)</h3>
+<ul>
+<li><strong>Mutual Mac Proof (<code>X-Pilot-Proof</code>, S1):</strong> Every Mac reply — including <code>204 No Content</code> from <code>/v1/wait</code> — now proves knowledge of the pairing key over a per-request client nonce, status code, and body SHA-256. Android rejects any host without a valid proof before updating state or saving <code>mac_host</code>.</li>
+<li><strong>Mandatory AES-256-GCM Encryption &amp; HKDF Key Separation (S2):</strong> Derived separate <code>k_sig</code>, <code>k_enc</code>, <code>k_mac_proof</code>, and <code>k_push</code> keys via HKDF-SHA256; canonical v2 signatures now cover query string, channel, encryption flag, nonce, and body SHA-256 so headers cannot be stripped. Android refuses plaintext once it sees a v2 Mac; older 0.2.0–0.2.3 clients have a 30-day grace window on trusted networks only (never on <code>PUBLIC</code> networks).</li>
+<li><strong>Plain-HTTP Web App Restricted to Safe-Only (S3):</strong> Plain-HTTP browser sessions send <code>X-Pilot-Channel: web</code> and cannot approve Elevated or Critical commands (<code>403</code> → <code>APPROVE ON YOUR MAC OR ANDROID APP</code>). Full approvals require the Android app, the Mac notch, or HTTPS via <code>tailscale serve</code>.</li>
+<li><strong>Anonymous Bonjour &amp; Network Trust Labels (S4, Part 2.4):</strong> Bonjour advertises an opaque <code>np-&lt;8 hex&gt;</code> ID only when at least one device is paired and the current network is marked <code>HOME</code> or <code>WORK</code> (keyed by <code>sha256(gatewayMAC + subnet)</code> with zero Location permission; unknown networks default to <code>PUBLIC</code>).</li>
+<li><strong>Hotspot-Only ARP Probing (S5):</strong> Android only inspects <code>/proc/net/arp</code> when the phone itself is hosting an active hotspot or tether subnet.</li>
+<li><strong>Explicit Handoff Card — No Auto-Clipboard (S6):</strong> Incoming phone handoff text never overwrites your Mac clipboard automatically; Pilot shows a notch card with <code>COPY</code> / <code>DISMISS</code>, flags shell-command-like text, expires items after 10 minutes, and rate-limits to 10/min.</li>
+<li><strong>Binding Approval Text Digest (<code>shown</code>, S7):</strong> Android sends the SHA-256 of the exact tier, summary, and command shown to the user; Mac rejects with <code>409 changed</code> on mismatch.</li>
+<li><strong>Per-Device Keys &amp; Android Keystore Wrapping (S8):</strong> Paired devices migrate cleanly to per-device keys with individual <code>REMOVE</code> in Mac Settings; Android wraps pairing and device keys with AndroidKeyStore AES-256-GCM.</li>
+<li><strong>Beta Update Channel (S9):</strong> Added <code>Stable / Beta</code> channel switcher on Mac and Android (<code>/release-beta.json</code>) and a 24-hour beta bake gate in <code>publish.sh</code>.</li>
+</ul>
+<h3>Core Network &amp; Continuity</h3>
+<ul>
+<li><strong>Ordered Endpoints &amp; Tailscale MagicDNS (Part 2.1–2.2):</strong> <code>/v1/state</code> returns ordered <code>endpoints</code> (<code>lan</code>, anonymous <code>bonjour</code>, <code>tailscale</code>, <code>tailscale-magicdns</code>) plus a one-click <code>tailscale serve</code> copy helper.</li>
+<li><strong>Tailscale-Only Away Signal (Part 2.3):</strong> When your phone is connected only over Tailscale (not local LAN), Pilot treats you as away sooner without waiting for the idle timer.</li>
+</ul>
+<h3>Non-Intrusive Defaults &amp; Tester Feedback Fixes</h3>
+<p>Based on real-world testing, <strong>Mic Lock, Shoulder Tap, and per-turn completion sounds are now off by default</strong> (existing installs that never explicitly turned them on are migrated automatically with a one-time notice):</p>
+<ul>
+<li><strong>Mic Lock (Opt-In, Safe Window):</strong> Only runs within 5 seconds of your Nothing/CMF buds connecting (matched strictly by Bluetooth MAC address, never generic <code>&quot;buds&quot;</code>), skips active calls/recordings, and shows a 3-second <code>UNDO</code> chip.</li>
+<li><strong>Fast Native Swift Claude Hook:</strong> Replaced the Python hook with compiled <code>pilot hook claude</code> (<code>PreToolUse</code> p95 4.2 ms; <code>Stop</code> on 50 MB transcripts p95 15.1 ms).</li>
+<li><strong>Terminal-Only Claude Scoping:</strong> Only terminal Claude Code sessions are gated by default; other apps built on Claude Code (such as T3 Code, Moshi, or SDK apps) stay watch-only unless you opt in via Settings. <code>install-claude-hooks.sh</code> also offers global vs. per-project installation.</li>
+<li><strong>Smarter Done Sounds &amp; Experimental Shoulder Tap:</strong> Done sounds default to long tasks (≥60 s) with 30 s coalescing; Shoulder Tap only triggers on Elevated/Critical approvals while already in ANC (max once per 2 min) and cancels its restore if you change noise mode mid-pulse.</li>
+<li><strong>Reliable Local Kokoro TTS:</strong> Uses offline <code>kokoro-venv</code> first with a persistent worker and clear <code>[KOKORO UNAVAILABLE — USING MAC VOICE]</code> fallback chip.</li>
+</ul>
+
+</section>
 <section class="cl-release" id="v0-2-3"><h2>v0.2.3 — Battery Optimizations &amp; Conflict Hardening (2026-12-05)</h2>
 <h3>Battery &amp; Resource Efficiency</h3>
 <ul>
@@ -50,7 +79,7 @@
 <section class="cl-release" id="v0-2-2"><h2>v0.2.2 — End-to-End Encrypted Mesh &amp; Cross-Platform Handoff (2026-12-05)</h2>
 <h3>End-to-End Encryption &amp; Mesh Continuity</h3>
 <ul>
-<li><strong>AES-256-GCM Payload Encryption (<code>X-Pilot-Enc: 1</code>):</strong> Encrypts all Mac ↔ Android payloads (approvals, state snapshots, snooze, phone media, handoff) with Encrypt-then-MAC using your existing 256-bit <code>pairingKey</code> — zero plaintext even on untrusted public Wi-Fi, with full backwards compatibility for v0.2.0/v0.2.1 clients.</li>
+<li><strong>AES-256-GCM Payload Encryption (<code>X-Pilot-Enc: 1</code>):</strong> Added optional AES-256-GCM payload encryption for Mac ↔ Android traffic using the pairing key. *(Correction: in 0.2.2–0.2.3 encryption was optional and <code>X-Pilot-Enc</code> was not covered by the signature, so an active network attacker could strip it; mandatory encryption with HKDF key separation and mutual Mac proof shipped in <strong>v0.2.4</strong>.)*</li>
 <li><strong>Auto-Detected Tailscale Mesh:</strong> Mac automatically detects active Tailscale <code>utun*</code> (<code>100.64.0.0/10</code>) IPv4 addresses and supports automatic LAN ↔ Hotspot ↔ Tailscale failover on Android.</li>
 <li><strong>Encrypted Cross-Platform Handoff (<code>POST/GET /v1/handoff</code>):</strong> Send clipboard text or links between Mac and Android over the encrypted mesh (max 8 KB, never executes commands or approves actions).</li>
 <li><strong>Smart Dual-Device Audio Pause:</strong> Automatically pauses Mac media when your paired Android phone starts playing audio over Dual Connection so two streams never overlap.</li>
@@ -60,7 +89,7 @@
 <section class="cl-release" id="v0-2-1"><h2>v0.2.1 — Hotspot &amp; Wi-Fi Continuity + Universal Media (2026-12-05)</h2>
 <h3>Hotspot &amp; Seamless Wi-Fi Switching (Zero Re-Pairing)</h3>
 <ul>
-<li><strong>Bonjour / mDNS Discovery (<code>_nothingpilot._tcp.</code>):</strong> Mac broadcasts its live address across Wi-Fi, iOS/Android Personal Hotspots, and USB tethering; Android <code>PilotWatcherService</code> automatically rediscovers your Mac on any new Wi-Fi network or Hotspot using <code>NsdManager</code>, verified strictly with your existing HMAC <code>pairing_key</code>.</li>
+<li><strong>Bonjour / mDNS Discovery (<code>_nothingpilot._tcp.</code>):</strong> Mac broadcasts its live address across Wi-Fi, iOS/Android Personal Hotspots, and USB tethering; Android <code>PilotWatcherService</code> automatically rediscovers your Mac on any new Wi-Fi network or Hotspot using <code>NsdManager</code>. *(Correction: 0.2.1–0.2.3 verified only the phone&#x27;s request signature, not the Mac&#x27;s identity; mutual Mac proof verification shipped in <strong>v0.2.4</strong>.)*</li>
 <li><strong>Hotspot ARP Fallback &amp; Instant Switch:</strong> When a phone Hotspot blocks multicast, Android probes active local ARP peers + optional Tailscale fallback and reloads seamlessly (<code>ConnectivityManager.NetworkCallback</code> + <code>NWPathMonitor</code> on Mac).</li>
 <li><strong>Smart Mac Interface Selection:</strong> Prioritizes active Wi-Fi/Hotspot (<code>en0</code>), USB tether (<code>en1..en9</code>), Internet Sharing (<code>bridge100</code>), and Tailscale (<code>100.64.0.0/10</code>) while ignoring <code>awdl0</code>/<code>llw0</code>/<code>169.254.*</code>.</li>
 </ul>
