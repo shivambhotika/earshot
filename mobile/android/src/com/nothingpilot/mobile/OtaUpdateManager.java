@@ -21,7 +21,8 @@ import org.json.JSONObject;
  * - Verifies HTTPS GitHub host + exact SHA-256 before launching Android's native installer.
  */
 public final class OtaUpdateManager {
-    private static final String RELEASE_URL = "https://nothing-pilot.vercel.app/release.json";
+    private static final String RELEASE_STABLE_URL = "https://nothing-pilot.vercel.app/release.json";
+    private static final String RELEASE_BETA_URL = "https://nothing-pilot.vercel.app/release-beta.json";
 
     public static final class UpdateInfo {
         public final String versionName;
@@ -48,9 +49,12 @@ public final class OtaUpdateManager {
 
     public static void checkInBackground(Context ctx, CheckCallback callback) {
         int currentVC = MainActivity.resolveVersionCode(ctx);
+        boolean useBeta = ctx.getSharedPreferences("nothing_pilot_prefs", Context.MODE_PRIVATE)
+                .getBoolean("update_channel_beta", false);
+        String manifestUrl = useBeta ? RELEASE_BETA_URL : RELEASE_STABLE_URL;
         new Thread(() -> {
             try {
-                HttpURLConnection conn = (HttpURLConnection) new URL(RELEASE_URL).openConnection();
+                HttpURLConnection conn = (HttpURLConnection) new URL(manifestUrl).openConnection();
                 conn.setRequestMethod("GET");
                 conn.setConnectTimeout(6000);
                 conn.setReadTimeout(8000);

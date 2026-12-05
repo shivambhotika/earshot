@@ -158,9 +158,10 @@ function hmacSha256Hex(keyStr, msgStr) {
 }
 
 let lastHmacTs = 0;
-function signedHeaders(method, path, bodyStr = "") {
+function signedHeaders(method, path, bodyStr = "", channel = "") {
   const h = {};
   if (bodyStr) h["Content-Type"] = "application/json";
+  if (channel) h["X-Pilot-Channel"] = channel;
   if (window.AndroidPilot && typeof window.AndroidPilot.getAppVersion === "function") {
     try {
       const ver = window.AndroidPilot.getAppVersion();
@@ -174,7 +175,7 @@ function signedHeaders(method, path, bodyStr = "") {
     lastHmacTs = ts;
     const tsStr = String(ts);
     h["X-Pilot-Ts"] = tsStr;
-    h["X-Pilot-Sig"] = hmacSha256Hex(PAIRING_KEY, `${method.toUpperCase()}${path}${tsStr}${bodyStr}`);
+    h["X-Pilot-Sig"] = hmacSha256Hex(PAIRING_KEY, `${method.toUpperCase()}${path}${tsStr}${channel}${bodyStr}`);
   }
   return h;
 }
@@ -247,16 +248,26 @@ async function decide(id, resolution) {
   if (cardEl) cardEl.classList.add("dismissing");
   flashHeaderFeedback(effectiveResolution === "allow" ? "[APPROVED]" : "[DENIED]");
 
+  const isNativeAndroidWebView = !!(window.AndroidPilot && typeof window.AndroidPilot.getAppVersion === "function");
+  const isSecureWeb = window.location.protocol === "https:";
+  const effectiveChannel = isNativeAndroidWebView ? "app" : (isSecureWeb ? "app" : "web");
+
   const path = `/v1/approvals/${encodeURIComponent(id)}/decide`;
-  const bodyStr = JSON.stringify({ resolution: effectiveResolution, steerMessage, decidedBy: "phone" });
-  await Promise.all([
+  const bodyStr = JSON.stringify({ resolution: effectiveResolution, steerMessage, decidedBy: effectiveChannel === "web" ? "web" : "phone" });
+  const reqHeaders = signedHeaders("POST", path, bodyStr, effectiveChannel);
+  const [res] = await Promise.all([
     fetch(`${API_BASE}${path}`, {
       method: "POST",
-      headers: signedHeaders("POST", path, bodyStr),
+      headers: reqHeaders,
       body: bodyStr,
     }),
     new Promise((r) => setTimeout(r, 160)),
   ]);
+  if (res && res.status === 403) {
+    flashHeaderFeedback("APPROVE ON YOUR MAC OR ANDROID APP");
+  } else if (res && res.status === 409) {
+    flashHeaderFeedback("[APPROVAL CHANGED — REFRESHING]");
+  }
   lastApprovalsSignature = ""; // force immediate refresh
   await poll();
 }

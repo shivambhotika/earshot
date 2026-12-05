@@ -55,7 +55,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 return info.versionName;
             }
         } catch (Exception ignored) {}
-        return "0.2.3";
+        return "0.2.4";
     }
 
     public static int resolveVersionCode(Context ctx) {
@@ -66,7 +66,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             }
             return info.versionCode;
         } catch (Exception ignored) {}
-        return 6;
+        return 7;
     }
 
     @Override
@@ -184,7 +184,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
     private void routeCurrentState(SharedPreferences prefs) {
         String host = prefs.getString(KEY_HOST, "");
-        String key = prefs.getString(KEY_PAIRING, "");
+        String key = KeystoreSecretStore.getSecret(this, KEY_PAIRING);
         if (host.isEmpty() || key.isEmpty()) {
             showFirstLaunchPairScreen();
             return;
@@ -214,7 +214,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             changed = true;
         }
         if (extraKey != null && !extraKey.isEmpty()) {
-            prefs.edit().putString(KEY_PAIRING, extraKey).apply();
+            KeystoreSecretStore.putSecret(this, KEY_PAIRING, extraKey);
             changed = true;
         }
 
@@ -237,7 +237,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 changed = true;
             }
             if (k != null && !k.isEmpty()) {
-                prefs.edit().putString(KEY_PAIRING, k).apply();
+                KeystoreSecretStore.putSecret(this, KEY_PAIRING, k);
                 changed = true;
             }
         }
@@ -245,7 +245,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     }
 
     private void maybeStartWatcher(SharedPreferences prefs) {
-        if (!prefs.getString(KEY_PAIRING, "").isEmpty() && !prefs.getString(KEY_HOST, "").isEmpty()) {
+        if (!KeystoreSecretStore.getSecret(this, KEY_PAIRING).isEmpty() && !prefs.getString(KEY_HOST, "").isEmpty()) {
             try {
                 startForegroundService(new Intent(this, PilotWatcherService.class));
             } catch (Exception ignored) {}
@@ -372,7 +372,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 if (host == null || host.isEmpty() || key.isEmpty()) return false;
                 String combined = host + ":" + port;
                 SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-                prefs.edit().putString(KEY_HOST, combined).putString(KEY_PAIRING, key).apply();
+                prefs.edit().putString(KEY_HOST, combined).apply();
+                KeystoreSecretStore.putSecret(MainActivity.this, KEY_PAIRING, key);
                 runOnUiThread(() -> routeCurrentState(prefs));
                 return true;
             } catch (Exception ignored) {
@@ -383,10 +384,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         @JavascriptInterface
         public void savePairing(String host, String key) {
             SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-            SharedPreferences.Editor ed = prefs.edit();
-            if (host != null && !host.isEmpty()) ed.putString(KEY_HOST, host);
-            if (key != null && !key.isEmpty()) ed.putString(KEY_PAIRING, key);
-            ed.apply();
+            if (host != null && !host.isEmpty()) prefs.edit().putString(KEY_HOST, host).apply();
+            if (key != null && !key.isEmpty()) KeystoreSecretStore.putSecret(MainActivity.this, KEY_PAIRING, key);
             maybeStartWatcher(prefs);
         }
     }

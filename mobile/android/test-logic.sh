@@ -10,6 +10,13 @@ import com.nothingpilot.mobile.GlyphPatternPolicy;
 import com.nothingpilot.mobile.UpdateVersionPolicy;
 import com.nothingpilot.mobile.WidgetAndChannelPolicy;
 import com.nothingpilot.mobile.PilotCrypto;
+import com.nothingpilot.mobile.BridgeCryptoV2;
+import com.sun.net.httpserver.HttpServer;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 public class AndroidPolicyTests {
@@ -79,7 +86,51 @@ public class AndroidPolicyTests {
             throw new AssertionError("PilotCrypto failed: " + e.getMessage());
         }
 
-        System.out.println("✓ AndroidPolicyTests passed (NotificationPolicy + GlyphPatternPolicy + UpdateVersionPolicy + WidgetAndChannelPolicy + PilotCrypto)");
+        // S1 & S2 Cross-Language Vectors (docs/test-vectors/bridge-v2.json): Swift <-> Java exact parity!
+        try {
+            String master = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+            BridgeCryptoV2.KeySchedule sched = new BridgeCryptoV2.KeySchedule(master);
+            check("a9e3a8d8dd75f7db6dba390aaca707ab60cd2ef76ea1cd1138545f2419cc83b7".equals(BridgeCryptoV2.toHex(sched.kSig)), "HKDF kSig matches Swift vector");
+            check("9c074eb8fc41f7d593f72fab7722c45d94ab269813d9b879e733c4b1592bde59".equals(BridgeCryptoV2.toHex(sched.kEnc)), "HKDF kEnc matches Swift vector");
+            check("7a7b87c94aa2ed944a47235cab9dde0cca76c03c735d246f34e482d58db678e6".equals(BridgeCryptoV2.toHex(sched.kMacProof)), "HKDF kMacProof matches Swift vector");
+            check("np-61020402".equals(BridgeCryptoV2.bonjourInstanceName(master)), "S4 bonjourID matches Swift vector");
+
+            byte[] reqBody = "{\"resolution\":\"allow\"}".getBytes(StandardCharsets.UTF_8);
+            String sig = BridgeCryptoV2.signV2(sched, "POST", "/v1/approvals/abc123/decide?foo=1", "1796500000", "app", "1", "bm9uY2UtMTYtYnl0ZXM=", reqBody);
+            check("783143004f05c4158c54d5f45ed6d411db9c4f3a9baad591c34f6f9f81551aa2".equals(sig), "v2 signature matches Swift vector");
+
+            String p200 = BridgeCryptoV2.macProof(sched, "bm9uY2UtMTYtYnl0ZXM=", 200, "{\"ok\":true}".getBytes(StandardCharsets.UTF_8));
+            String p204 = BridgeCryptoV2.macProof(sched, "bm9uY2UtMTYtYnl0ZXM=", 204, new byte[0]);
+            check("00088751e1a0b019fa536420e0f8e016d33092a5138c8a12532cd4216fbbddb3".equals(p200), "S1 proof200 matches Swift vector");
+            check("8cb2e6c2d4c99dfe1d44f5e3d2e19bac375ccabb344a59f239b83574d936a0cb".equals(p204), "S1 proof204 matches Swift vector");
+
+            String decFromSwift = BridgeCryptoV2.decryptBase64("AQIDBAUGBwgJCgsMs0FzlJA8yxRdtxd5MtTPFkm5ffWc7CJgPsBYlNecidL6dlidb/c=", sched);
+            check("{\"resolution\":\"allow\"}".equals(decFromSwift), "AES-GCM decrypt of Swift ciphertext matches");
+
+            // S1 Rogue Server Test: HTTP 200 without X-Pilot-Proof MUST be rejected!
+            HttpServer rogue = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            rogue.createContext("/v1/state", ex -> {
+                byte[] resp = "{\"sessions\":[]}".getBytes(StandardCharsets.UTF_8);
+                ex.sendResponseHeaders(200, resp.length);
+                try (OutputStream os = ex.getResponseBody()) { os.write(resp); }
+            });
+            rogue.start();
+            try {
+                int port = rogue.getAddress().getPort();
+                HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + port + "/v1/state").openConnection();
+                int rc = c.getResponseCode();
+                String proofHdr = c.getHeaderField("X-Pilot-Proof");
+                check(rc == 200, "rogue returned 200");
+                check(!BridgeCryptoV2.verifyMacProof(sched, "bm9uY2UtMTYtYnl0ZXM=", rc, "{\"sessions\":[]}".getBytes(StandardCharsets.UTF_8), proofHdr),
+                        "S1 rogue server without proof MUST be rejected");
+            } finally {
+                rogue.stop(0);
+            }
+        } catch (Exception e) {
+            throw new AssertionError("BridgeCryptoV2 / S1 test failed: " + e.getMessage());
+        }
+
+        System.out.println("✓ AndroidPolicyTests passed (NotificationPolicy + GlyphPatternPolicy + UpdateVersionPolicy + WidgetAndChannelPolicy + PilotCrypto + BridgeCryptoV2 cross-language vectors + S1 rogue server rejection)");
     }
 }
 EOF
@@ -90,6 +141,7 @@ javac -d "$TMP_DIR" \
   "$SCRIPT_DIR/src/com/nothingpilot/mobile/UpdateVersionPolicy.java" \
   "$SCRIPT_DIR/src/com/nothingpilot/mobile/WidgetAndChannelPolicy.java" \
   "$SCRIPT_DIR/src/com/nothingpilot/mobile/PilotCrypto.java" \
+  "$SCRIPT_DIR/src/com/nothingpilot/mobile/BridgeCryptoV2.java" \
   "$TMP_DIR/AndroidPolicyTests.java"
 
 java -cp "$TMP_DIR" AndroidPolicyTests

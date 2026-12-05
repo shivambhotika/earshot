@@ -124,8 +124,13 @@ public class PilotWatcherService extends Service {
             SharedPreferences prefs = getSharedPreferences("nothing_pilot_prefs", MODE_PRIVATE);
             String host = prefs.getString("mac_host", "");
             String fallbackHost = prefs.getString("fallback_host", "");
-            String key = prefs.getString("pairing_key", "");
-            if (host.isEmpty() || key.isEmpty()) {
+            String masterKey = KeystoreSecretStore.getSecret(this, "pairing_key");
+            String deviceKey = KeystoreSecretStore.getSecret(this, "device_key");
+            String deviceId = prefs.getString("device_id", "");
+            String activeKey = (deviceKey != null && !deviceKey.isEmpty() && deviceId != null && !deviceId.isEmpty())
+                    ? deviceKey : masterKey;
+            boolean macSupportsV2 = prefs.getBoolean("mac_supports_v2", false);
+            if (host.isEmpty() || activeKey.isEmpty()) {
                 sleepQuietly(3000);
                 continue;
             }
@@ -140,27 +145,37 @@ public class PilotWatcherService extends Service {
             try {
                 String base = host.startsWith("http") ? host : "http://" + host;
                 if (base.endsWith("/mobile")) base = base.substring(0, base.length() - 7);
-                String signPath = "/v1/wait";
+                String fullTarget = "/v1/wait?since=" + lastRevision;
                 long ts = System.currentTimeMillis() / 1000L;
                 if (ts <= lastTs) ts = lastTs + 1;
                 lastTs = ts;
                 String tsStr = String.valueOf(ts);
-                String sig = hmacSha256Hex(key, "GET" + signPath + tsStr);
+                String nonce = BridgeCryptoV2.randomNonceBase64();
+                BridgeCryptoV2.KeySchedule schedule = new BridgeCryptoV2.KeySchedule(activeKey);
+                String sig = BridgeCryptoV2.signV2(schedule, "GET", fullTarget, tsStr, "app", "1", nonce, new byte[0]);
 
-                HttpURLConnection conn = (HttpURLConnection) new URL(base + signPath + "?since=" + lastRevision).openConnection();
+                HttpURLConnection conn = (HttpURLConnection) new URL(base + fullTarget).openConnection();
                 conn.setRequestMethod("GET");
                 conn.setConnectTimeout(4000);
                 conn.setReadTimeout(30_000);
+                conn.setRequestProperty("X-Pilot-Proto", "2");
+                conn.setRequestProperty("X-Pilot-Enc", "1");
+                conn.setRequestProperty("X-Pilot-Channel", "app");
+                conn.setRequestProperty("X-Pilot-Nonce", nonce);
                 conn.setRequestProperty("X-Pilot-Ts", tsStr);
                 conn.setRequestProperty("X-Pilot-Sig", sig);
-                conn.setRequestProperty("X-Pilot-Enc", "1");
+                if (deviceId != null && !deviceId.isEmpty() && deviceKey != null && !deviceKey.isEmpty()) {
+                    conn.setRequestProperty("X-Pilot-Device", deviceId);
+                }
                 conn.setRequestProperty("X-Pilot-Client", "android/" + MainActivity.resolveVersionName(this));
 
                 int code = conn.getResponseCode();
                 if (code == 401) {
                     // Stop immediately so we never trigger IP rate-limiting after NEW CODE rotation
+                    KeystoreSecretStore.putSecret(this, "pairing_key", "");
+                    KeystoreSecretStore.putSecret(this, "device_key", "");
                     prefs.edit()
-                            .remove("pairing_key")
+                            .remove("device_id")
                             .putBoolean("cache_online", false)
                             .putInt("cache_pending_count", 0)
                             .putString("cache_current_id", "")
@@ -180,9 +195,17 @@ public class PilotWatcherService extends Service {
                     continue;
                 }
                 if (code == 204) {
+                    // S1: 204 No Content MUST carry a valid X-Pilot-Proof over sha256("")!
+                    String proof204 = conn.getHeaderField("X-Pilot-Proof");
+                    if (!BridgeCryptoV2.verifyMacProof(schedule, nonce, 204, new byte[0], proof204)) {
+                        throw new SecurityException("Unproven 204 response rejected (S1)");
+                    }
+                    if (!macSupportsV2) {
+                        prefs.edit().putBoolean("mac_supports_v2", true).apply();
+                    }
                     backoffIdx = 0;
                     consecutiveFailures = 0;
-                    reportPhoneMediaIfChanged(base, key);
+                    reportPhoneMediaIfChanged(base, activeKey, deviceId);
                     prefs.edit()
                             .putBoolean("cache_online", true)
                             .putLong("cache_updated_at", System.currentTimeMillis())
@@ -196,20 +219,62 @@ public class PilotWatcherService extends Service {
                     sleepQuietly(NETWORK_BACKOFF_MS[Math.min(backoffIdx++, NETWORK_BACKOFF_MS.length - 1)]);
                     continue;
                 }
-                backoffIdx = 0;
-                consecutiveFailures = 0;
-                reportPhoneMediaIfChanged(base, key);
+
                 BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
                 StringBuilder sb = new StringBuilder();
                 String line;
                 while ((line = br.readLine()) != null) sb.append(line);
                 br.close();
 
-                String rawPayload = sb.toString();
-                if ("1".equals(conn.getHeaderField("X-Pilot-Enc"))) {
-                    rawPayload = PilotCrypto.decryptBase64(rawPayload, key);
+                byte[] wireBytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+                String proof200 = conn.getHeaderField("X-Pilot-Proof");
+                // S1: Reject ANY 200 without a valid Mac proof!
+                if (!BridgeCryptoV2.verifyMacProof(schedule, nonce, 200, wireBytes, proof200)) {
+                    throw new SecurityException("Unproven 200 response rejected (S1)");
                 }
+                // S2: Refuse plaintext replies once Mac supports v2 (or always on v2 protocol)
+                if (!"1".equals(conn.getHeaderField("X-Pilot-Enc"))) {
+                    throw new SecurityException("Plaintext reply rejected (S2)");
+                }
+                if (!macSupportsV2) {
+                    prefs.edit().putBoolean("mac_supports_v2", true).apply();
+                }
+
+                backoffIdx = 0;
+                consecutiveFailures = 0;
+                reportPhoneMediaIfChanged(base, activeKey, deviceId);
+
+                String rawPayload = BridgeCryptoV2.decryptBase64(sb.toString(), schedule);
                 JSONObject json = new JSONObject(rawPayload);
+
+                // S8 Step 2: Persist issued per-device key (AndroidKeyStore-wrapped) for subsequent requests
+                JSONObject mig = json.optJSONObject("deviceMigration");
+                if (mig != null) {
+                    String newDevId = mig.optString("deviceID", "");
+                    String newDevKey = mig.optString("deviceKeyBase64", "");
+                    if (!newDevId.isEmpty() && !newDevKey.isEmpty()) {
+                        KeystoreSecretStore.putSecret(this, "device_key", newDevKey);
+                        prefs.edit().putString("device_id", newDevId).apply();
+                    }
+                }
+
+                // Part 2.1: Persist Mac's advertised endpoints list for zero-scan failover
+                JSONArray eps = json.optJSONArray("endpoints");
+                if (eps != null) {
+                    StringBuilder epList = new StringBuilder();
+                    for (int i = 0; i < eps.length(); i++) {
+                        JSONObject ep = eps.optJSONObject(i);
+                        if (ep == null) continue;
+                        String h = ep.optString("host", "");
+                        if (!h.isEmpty()) {
+                            if (epList.length() > 0) epList.append(',');
+                            epList.append(h);
+                        }
+                    }
+                    if (epList.length() > 0) {
+                        prefs.edit().putString("known_endpoints", epList.toString()).apply();
+                    }
+                }
                 if (json.has("revision")) {
                     lastRevision = json.optLong("revision", lastRevision);
                 }
@@ -236,6 +301,7 @@ public class PilotWatcherService extends Service {
                         .putString("cache_current_id", firstApproval != null ? firstApproval.optString("id", "") : "")
                         .putString("cache_current_risk", firstApproval != null ? firstApproval.optString("riskTier", "") : "")
                         .putString("cache_current_summary", firstApproval != null ? firstApproval.optString("humanizedSummary", "") : "")
+                        .putString("cache_current_raw_cmd", firstApproval != null ? firstApproval.optString("rawCommand", "") : "")
                         .apply();
                 PilotWidgetProvider.refreshAll(this);
                 PilotTileService.requestRefresh(this);
@@ -271,7 +337,13 @@ public class PilotWatcherService extends Service {
                 long nowMs = System.currentTimeMillis();
                 if (consecutiveFailures >= 2 && (nowMs - lastDiscoveryAtMs) >= DISCOVERY_MIN_INTERVAL_MS) {
                     lastDiscoveryAtMs = nowMs;
-                    String discovered = MacDiscoveryHelper.discoverMacHost(this, key, host, fallbackHost);
+                    String epRaw = prefs.getString("known_endpoints", "");
+                    java.util.List<String> knownEps = epRaw.isEmpty()
+                            ? java.util.Collections.emptyList()
+                            : java.util.Arrays.asList(epRaw.split(","));
+                    String discovered = MacDiscoveryHelper.discoverMacHost(
+                            this, activeKey, masterKey, deviceId, host, fallbackHost, knownEps
+                    );
                     if (discovered != null && !discovered.isEmpty()) {
                         prefs.edit().putString("mac_host", discovered).apply();
                         Intent upd = new Intent(MacDiscoveryHelper.ACTION_MAC_HOST_UPDATED);
@@ -288,7 +360,7 @@ public class PilotWatcherService extends Service {
         }
     }
 
-    private void reportPhoneMediaIfChanged(String baseUrl, String key) {
+    private void reportPhoneMediaIfChanged(String baseUrl, String activeKey, String deviceId) {
         try {
             AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
             boolean playing = am != null && am.isMusicActive();
@@ -297,9 +369,12 @@ public class PilotWatcherService extends Service {
 
             String path = "/v1/phone/media";
             String plainBody = "{\"isPlaying\":" + playing + ",\"title\":\"Playing on Phone\",\"artist\":\"Dual Link\",\"app\":\"Phone\"}";
-            String body = PilotCrypto.encryptBase64(plainBody, key);
+            BridgeCryptoV2.KeySchedule schedule = new BridgeCryptoV2.KeySchedule(activeKey);
+            String body = BridgeCryptoV2.encryptBase64(plainBody, schedule);
+            byte[] bodyBytes = body.getBytes(StandardCharsets.UTF_8);
             String ts = String.valueOf(System.currentTimeMillis() / 1000L);
-            String sig = hmacSha256Hex(key, "POST" + path + ts + body);
+            String nonce = BridgeCryptoV2.randomNonceBase64();
+            String sig = BridgeCryptoV2.signV2(schedule, "POST", path, ts, "app", "1", nonce, bodyBytes);
 
             HttpURLConnection conn = (HttpURLConnection) new URL(baseUrl + path).openConnection();
             conn.setRequestMethod("POST");
@@ -307,12 +382,18 @@ public class PilotWatcherService extends Service {
             conn.setConnectTimeout(2500);
             conn.setReadTimeout(2500);
             conn.setRequestProperty("Content-Type", "text/plain");
+            conn.setRequestProperty("X-Pilot-Proto", "2");
             conn.setRequestProperty("X-Pilot-Enc", "1");
+            conn.setRequestProperty("X-Pilot-Channel", "app");
+            conn.setRequestProperty("X-Pilot-Nonce", nonce);
             conn.setRequestProperty("X-Pilot-Ts", ts);
             conn.setRequestProperty("X-Pilot-Sig", sig);
+            if (deviceId != null && !deviceId.isEmpty()) {
+                conn.setRequestProperty("X-Pilot-Device", deviceId);
+            }
             conn.setRequestProperty("X-Pilot-Client", "android/" + MainActivity.resolveVersionName(this));
             try (OutputStream os = conn.getOutputStream()) {
-                os.write(body.getBytes(StandardCharsets.UTF_8));
+                os.write(bodyBytes);
             }
             conn.getResponseCode();
             conn.disconnect();

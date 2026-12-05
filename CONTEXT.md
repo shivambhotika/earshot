@@ -231,6 +231,11 @@
 - **S3, S4, S6, S7, S8:** Added `web` channel (Safe-only, Elevated/Critical → 403; loopback+Tailscale-HTTPS-only upgrade preventing `X-Forwarded-Proto` LAN spoofing), anonymous Bonjour (`np-<8 hex>`, TXT `v=2`, advertised only when ≥1 device paired and trust != `PUBLIC`), `HandoffGuard` (shell command flagging, 10m expiry, 10/min rate limit, never auto-copies), `shown` SHA-256 digest check (`409 changed`), and `PairedDeviceRegistry` 2-step pending→finalized per-device key migration (`X-Pilot-Device`).
 - **Tester #3 & Part 2.3:** Added `HookScopePolicy` (terminal CLI gated by default; T3/Moshi/SDK/unknown apps watch-only; `bypassPermissions` always passthrough; `alwaysAllow` scoped by `entrypoint|repo`) and Tailscale-only away presence in `PresenceEngine`.
 
+### D-044: v0.2.4 Part 1 — Android v2 Crypto, Keystore Wrapping, S1 Proof Discovery, Web S3 & iOS Keychain (2026-12-05)
+- **Android v2 (`BridgeCryptoV2.java` + `KeystoreSecretStore.java` + `MacDiscoveryHelper.java` + `PilotWatcherService.java` + `ApprovalActionReceiver.java`):** Implemented RFC 5869 HKDF-SHA256, canonical v2 signing, S1 `X-Pilot-Proof` verification on every response including `204`, irreversible `mac_supports_v2` refusing plaintext replies, AndroidKeyStore AES-GCM secret wrapping, S4 `np-<8 hex>` Bonjour filtering, S5 hotspot-only ARP probing (`activeHotspotSubnetPrefix`), S7 `shown` digest, S8 2-step `deviceMigration` handling, Part 2.1 `endpoints` persistence, and S9 Beta/Stable channel support in `OtaUpdateManager.java`.
+- **Web (`mobile/app.js`) & iOS Prototype (`mobile/ios/`):** Plain-HTTP web app sends `X-Pilot-Channel: web` (Safe-only, 403 shows `APPROVE ON YOUR MAC OR ANDROID APP`); iOS prototype moved `np_pairing_key` to Keychain (`SecItem`) and removed hardcoded `192.168.0.8`.
+- **Cross-Language Parity & Rogue Server Test:** `mobile/android/test-logic.sh` verifies Java `BridgeCryptoV2` against `docs/test-vectors/bridge-v2.json` and spins up a local rogue `HttpServer` returning HTTP 200 without a proof to confirm S1 rejection.
+
 ---
 
 ## Open Items / Blockers

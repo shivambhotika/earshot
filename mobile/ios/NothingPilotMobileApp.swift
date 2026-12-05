@@ -36,10 +36,54 @@ struct MobileSnapshot: Codable {
     let pendingApprovals: [MobileApproval]
 }
 
+import Security
+
+private enum PilotKeychain {
+    static let service = "com.nothingpilot.mobile"
+    static let account = "pairing_key"
+
+    static func load() -> String {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+           let data = item as? Data,
+           let str = String(data: data, encoding: .utf8) {
+            return str
+        }
+        // One-time migration from legacy UserDefaults
+        if let legacy = UserDefaults.standard.string(forKey: "np_pairing_key"), !legacy.isEmpty {
+            save(legacy)
+            UserDefaults.standard.removeObject(forKey: "np_pairing_key")
+            return legacy
+        }
+        return ""
+    }
+
+    static func save(_ value: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(query as CFDictionary)
+        guard !value.isEmpty, let data = value.data(using: .utf8) else { return }
+        var attrs = query
+        attrs[kSecValueData as String] = data
+        attrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        SecItemAdd(attrs as CFDictionary, nil)
+    }
+}
+
 @MainActor
 final class MobilePilotStore: ObservableObject {
-    @Published var macHost: String = UserDefaults.standard.string(forKey: "np_mac_host") ?? "192.168.0.8:47321"
-    @Published var pairingKey: String = UserDefaults.standard.string(forKey: "np_pairing_key") ?? ""
+    @Published var macHost: String = UserDefaults.standard.string(forKey: "np_mac_host") ?? ""
+    @Published var pairingKey: String = PilotKeychain.load()
     @Published var approvals: [MobileApproval] = []
     @Published var sessions: [MobileSession] = []
     @Published var isConnected = false
@@ -69,7 +113,7 @@ final class MobilePilotStore: ObservableObject {
         macHost = trimmedHost
         pairingKey = trimmedKey
         UserDefaults.standard.set(trimmedHost, forKey: "np_mac_host")
-        UserDefaults.standard.set(trimmedKey, forKey: "np_pairing_key")
+        PilotKeychain.save(trimmedKey)
         authError = nil
         poll()
     }
@@ -200,7 +244,7 @@ struct MobileCockpitView: View {
 
                     // Pairing Card (host + key)
                     VStack(alignment: .leading, spacing: 8) {
-                        TextField("192.168.0.8:47321", text: $store.macHost)
+                        TextField("mac-ip:47321 or mac.ts.net", text: $store.macHost)
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(textDisplay)
                             .textInputAutocapitalization(.never)
