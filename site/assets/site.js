@@ -397,6 +397,9 @@ async function loadRelease() {
         heroPrimaryCta.href = `${GITHUB_URL}/releases`;
       }
     } else {
+      if (heroPrimaryCta && visitorOS === "mac" && rel.macZipUrl) {
+        heroPrimaryCta.href = rel.macZipUrl;
+      }
       if (dlBtn && rel.macZipUrl) {
         const sizeLabel = rel.sizeMB ? ` · ${rel.sizeMB} MB` : "";
         dlBtn.textContent = `DOWNLOAD .ZIP · v${rel.version}${sizeLabel}`;

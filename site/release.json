@@ -1,10 +1,10 @@
 {
   "version": "0.1.0",
   "date": "2026-12-05",
-  "public": false,
+  "public": true,
   "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.1.0/NothingPilot-0.1.0-macos.zip",
-  "sha256": "",
-  "sizeMB": 0,
-  "apkUrl": "",
+  "sha256": "00f1311aa050dfdf277da71ae1445e82603bb63e1482d2f723dc06d94ebb129f",
+  "sizeMB": 1.9,
+  "apkUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.1.0/NothingPilot-0.1.0.apk",
   "homebrewTap": false
 }
