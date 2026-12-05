@@ -33,6 +33,21 @@
       <h1>Changelog</h1>
       <p>Every release of Nothing Pilot for macOS and Android, including hardware safety notes.</p>
       <p>All notable changes to Nothing Pilot are documented here.</p>
+<section class="cl-release" id="v0-2-1"><h2>v0.2.1 — Hotspot &amp; Wi-Fi Continuity + Universal Media (2026-12-05)</h2>
+<h3>Hotspot &amp; Seamless Wi-Fi Switching (Zero Re-Pairing)</h3>
+<ul>
+<li><strong>Bonjour / mDNS Discovery (<code>_nothingpilot._tcp.</code>):</strong> Mac broadcasts its live address across Wi-Fi, iOS/Android Personal Hotspots, and USB tethering; Android <code>PilotWatcherService</code> automatically rediscovers your Mac on any new Wi-Fi network or Hotspot using <code>NsdManager</code>, verified strictly with your existing HMAC <code>pairing_key</code>.</li>
+<li><strong>Hotspot ARP Fallback &amp; Instant Switch:</strong> When a phone Hotspot blocks multicast, Android probes active local ARP peers + optional Tailscale fallback and reloads seamlessly (<code>ConnectivityManager.NetworkCallback</code> + <code>NWPathMonitor</code> on Mac).</li>
+<li><strong>Smart Mac Interface Selection:</strong> Prioritizes active Wi-Fi/Hotspot (<code>en0</code>), USB tether (<code>en1..en9</code>), Internet Sharing (<code>bridge100</code>), and Tailscale (<code>100.64.0.0/10</code>) while ignoring <code>awdl0</code>/<code>llw0</code>/<code>169.254.*</code>.</li>
+</ul>
+<h3>Universal Media &amp; Dual-Device Continuity</h3>
+<ul>
+<li><strong>All Major Platforms &amp; Browsers:</strong> Added VLC and QuickTime Player alongside Spotify &amp; Apple Music, added Microsoft Edge alongside Chrome/Arc/Brave/Safari, expanded browser media support (YouTube/Shorts/Live, YouTube Music, Spotify Web, Apple Music Web, Netflix, Prime Video, Disney+/Hotstar, Twitch, SoundCloud, TIDAL, Bandcamp, Deezer, Vimeo, Podcasts, Loom), and now scans all tabs across all windows to pick whichever tab is actually playing.</li>
+<li><strong>No More Greyed-Out Controls:</strong> Play/Pause/Next/Prev automatically fall back to native macOS HID media keys even if &quot;Allow JavaScript from Apple Events&quot; is off, and volume falls back cleanly to system output volume.</li>
+<li><strong>Dual-Device Phone Media:</strong> When your buds are on Dual Connection and playing audio from your paired Android phone while your Mac is idle, the Mac notch live media bar shows <code>PLAYING ON PHONE · DUAL LINK</code>.</li>
+</ul>
+
+</section>
 <section class="cl-release" id="v0-2-0"><h2>v0.2.0 — Nothing-Native Update (2026-12-05)</h2>
 <h3>Buds &amp; Hardware Controls (Mac)</h3>
 <ul>
