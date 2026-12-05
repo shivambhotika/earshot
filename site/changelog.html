@@ -33,6 +33,16 @@
       <h1>Changelog</h1>
       <p>Every release of Nothing Pilot for macOS and Android, including hardware safety notes.</p>
       <p>All notable changes to Nothing Pilot are documented here.</p>
+<section class="cl-release" id="v0-2-2"><h2>v0.2.2 — End-to-End Encrypted Mesh &amp; Cross-Platform Handoff (2026-12-05)</h2>
+<h3>End-to-End Encryption &amp; Mesh Continuity</h3>
+<ul>
+<li><strong>AES-256-GCM Payload Encryption (<code>X-Pilot-Enc: 1</code>):</strong> Encrypts all Mac ↔ Android payloads (approvals, state snapshots, snooze, phone media, handoff) with Encrypt-then-MAC using your existing 256-bit <code>pairingKey</code> — zero plaintext even on untrusted public Wi-Fi, with full backwards compatibility for v0.2.0/v0.2.1 clients.</li>
+<li><strong>Auto-Detected Tailscale Mesh:</strong> Mac automatically detects active Tailscale <code>utun*</code> (<code>100.64.0.0/10</code>) IPv4 addresses and supports automatic LAN ↔ Hotspot ↔ Tailscale failover on Android.</li>
+<li><strong>Encrypted Cross-Platform Handoff (<code>POST/GET /v1/handoff</code>):</strong> Send clipboard text or links between Mac and Android over the encrypted mesh (max 8 KB, never executes commands or approves actions).</li>
+<li><strong>Smart Dual-Device Audio Pause:</strong> Automatically pauses Mac media when your paired Android phone starts playing audio over Dual Connection so two streams never overlap.</li>
+</ul>
+
+</section>
 <section class="cl-release" id="v0-2-1"><h2>v0.2.1 — Hotspot &amp; Wi-Fi Continuity + Universal Media (2026-12-05)</h2>
 <h3>Hotspot &amp; Seamless Wi-Fi Switching (Zero Re-Pairing)</h3>
 <ul>

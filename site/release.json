@@ -1,17 +1,17 @@
 {
   "schema": 2,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "date": "2026-12-05",
   "public": true,
   "minMacOS": "14.0",
-  "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.2.1/NothingPilot-0.2.1-macos.zip",
-  "sha256": "553d3c1c0ba576ac414bc99d3b77f84aa1da5a8dc7d77a88a943b780d060a4b1",
+  "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.2.2/NothingPilot-0.2.2-macos.zip",
+  "sha256": "e6fe4d6cbca5dbafb56516a1240cc8ae4980bb23b303a8af9b61241ca82da5c5",
   "sizeMB": 2.3,
-  "apkUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.2.1/NothingPilot-0.2.1.apk",
+  "apkUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.2.2/NothingPilot-0.2.2.apk",
   "apk": {
-    "versionName": "0.2.1",
-    "versionCode": 4,
-    "sha256": "3150885efa1ba9c0b8472bfb793764c2b3fa6577dff3e8475dcb355495b517a1"
+    "versionName": "0.2.2",
+    "versionCode": 5,
+    "sha256": "091a13dc86806a6751ad4bc6dfc9a1ad84c573058c313401b46b39b0fe8fdd2f"
   },
   "homebrewTap": true,
   "notes": [
@@ -19,5 +19,5 @@
     "Android Quick Settings tile, Safe-only home widget & Flip-to-Look",
     "1-click OTA updates on macOS and 1-tap OTA updates on Android"
   ],
-  "changelogUrl": "https://nothing-pilot.vercel.app/changelog#v0-2-1"
+  "changelogUrl": "https://nothing-pilot.vercel.app/changelog#v0-2-2"
 }
