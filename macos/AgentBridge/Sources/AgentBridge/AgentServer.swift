@@ -8,14 +8,27 @@ public struct ApprovalRequestPayload: Codable, Sendable {
     public let repoPath: String?
     public let toolName: String
     public let command: String
+    public let entrypoint: String?
+    public let permissionMode: String?
 
-    public init(sessionID: String, agentName: String, repoName: String, repoPath: String? = nil, toolName: String, command: String) {
+    public init(
+        sessionID: String,
+        agentName: String,
+        repoName: String,
+        repoPath: String? = nil,
+        toolName: String,
+        command: String,
+        entrypoint: String? = nil,
+        permissionMode: String? = nil
+    ) {
         self.sessionID = sessionID
         self.agentName = agentName
         self.repoName = repoName
         self.repoPath = repoPath
         self.toolName = toolName
         self.command = command
+        self.entrypoint = entrypoint
+        self.permissionMode = permissionMode
     }
 }
 
@@ -25,12 +38,22 @@ public struct EventRequestPayload: Codable, Sendable {
     public let agentName: String
     public let repoName: String
     public let summary: String
+    public let durationSeconds: TimeInterval?
 }
 
 public struct RemoteDecisionPayload: Codable, Sendable {
     public let resolution: ApprovalResolution
     public let steerMessage: String?
     public let decidedBy: String?
+    /// S7: `sha256(riskTier + "|" + humanizedSummary + "|" + rawCommand)` verified on server.
+    public let shown: String?
+
+    public init(resolution: ApprovalResolution, steerMessage: String? = nil, decidedBy: String? = nil, shown: String? = nil) {
+        self.resolution = resolution
+        self.steerMessage = steerMessage
+        self.decidedBy = decidedBy
+        self.shown = shown
+    }
 }
 
 public struct AskRequestPayload: Codable, Sendable {
@@ -163,8 +186,18 @@ public final class AgentBridgeServer: @unchecked Sendable {
     public var snoozeHandler: (@Sendable (Int) -> Void)?
     public var phoneMediaHandler: (@Sendable (PhoneMediaPayload) -> Void)?
     public var handoffReceivedHandler: (@Sendable (HandoffPayload) -> Void)?
-    private var latestMacToPhoneHandoff: HandoffPayload? = nil
+    public var endpointsProvider: (@Sendable () -> [BridgeEndpoint])?
+    private var latestMacToPhoneHandoff: IncomingHandoffItem? = nil
     public var snoozeMinutesProvider: (@Sendable () -> Int)?
+
+    private struct PhoneAuthContext {
+        let isV2: Bool
+        let nonce: String
+        let schedule: BridgeKeySchedule
+        let deviceID: String?
+        let migrationOffer: DeviceMigrationOffer?
+        let effectiveChannel: String
+    }
 
     private let queue = DispatchQueue(label: "com.nothingpilot.agentbridge.server")
     private var listener: NWListener?
@@ -174,7 +207,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
     private var resolvedQuestions: [String: QuestionAnswer] = [:]
     private var questionWaiters: [String: [NWConnection]] = [:]
     private var waitingConnections: [String: NWConnection] = [:]
-    private var stateWaiters: [(id: UUID, ip: String, encrypted: Bool, connection: NWConnection, timer: DispatchWorkItem)] = []
+    private var stateWaiters: [(id: UUID, ip: String, auth: PhoneAuthContext?, connection: NWConnection, timer: DispatchWorkItem)] = []
     private var revision: UInt64 = 1
     public var waitTimeoutSeconds: TimeInterval = 25.0
     public let maxWaitersPerIP: Int = 2
@@ -182,12 +215,22 @@ public final class AgentBridgeServer: @unchecked Sendable {
     private var alwaysAllowedByRepo: [String: Set<String>] = [:]
     private var approveGesturePhrase: String = "Double-tap"
     private var guardMode: GuardMode = .monitorOnly
+    private var allowOtherClaudeApps: Bool = false
+    private var networkTrust: NetworkTrustLevel = .home
+    private var advertiseOnThisNetwork: Bool = true
+    private var tailscaleHTTPSAllowed: Bool = false
+    private var lastPhoneWasLocalLAN: Bool? = nil
     private var currentPresence: PresenceState = .atDesk
     private var nextApprovalNumber: Int = 1
     private var lastPairedDevice: PairedDeviceInfo? = nil
     private var seenPhoneKeys: Set<String> = []
+    private var seenV2Signatures: [String: Date] = [:]
     private let rateLimiter = AuthRateLimiter(maxFailures: 10, windowSeconds: 60)
     private var hmacValidator = HMACAuthValidator(maxSkewSeconds: 30)
+    private let handoffGuard = HandoffGuard(maxPerMinute: 10)
+    public let deviceRegistry = PairedDeviceRegistry(
+        storageURL: PilotSecretStore.appSupportDir.appendingPathComponent("paired-devices.json")
+    )
 
     private let encoder: JSONEncoder = {
         let e = JSONEncoder()
@@ -217,10 +260,52 @@ public final class AgentBridgeServer: @unchecked Sendable {
         queue.async {
             self.pairingKey = newKey
             self.seenPhoneKeys.removeAll()
+            self.seenV2Signatures.removeAll()
             self.lastPairedDevice = nil
+            self.deviceRegistry.removeAll()
             self.hmacValidator = HMACAuthValidator(maxSkewSeconds: 30)
+            self.updateBonjourServiceLocked()
             self.emitSnapshot()
         }
+    }
+
+    public func removePairedDevice(id: String) {
+        queue.async {
+            self.deviceRegistry.remove(deviceID: id)
+            self.updateBonjourServiceLocked()
+            self.emitSnapshot()
+        }
+    }
+
+    public func listPairedDevices() -> [PairedDeviceRecord] {
+        queue.sync { deviceRegistry.allDevices() }
+    }
+
+    public func setNetworkTrust(_ trust: NetworkTrustLevel) {
+        queue.async {
+            self.networkTrust = trust
+            self.updateBonjourServiceLocked()
+            self.emitSnapshot()
+        }
+    }
+
+    public func setAdvertiseOnThisNetwork(_ enabled: Bool) {
+        queue.async {
+            self.advertiseOnThisNetwork = enabled
+            self.updateBonjourServiceLocked()
+        }
+    }
+
+    public func setTailscaleHTTPSAllowed(_ enabled: Bool) {
+        queue.async { self.tailscaleHTTPSAllowed = enabled }
+    }
+
+    public func setAllowOtherClaudeApps(_ enabled: Bool) {
+        queue.async { self.allowOtherClaudeApps = enabled }
+    }
+
+    public var currentPhoneOnLocalLAN: Bool? {
+        queue.sync { lastPhoneWasLocalLAN }
     }
 
     /// Synchronous snapshot accessor for tests and UI inspection.
@@ -271,7 +356,25 @@ public final class AgentBridgeServer: @unchecked Sendable {
     }
 
     public func setGuardMode(_ mode: GuardMode) {
-        queue.async { self.guardMode = mode }
+        queue.async {
+            self.guardMode = mode
+            Self.writeGuardModeFile(mode)
+        }
+    }
+
+    private static func writeGuardModeFile(_ mode: GuardMode) {
+        let dir = PilotSecretStore.appSupportDir
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("guard-mode")
+        let token: String = {
+            switch mode {
+            case .monitorOnly: return "monitor"
+            case .criticalOnly: return "yolo"
+            case .guardAll: return "guard"
+            }
+        }()
+        try? (token + "\n").write(to: url, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
     public func setPresence(_ presence: PresenceState) {
@@ -285,7 +388,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         queue.async {
-            self.latestMacToPhoneHandoff = HandoffPayload(text: trimmed, from: "mac")
+            self.latestMacToPhoneHandoff = IncomingHandoffItem(text: trimmed, from: "mac")
             self.emitSnapshot()
         }
     }
@@ -297,15 +400,31 @@ public final class AgentBridgeServer: @unchecked Sendable {
             throw NSError(domain: "AgentBridgeServer", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid port"])
         }
         let listener = try NWListener(using: params, on: nwPort)
-        // Advertise Bonjour (_nothingpilot._tcp.) so paired phones auto-rediscover this Mac
-        // after switching Wi-Fi networks or connecting to a phone Personal Hotspot.
-        let bonjourName = Host.current().localizedName ?? "NothingPilot"
-        listener.service = NWListener.Service(name: bonjourName, type: "_nothingpilot._tcp")
         listener.newConnectionHandler = { [weak self] connection in
             self?.handleConnection(connection)
         }
-        listener.start(queue: queue)
         self.listener = listener
+        queue.sync {
+            Self.writeGuardModeFile(self.guardMode)
+            self.updateBonjourServiceLocked()
+        }
+        listener.start(queue: queue)
+    }
+
+    /// S4: Advertise Bonjour ONLY when >= 1 phone is paired AND network trust allows it (never on PUBLIC),
+    /// using anonymous `np-<8 hex>` instance name with TXT `v=2` (never broadcasts user's Mac name).
+    private func updateBonjourServiceLocked() {
+        guard let listener else { return }
+        let shouldAdvertise = (deviceRegistry.hasAnyPairedDevice() || lastPairedDevice != nil)
+            && advertiseOnThisNetwork
+            && networkTrust.allowsBonjour
+        if shouldAdvertise {
+            let anonName = BridgeV2Crypto.bonjourInstanceName(masterKeyBase64: pairingKey)
+            let txt = NWTXTRecord(["v": "2"])
+            listener.service = NWListener.Service(name: anonName, type: "_nothingpilot._tcp", txtRecord: txt)
+        } else {
+            listener.service = nil
+        }
     }
 
     public func stop() {
@@ -658,6 +777,201 @@ public final class AgentBridgeServer: @unchecked Sendable {
         return true
     }
 
+    private enum PhoneAuthOutcome {
+        case phone(PhoneAuthContext)
+        case localAgent
+        case upgradeRequired
+        case unauthorized
+        case rateLimited
+    }
+
+    private func isTailscaleIP(_ ip: String) -> Bool {
+        guard ip.hasPrefix("100.") else { return false }
+        let parts = ip.split(separator: ".")
+        if parts.count == 4, let second = Int(parts[1]), (64...127).contains(second) { return true }
+        return false
+    }
+
+    private func authenticatePhoneOrAgentLocked(
+        method: String,
+        fullTarget: String,
+        rawPath: String,
+        headers: [String: String],
+        body: Data,
+        connection: NWConnection
+    ) -> PhoneAuthOutcome {
+        let ip = remoteIP(connection)
+        let loopback = isLoopback(connection)
+
+        // 1. Check v2 protocol first (`X-Pilot-Proto: 2` or `X-Pilot-Nonce` present)
+        let proto = headers["x-pilot-proto"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nonce = headers["x-pilot-nonce"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if proto == "2" || !nonce.isEmpty {
+            let tsStr = headers["x-pilot-ts"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let sig = headers["x-pilot-sig"]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+            let enc = headers["x-pilot-enc"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let rawCh = headers["x-pilot-channel"]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+            let deviceIDHeader = headers["x-pilot-device"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            // S2: v2 clients MUST require encryption (`enc == "1"`) and non-empty nonce
+            guard enc == "1", !nonce.isEmpty, sig.count == 64, let ts = TimeInterval(tsStr) else {
+                return rateLimiter.recordFailure(ip: ip) ? .rateLimited : .unauthorized
+            }
+            let now = Date()
+            guard abs(now.timeIntervalSince1970 - ts) <= 30 else {
+                return rateLimiter.recordFailure(ip: ip) ? .rateLimited : .unauthorized
+            }
+            seenV2Signatures = seenV2Signatures.filter { now.timeIntervalSince($0.value) <= 60 }
+            if seenV2Signatures[sig] != nil {
+                return rateLimiter.recordFailure(ip: ip) ? .rateLimited : .unauthorized
+            }
+
+            // S8: Look up per-device key if `X-Pilot-Device` is present; otherwise allow shared key only if not finalized
+            let activeKeyBase64: String
+            var finalizedDeviceID: String? = nil
+            var migrationOffer: DeviceMigrationOffer? = nil
+            if let devID = deviceIDHeader, !devID.isEmpty {
+                guard let rec = deviceRegistry.device(for: devID, now: now) else {
+                    return rateLimiter.recordFailure(ip: ip) ? .rateLimited : .unauthorized
+                }
+                activeKeyBase64 = rec.deviceKeyBase64
+                finalizedDeviceID = devID
+            } else {
+                activeKeyBase64 = pairingKey
+            }
+
+            let schedule = BridgeKeySchedule(masterKeyBase64: activeKeyBase64)
+            let expected = BridgeV2Crypto.signV2(
+                schedule: schedule,
+                method: method,
+                pathWithQuery: fullTarget,
+                timestamp: tsStr,
+                channel: rawCh,
+                enc: enc,
+                nonce: nonce,
+                body: body
+            )
+            guard BridgeSecurity.constantTimeEquals(sig, expected) else {
+                return rateLimiter.recordFailure(ip: ip) ? .rateLimited : .unauthorized
+            }
+            seenV2Signatures[sig] = now
+            rateLimiter.reset(ip: ip)
+
+            let clientHeader = headers["x-pilot-client"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let ua = (headers["user-agent"] ?? "").lowercased()
+            let isAndroidApp = clientHeader?.lowercased().hasPrefix("android/") == true
+            let family = isAndroidApp || ua.contains("android") ? "Android" : (ua.contains("iphone") ? "iPhone" : "Phone")
+
+            if let devID = finalizedDeviceID {
+                deviceRegistry.markFinalizedAndSeen(deviceID: devID, now: now)
+            } else {
+                // S8 Step 1: Issue or reuse a pending per-device key for this client
+                let legacyClientID = BridgeV2Crypto.sha256Hex("\(family)|\(clientHeader ?? "phone")|\(ip)").prefix(16)
+                let legacyKey = String(legacyClientID)
+                if !deviceRegistry.allowsLegacyKeyForClient(legacyKey, now: now) {
+                    return .unauthorized
+                }
+                let pending = deviceRegistry.issueOrReusePendingDevice(
+                    legacyClientKey: legacyKey,
+                    name: "\(family) (\(clientHeader ?? "app"))",
+                    platform: family,
+                    now: now
+                )
+                migrationOffer = DeviceMigrationOffer(deviceID: pending.id, deviceKeyBase64: pending.deviceKeyBase64)
+            }
+
+            // Part 2.3: Record whether phone reached us over LAN vs Tailscale
+            lastPhoneWasLocalLAN = !isTailscaleIP(ip) && !loopback
+            let info = PairedDeviceInfo(family: family, clientHeader: clientHeader, isAndroidApp: isAndroidApp, lastSeenAt: now)
+            let seenKey = "\(finalizedDeviceID ?? ip)|\(family)|v2"
+            let isNew = !seenPhoneKeys.contains(seenKey)
+            seenPhoneKeys.insert(seenKey)
+            lastPairedDevice = info
+            updateBonjourServiceLocked()
+            if isNew {
+                emitSnapshot()
+                onEvent?(.phoneConnected(info))
+            }
+
+            // S3: Determine effective channel (never trust spoofed X-Forwarded-Proto from LAN!)
+            let effectiveCh = ApprovalChannelPolicy.effectiveChannel(
+                claimedChannel: rawCh,
+                isTLSListener: false,
+                isLoopback: loopback,
+                tailscaleHTTPSAllowed: tailscaleHTTPSAllowed
+            )
+            return .phone(PhoneAuthContext(
+                isV2: true,
+                nonce: nonce,
+                schedule: schedule,
+                deviceID: finalizedDeviceID,
+                migrationOffer: migrationOffer,
+                effectiveChannel: effectiveCh
+            ))
+        }
+
+        // 2. Localhost agent token (`Authorization: Bearer <agentToken>`) strictly on loopback
+        if loopback,
+           let token = extractBearerOrKey(headers),
+           BridgeSecurity.constantTimeEquals(token, agentToken) {
+            return .localAgent
+        }
+
+        // 3. S2 Legacy v1 grace window (< 0.2.4 for 30 days, NEVER on PUBLIC network)
+        if verifyAndRecordPhoneHMACLocked(method: method, path: rawPath, headers: headers, body: body, remoteIP: ip) {
+            let clientHeader = headers["x-pilot-client"]
+            if !V1GracePolicy.allowsV1Fallback(clientHeader: clientHeader, networkTrust: networkTrust) {
+                return .upgradeRequired
+            }
+            lastPhoneWasLocalLAN = !isTailscaleIP(ip) && !loopback
+            updateBonjourServiceLocked()
+            onEvent?(.legacyV1ClientConnected(client: clientHeader ?? "legacy"))
+            let effectiveCh = ApprovalChannelPolicy.effectiveChannel(
+                claimedChannel: headers["x-pilot-channel"],
+                isTLSListener: false,
+                isLoopback: loopback,
+                tailscaleHTTPSAllowed: tailscaleHTTPSAllowed
+            )
+            return .phone(PhoneAuthContext(
+                isV2: false,
+                nonce: "",
+                schedule: BridgeKeySchedule(masterKeyBase64: pairingKey),
+                deviceID: nil,
+                migrationOffer: nil,
+                effectiveChannel: effectiveCh
+            ))
+        }
+
+        return rateLimiter.recordFailure(ip: ip) ? .rateLimited : .unauthorized
+    }
+
+    private func sendAuthFailure(_ outcome: PhoneAuthOutcome, on connection: NWConnection) {
+        switch outcome {
+        case .upgradeRequired:
+            sendText("Update your phone app to 0.2.4+ for v2 encryption.", status: "426 Upgrade Required", on: connection)
+        case .rateLimited:
+            sendText("Too Many Requests", status: "429 Too Many Requests", on: connection)
+        default:
+            sendText("Unauthorized", status: "401 Unauthorized", on: connection)
+        }
+    }
+
+    private func buildSnapshotLocked(for auth: PhoneAuthContext?) -> AgentBridgeSnapshot {
+        AgentBridgeSnapshot(
+            sessions: Array(sessions.values).sorted { $0.updatedAt > $1.updatedAt },
+            pendingApprovals: pendingApprovals,
+            pendingQuestions: pendingQuestions,
+            presence: currentPresence,
+            lastPairedDevice: lastPairedDevice,
+            revision: revision,
+            buds: budsStateProvider?(),
+            snoozeRemainingMinutes: snoozeMinutesProvider?() ?? 0,
+            endpoints: endpointsProvider?(),
+            deviceMigration: auth?.migrationOffer,
+            networkTrust: networkTrust.rawValue
+        )
+    }
+
     private func isAuthorizedPhoneOrAgent(
         method: String,
         path: String,
@@ -713,44 +1027,39 @@ public final class AgentBridgeServer: @unchecked Sendable {
         // Note: Do NOT reject rate-limited IPs before checking credentials — a valid HMAC signature
         // from a freshly re-paired phone must always succeed and reset that IP's failure count!
 
-        // Phone + Local State (authenticated with per-request HMAC or loopback agentToken)
+        // Phone + Local State (S1/S2 v2 E2EE + proof, or loopback agentToken)
         if method == "GET" && rawPath == "/v1/state" {
-            guard isAuthorizedPhoneOrAgent(method: method, path: rawPath, headers: headers, body: body, connection: connection) else {
-                rejectAuth(connection: connection)
-                return
+            let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            switch outcome {
+            case .phone(let auth):
+                sendAuthedJSON(buildSnapshotLocked(for: auth), auth: auth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
+            case .localAgent:
+                sendJSON(buildSnapshotLocked(for: nil), status: "200 OK", on: connection)
+            default:
+                sendAuthFailure(outcome, on: connection)
             }
-            let snapshot = AgentBridgeSnapshot(
-                sessions: Array(sessions.values).sorted { $0.updatedAt > $1.updatedAt },
-                pendingApprovals: pendingApprovals,
-                pendingQuestions: pendingQuestions,
-                presence: currentPresence,
-                lastPairedDevice: lastPairedDevice,
-                revision: revision
-            )
-            sendEncryptedOrJSON(snapshot, headers: headers, status: "200 OK", on: connection)
             return
         }
 
-        // Instant Local "Push" Long-Poll (`GET /v1/wait?since=<rev>`, HMAC or loopback agentToken)
+        // Instant Local "Push" Long-Poll (`GET /v1/wait?since=<rev>`, S1 proof even on 204!)
         if method == "GET" && rawPath == "/v1/wait" {
-            guard isAuthorizedPhoneOrAgent(method: method, path: rawPath, headers: headers, body: body, connection: connection) else {
-                rejectAuth(connection: connection)
+            let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            let phoneAuth: PhoneAuthContext?
+            switch outcome {
+            case .phone(let auth): phoneAuth = auth
+            case .localAgent: phoneAuth = nil
+            default:
+                sendAuthFailure(outcome, on: connection)
                 return
             }
-            let wantsEnc = headers["x-pilot-enc"] == "1"
             let sinceRev = parseQueryUInt64(queryString, key: "since")
             if sinceRev == nil || sinceRev! < revision {
-                let snapshot = AgentBridgeSnapshot(
-                    sessions: Array(sessions.values).sorted { $0.updatedAt > $1.updatedAt },
-                    pendingApprovals: pendingApprovals,
-                    pendingQuestions: pendingQuestions,
-                    presence: currentPresence,
-                    lastPairedDevice: lastPairedDevice,
-                    revision: revision,
-                    buds: budsStateProvider?(),
-                    snoozeRemainingMinutes: snoozeMinutesProvider?() ?? 0
-                )
-                sendEncryptedOrJSON(snapshot, headers: headers, status: "200 OK", on: connection)
+                let snap = buildSnapshotLocked(for: phoneAuth)
+                if let phoneAuth {
+                    sendAuthedJSON(snap, auth: phoneAuth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
+                } else {
+                    sendJSON(snap, status: "200 OK", on: connection)
+                }
                 return
             }
             let ip = remoteIP(connection)
@@ -764,10 +1073,10 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 guard let self else { return }
                 if let idx = self.stateWaiters.firstIndex(where: { $0.id == waiterID }) {
                     let w = self.stateWaiters.remove(at: idx)
-                    self.sendNoContent(on: w.connection)
+                    self.sendNoContent(auth: w.auth, on: w.connection)
                 }
             }
-            stateWaiters.append((id: waiterID, ip: ip, encrypted: wantsEnc, connection: connection, timer: timer))
+            stateWaiters.append((id: waiterID, ip: ip, auth: phoneAuth, connection: connection, timer: timer))
             queue.asyncAfter(deadline: .now() + waitTimeoutSeconds, execute: timer)
             connection.stateUpdateHandler = { [weak self] st in
                 if case .cancelled = st {
@@ -779,36 +1088,40 @@ public final class AgentBridgeServer: @unchecked Sendable {
             return
         }
 
-        // Dual-device phone media status (HMAC-signed + optional AES-256-GCM E2EE)
+        // Dual-device phone media status (S1/S2 v2 E2EE + proof)
         if method == "POST" && rawPath == "/v1/phone/media" {
-            let ip = remoteIP(connection)
-            guard verifyAndRecordPhoneHMACLocked(method: method, path: rawPath, headers: headers, body: body, remoteIP: ip) else {
-                let limited = rateLimiter.recordFailure(ip: ip)
-                sendText(limited ? "Too Many Requests" : "Unauthorized", status: limited ? "429 Too Many Requests" : "401 Unauthorized", on: connection)
+            let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            guard case .phone(let auth) = outcome else {
+                sendAuthFailure(outcome, on: connection)
                 return
             }
-            let plainBody = decryptBodyIfNeeded(body: body, headers: headers)
+            let plainBody = decryptRequestBody(body: body, auth: auth, headers: headers)
             if let plainBody, let payload = try? decoder.decode(PhoneMediaPayload.self, from: plainBody) {
                 phoneMediaHandler?(payload)
-                sendEncryptedOrJSON(["ok": true], headers: headers, status: "200 OK", on: connection)
+                sendAuthedJSON(["ok": true], auth: auth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
             } else {
                 sendText("Invalid JSON or Ciphertext", status: "400 Bad Request", on: connection)
             }
             return
         }
 
-        // Cross-platform encrypted Handoff (Mac <-> Android clipboard/link sharing, max 8 KB, never executes)
+        // S6: Cross-platform encrypted Handoff (10/min rate limit, 10m expiry, NEVER auto-copies on Mac)
         if method == "POST" && rawPath == "/v1/handoff" {
-            let ip = remoteIP(connection)
-            guard verifyAndRecordPhoneHMACLocked(method: method, path: rawPath, headers: headers, body: body, remoteIP: ip) else {
-                let limited = rateLimiter.recordFailure(ip: ip)
-                sendText(limited ? "Too Many Requests" : "Unauthorized", status: limited ? "429 Too Many Requests" : "401 Unauthorized", on: connection)
+            let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            guard case .phone(let auth) = outcome else {
+                sendAuthFailure(outcome, on: connection)
                 return
             }
-            let plainBody = decryptBodyIfNeeded(body: body, headers: headers)
+            guard handoffGuard.allowIncoming() else {
+                sendText("Handoff rate limit (10/min)", status: "429 Too Many Requests", on: connection)
+                return
+            }
+            let plainBody = decryptRequestBody(body: body, auth: auth, headers: headers)
             if let plainBody, let payload = try? decoder.decode(HandoffPayload.self, from: plainBody) {
+                let item = IncomingHandoffItem(id: payload.id, text: payload.text, from: payload.from)
+                onEvent?(.handoffReceived(item))
                 handoffReceivedHandler?(payload)
-                sendEncryptedOrJSON(["ok": true], headers: headers, status: "200 OK", on: connection)
+                sendAuthedJSON(["ok": true], auth: auth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
             } else {
                 sendText("Invalid Handoff Payload", status: "400 Bad Request", on: connection)
             }
@@ -816,16 +1129,16 @@ public final class AgentBridgeServer: @unchecked Sendable {
         }
 
         if method == "GET" && rawPath == "/v1/handoff" {
-            let ip = remoteIP(connection)
-            guard verifyAndRecordPhoneHMACLocked(method: method, path: rawPath, headers: headers, body: body, remoteIP: ip) else {
-                let limited = rateLimiter.recordFailure(ip: ip)
-                sendText(limited ? "Too Many Requests" : "Unauthorized", status: limited ? "429 Too Many Requests" : "401 Unauthorized", on: connection)
+            let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            guard case .phone(let auth) = outcome else {
+                sendAuthFailure(outcome, on: connection)
                 return
             }
-            if let item = latestMacToPhoneHandoff {
-                sendEncryptedOrJSON(item, headers: headers, status: "200 OK", on: connection)
+            if let item = latestMacToPhoneHandoff, !item.isExpired() {
+                sendAuthedJSON(item, auth: auth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
             } else {
-                sendNoContent(on: connection)
+                latestMacToPhoneHandoff = nil
+                sendNoContent(auth: auth, on: connection)
             }
             return
         }
@@ -1041,17 +1354,26 @@ public final class AgentBridgeServer: @unchecked Sendable {
         }
 
         if method == "POST" && rawPath == "/v1/snooze" {
-            guard isAuthorizedPhoneOrAgent(method: method, path: rawPath, headers: headers, body: body, connection: connection) else {
-                rejectAuth(connection: connection)
+            let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            let phoneAuth: PhoneAuthContext?
+            switch outcome {
+            case .phone(let auth): phoneAuth = auth
+            case .localAgent: phoneAuth = nil
+            default:
+                sendAuthFailure(outcome, on: connection)
                 return
             }
-            guard let plain = decryptBodyIfNeeded(body: body, headers: headers),
+            guard let plain = (phoneAuth.map { decryptRequestBody(body: body, auth: $0, headers: headers) } ?? body),
                   let req = try? decoder.decode(SnoozeRequestPayload.self, from: plain) else {
                 sendText("Invalid snooze payload", status: "400 Bad Request", on: connection)
                 return
             }
             snoozeHandler?(max(0, req.minutes))
-            sendEncryptedOrJSON(SnoozeResponse(ok: true, minutes: max(0, req.minutes)), headers: headers, status: "200 OK", on: connection)
+            if let phoneAuth {
+                sendAuthedJSON(SnoozeResponse(ok: true, minutes: max(0, req.minutes)), auth: phoneAuth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
+            } else {
+                sendJSON(SnoozeResponse(ok: true, minutes: max(0, req.minutes)), status: "200 OK", on: connection)
+            }
             return
         }
 
@@ -1114,16 +1436,17 @@ public final class AgentBridgeServer: @unchecked Sendable {
             }
             let assessment = RiskClassifier.classify(toolName: req.toolName, command: req.command)
 
-            // CRITICAL SAFETY FIX: Monitor mode & YOLO non-gated tiers return `.passthrough` — NEVER synthetic `.allow`!
-            let shouldPassthrough: Bool = {
-                switch self.guardMode {
-                case .guardAll: return false
-                case .criticalOnly: return assessment.tier == .safe || assessment.tier == .standard
-                case .monitorOnly: return true
-                }
-            }()
+            // Tester Fix #3: Gate ONLY terminal CLI sessions by default; non-CLI apps (T3 Code, Moshi, SDK)
+            // and `bypassPermissions` sessions always get `.passthrough` unless user explicitly opts in.
+            let shouldGate = HookScopePolicy.shouldGate(
+                entrypoint: req.entrypoint,
+                permissionMode: req.permissionMode,
+                guardMode: self.guardMode,
+                riskTier: assessment.tier,
+                allowOtherClaudeApps: self.allowOtherClaudeApps
+            )
 
-            if shouldPassthrough {
+            if !shouldGate {
                 let passDecision = ApprovalDecision(
                     approvalID: UUID().uuidString,
                     resolution: .passthrough,
@@ -1137,8 +1460,9 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 return
             }
 
-            // Explicitly user-whitelisted via Always Allow (keyed by full repoPath, fallback repoName)
-            let repoKey = (req.repoPath?.isEmpty == false) ? req.repoPath! : req.repoName
+            // Explicitly user-whitelisted via Always Allow (scoped by entrypoint + repoPath so T3/other apps never inherit CLI allows!)
+            let entryScope = (req.entrypoint?.isEmpty == false) ? req.entrypoint!.lowercased() : "cli"
+            let repoKey = "\(entryScope)|" + ((req.repoPath?.isEmpty == false) ? req.repoPath! : req.repoName)
             if (assessment.tier == .safe || assessment.tier == .standard),
                alwaysAllowedByRepo[repoKey]?.contains(req.command.trimmingCharacters(in: .whitespacesAndNewlines)) == true {
                 let autoDecision = ApprovalDecision(
@@ -1203,24 +1527,47 @@ public final class AgentBridgeServer: @unchecked Sendable {
             return
         }
 
-        // Phone / Remote Approval Decision (authenticated with per-request HMAC or loopback agentToken)
+        // Phone / Remote Approval Decision (S1/S2 v2 E2EE + S3 channel + S7 shown digest!)
         if method == "POST" && rawPath.hasPrefix("/v1/approvals/") && rawPath.hasSuffix("/decide") {
-            guard isAuthorizedPhoneOrAgent(method: method, path: rawPath, headers: headers, body: body, connection: connection) else {
-                rejectAuth(connection: connection)
+            let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            let phoneAuth: PhoneAuthContext?
+            switch outcome {
+            case .phone(let auth): phoneAuth = auth
+            case .localAgent: phoneAuth = nil
+            default:
+                sendAuthFailure(outcome, on: connection)
                 return
             }
             let trimmed = rawPath
                 .replacingOccurrences(of: "/v1/approvals/", with: "")
                 .replacingOccurrences(of: "/decide", with: "")
-            guard let plain = decryptBodyIfNeeded(body: body, headers: headers),
+            guard let plain = (phoneAuth.map { decryptRequestBody(body: body, auth: $0, headers: headers) } ?? body),
                   let payload = try? decoder.decode(RemoteDecisionPayload.self, from: plain) else {
                 sendText("Invalid decision payload", status: "400 Bad Request", on: connection)
                 return
             }
-            // Server-enforced approval channel guardrail (Phase 4):
-            // Non-`app` channels (widget/notification/watch/tile/glyph) can ONLY approve Safe & current approval.
-            let channel = ApprovalChannelPolicy.normalizedChannel(headers["x-pilot-channel"])
+            let channel = phoneAuth?.effectiveChannel ?? ApprovalChannelPolicy.normalizedChannel(headers["x-pilot-channel"])
             if let target = pendingApprovals.first(where: { $0.id == trimmed }) {
+                // S7: Verify `shown` digest matches what the server holds for this approval
+                let expectedShown = BridgeV2Crypto.shownDigest(
+                    riskTier: target.riskTier,
+                    humanizedSummary: target.humanizedSummary,
+                    rawCommand: target.rawCommand
+                )
+                if let providedShown = payload.shown {
+                    if !BridgeSecurity.constantTimeEquals(providedShown.lowercased(), expectedShown) {
+                        if let phoneAuth {
+                            sendAuthedJSON(["error": "changed"], auth: phoneAuth, headers: headers, statusCode: 409, statusText: "409 Conflict", on: connection)
+                        } else {
+                            sendJSON(["error": "changed"], status: "409 Conflict", on: connection)
+                        }
+                        return
+                    }
+                } else if phoneAuth?.isV2 == true {
+                    sendAuthedJSON(["error": "changed"], auth: phoneAuth!, headers: headers, statusCode: 409, statusText: "409 Conflict", on: connection)
+                    return
+                }
+
                 let isCurrent = (pendingApprovals.first?.id == target.id)
                 let effectiveRes: ApprovalResolution = (payload.steerMessage?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
                     ? .deny
@@ -1231,7 +1578,11 @@ public final class AgentBridgeServer: @unchecked Sendable {
                     riskTier: target.riskTier,
                     isCurrentApproval: isCurrent
                 ) {
-                    sendJSON(["error": "needs_screen"], status: "403 Forbidden", on: connection)
+                    if let phoneAuth {
+                        sendAuthedJSON(["error": "needs_screen"], auth: phoneAuth, headers: headers, statusCode: 403, statusText: "403 Forbidden", on: connection)
+                    } else {
+                        sendJSON(["error": "needs_screen"], status: "403 Forbidden", on: connection)
+                    }
                     return
                 }
             }
@@ -1241,7 +1592,11 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 steerMessage: payload.steerMessage,
                 decidedBy: payload.decidedBy ?? channel
             )
-            sendEncryptedOrJSON(["ok": true], headers: headers, status: "200 OK", on: connection)
+            if let phoneAuth {
+                sendAuthedJSON(["ok": true], auth: phoneAuth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
+            } else {
+                sendJSON(["ok": true], status: "200 OK", on: connection)
+            }
             return
         }
 
@@ -1257,8 +1612,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
             }
             switch req.type.lowercased() {
             case "completed", "done", "stop":
-                let existingStart = sessions[req.sessionID]?.startedAt ?? Date()
-                let duration = max(0, Date().timeIntervalSince(existingStart))
+                let existingTurnStart = sessions[req.sessionID]?.updatedAt ?? sessions[req.sessionID]?.startedAt ?? Date()
+                let duration = req.durationSeconds ?? max(0, Date().timeIntervalSince(existingTurnStart))
                 upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .completed, summary: req.summary, incrementCompleted: true)
                 onEvent?(.agentCompleted(agentName: req.agentName, repoName: req.repoName, summary: req.summary, durationSeconds: duration))
             case "error", "failed":
@@ -1392,23 +1747,14 @@ public final class AgentBridgeServer: @unchecked Sendable {
 
     private func emitSnapshot() {
         revision += 1
-        let snapshot = AgentBridgeSnapshot(
-            sessions: Array(sessions.values).sorted { $0.updatedAt > $1.updatedAt },
-            pendingApprovals: pendingApprovals,
-            pendingQuestions: pendingQuestions,
-            presence: currentPresence,
-            lastPairedDevice: lastPairedDevice,
-            revision: revision,
-            buds: budsStateProvider?(),
-            snoozeRemainingMinutes: snoozeMinutesProvider?() ?? 0
-        )
+        let snapshot = buildSnapshotLocked(for: nil)
         if !stateWaiters.isEmpty {
             let waiters = stateWaiters
             stateWaiters.removeAll()
             for w in waiters {
                 w.timer.cancel()
-                if w.encrypted {
-                    sendEncrypted(snapshot, status: "200 OK", on: w.connection)
+                if let auth = w.auth {
+                    sendAuthedJSON(buildSnapshotLocked(for: auth), auth: auth, headers: [:], statusCode: 200, statusText: "200 OK", on: w.connection)
                 } else {
                     sendJSON(snapshot, status: "200 OK", on: w.connection)
                 }
@@ -1434,9 +1780,46 @@ public final class AgentBridgeServer: @unchecked Sendable {
         return nil
     }
 
-    private func sendNoContent(on connection: NWConnection) {
-        let header = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    private func decryptRequestBody(body: Data, auth: PhoneAuthContext, headers: [String: String]) -> Data? {
+        if auth.isV2 {
+            if body.isEmpty { return body }
+            guard let b64 = String(data: body, encoding: .utf8) else { return nil }
+            return try? BridgeV2Crypto.decryptBase64(b64, schedule: auth.schedule)
+        }
+        return decryptBodyIfNeeded(body: body, headers: headers)
+    }
+
+    private func sendNoContent(auth: PhoneAuthContext? = nil, on connection: NWConnection) {
+        var extra = ""
+        if let auth, auth.isV2 {
+            let proof = BridgeV2Crypto.macProof(schedule: auth.schedule, nonce: auth.nonce, statusCode: 204, responseBody: Data())
+            extra = "X-Pilot-Proto: 2\r\nX-Pilot-Proof: \(proof)\r\n"
+        }
+        let header = "HTTP/1.1 204 No Content\r\n\(extra)Content-Length: 0\r\nConnection: close\r\n\r\n"
         connection.send(content: Data(header.utf8), completion: .contentProcessed { _ in connection.cancel() })
+    }
+
+    /// S1 + S2: Every v2 reply is encrypted with `k_enc` AND carries `X-Pilot-Proof` signed with `k_mac_proof`.
+    private func sendAuthedJSON<T: Encodable>(
+        _ value: T,
+        auth: PhoneAuthContext,
+        headers: [String: String],
+        statusCode: Int,
+        statusText: String,
+        on connection: NWConnection
+    ) {
+        if auth.isV2 {
+            let plain = (try? encoder.encode(value)) ?? Data("{}".utf8)
+            let b64 = (try? BridgeV2Crypto.encryptBase64(plain, schedule: auth.schedule)) ?? ""
+            let body = Data(b64.utf8)
+            let proof = BridgeV2Crypto.macProof(schedule: auth.schedule, nonce: auth.nonce, statusCode: statusCode, responseBody: body)
+            let header = "HTTP/1.1 \(statusText)\r\nContent-Type: text/plain\r\nX-Pilot-Proto: 2\r\nX-Pilot-Enc: 1\r\nX-Pilot-Proof: \(proof)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+            var response = Data(header.utf8)
+            response.append(body)
+            connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
+        } else {
+            sendEncryptedOrJSON(value, headers: headers, status: statusText, on: connection)
+        }
     }
 
     private func decryptBodyIfNeeded(body: Data, headers: [String: String]) -> Data? {

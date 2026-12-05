@@ -248,6 +248,16 @@ public struct PilotStatusPayload: Codable, Equatable, Sendable {
     }
 }
 
+public struct DeviceMigrationOffer: Codable, Equatable, Sendable {
+    public let deviceID: String
+    public let deviceKeyBase64: String
+
+    public init(deviceID: String, deviceKeyBase64: String) {
+        self.deviceID = deviceID
+        self.deviceKeyBase64 = deviceKeyBase64
+    }
+}
+
 public struct AgentBridgeSnapshot: Codable, Equatable, Sendable {
     public var sessions: [AgentSession]
     public var pendingApprovals: [PendingApproval]
@@ -257,6 +267,9 @@ public struct AgentBridgeSnapshot: Codable, Equatable, Sendable {
     public var revision: UInt64
     public var buds: BudsBridgeState?
     public var snoozeRemainingMinutes: Int
+    public var endpoints: [BridgeEndpoint]?
+    public var deviceMigration: DeviceMigrationOffer?
+    public var networkTrust: String?
 
     public init(
         sessions: [AgentSession] = [],
@@ -266,7 +279,10 @@ public struct AgentBridgeSnapshot: Codable, Equatable, Sendable {
         lastPairedDevice: PairedDeviceInfo? = nil,
         revision: UInt64 = 0,
         buds: BudsBridgeState? = nil,
-        snoozeRemainingMinutes: Int = 0
+        snoozeRemainingMinutes: Int = 0,
+        endpoints: [BridgeEndpoint]? = nil,
+        deviceMigration: DeviceMigrationOffer? = nil,
+        networkTrust: String? = nil
     ) {
         self.sessions = sessions
         self.pendingApprovals = pendingApprovals
@@ -276,6 +292,9 @@ public struct AgentBridgeSnapshot: Codable, Equatable, Sendable {
         self.revision = revision
         self.buds = buds
         self.snoozeRemainingMinutes = snoozeRemainingMinutes
+        self.endpoints = endpoints
+        self.deviceMigration = deviceMigration
+        self.networkTrust = networkTrust
     }
 }
 
@@ -289,4 +308,6 @@ public enum AgentBridgeEvent: Sendable {
     case questionAsked(PendingQuestion)
     case questionAnswered(QuestionAnswer)
     case cliNotify(text: String, level: String)
+    case legacyV1ClientConnected(client: String)
+    case handoffReceived(IncomingHandoffItem)
 }

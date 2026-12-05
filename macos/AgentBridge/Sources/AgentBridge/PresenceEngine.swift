@@ -11,6 +11,8 @@ public struct PresenceSignals: Equatable, Sendable {
     public var manualAwayOverride: Bool
     public var awayAfterMinutes: Int
     public var phoneSeenRecently: Bool
+    /// Part 2.3: nil = unknown/no phone; true = phone reachable on local LAN/Bonjour; false = Tailscale-only (away).
+    public var phoneOnLocalLAN: Bool?
 
     public init(
         isScreenLocked: Bool = false,
@@ -21,7 +23,8 @@ public struct PresenceSignals: Equatable, Sendable {
         isInMeeting: Bool = false,
         manualAwayOverride: Bool = false,
         awayAfterMinutes: Int = 5,
-        phoneSeenRecently: Bool = false
+        phoneSeenRecently: Bool = false,
+        phoneOnLocalLAN: Bool? = nil
     ) {
         self.isScreenLocked = isScreenLocked
         self.idleSeconds = idleSeconds
@@ -32,6 +35,7 @@ public struct PresenceSignals: Equatable, Sendable {
         self.manualAwayOverride = manualAwayOverride
         self.awayAfterMinutes = awayAfterMinutes
         self.phoneSeenRecently = phoneSeenRecently
+        self.phoneOnLocalLAN = phoneOnLocalLAN
     }
 }
 
@@ -53,6 +57,10 @@ public enum PresenceEngine {
         }
         if s.isScreenLocked {
             return PresenceDecision(state: .afk, reason: "Screen locked")
+        }
+        // Part 2.3: Phone seen recently ONLY over Tailscale (not LAN/Bonjour) + idle >= 30s -> away from desk
+        if s.phoneSeenRecently && s.phoneOnLocalLAN == false && s.idleSeconds >= 30 {
+            return PresenceDecision(state: .afk, reason: "Phone on Tailscale (away)")
         }
         if s.bothBudsNotWorn && s.bothBudsNotWornSeconds >= 30 {
             return PresenceDecision(state: .afk, reason: "Buds not worn")

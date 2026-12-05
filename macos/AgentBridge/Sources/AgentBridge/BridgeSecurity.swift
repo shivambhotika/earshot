@@ -157,6 +157,23 @@ public enum ApprovalChannelPolicy {
         return trimmed.isEmpty ? "app" : trimmed
     }
 
+    /// S3: Never trust spoofed `X-Forwarded-Proto` or `Tailscale-*` headers from a LAN IP!
+    /// A `web` client only gets upgraded to full `app` when arriving on Pilot's own TLS listener
+    /// OR via loopback (`127.0.0.1` / `::1`) with `tailscaleHTTPSAllowed` enabled (`tailscale serve`).
+    public static func effectiveChannel(
+        claimedChannel rawChannel: String?,
+        isTLSListener: Bool,
+        isLoopback: Bool,
+        tailscaleHTTPSAllowed: Bool
+    ) -> String {
+        let ch = normalizedChannel(rawChannel)
+        if ch == "web" {
+            let trustedHTTPS = isTLSListener || (isLoopback && tailscaleHTTPSAllowed)
+            return trustedHTTPS ? "app" : "web"
+        }
+        return ch
+    }
+
     public static func isAllowed(
         channel rawChannel: String?,
         resolution: ApprovalResolution,
@@ -167,6 +184,13 @@ public enum ApprovalChannelPolicy {
         if channel == "app" { return true }
         // Quick Settings tile & Glyph flip NEVER approve or deny anything
         if channel == "tile" || channel == "glyph" { return false }
+        // S3: Plain-HTTP `web` channel is treated like `widget` — Safe-only approve, deny/steer allowed.
+        if channel == "web" {
+            if resolution == .allow {
+                return riskTier == .safe && isCurrentApproval
+            }
+            return resolution == .deny
+        }
         // Ambient surfaces (widget, notification, watch):
         //  - Approve: ONLY Safe AND current approval
         //  - Deny: allowed on notification/watch for current approval

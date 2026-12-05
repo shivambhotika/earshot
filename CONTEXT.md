@@ -225,6 +225,12 @@
 - **Battery Efficiency:** Paused `MediaControlManager` AppleScript polling while Mac screen is locked (`PresenceDetector.isScreenLocked()`), removed redundant 5s `refreshLANAddress()` from `presenceTimer` (handled by `NWPathMonitor`), and extended Android `PilotWatcherService` offline backoff to 60s with 60s mDNS/ARP discovery throttling (reset immediately on network change).
 - **Conflict Guards:** Added 350 ms `suppressPinchUntil` guard in `PilotStore` when `MediaControlManager` posts HID media keys so Notch media clicks never trigger `PinchApprovalController`, and 3.5s `suppressAutoANCUntil` guard during Shoulder Tap pulses so `AutoANCPolicy` never mistakes a Shoulder Tap for a manual user override.
 
+### D-043: v0.2.4 Part 1 — Bridge v2 Crypto & Security Fixes (`S1–S8`, `AGENTS.md`, `HookScopePolicy`, Cross-Language Vectors) (2026-12-05)
+- **Non-Intrusive Defaults Rule (`AGENTS.md`):** Recorded mandatory rule that Pilot never changes system-wide or third-party state by default.
+- **S1 & S2 (`BridgeCryptoV2.swift` + `AgentServer.swift`):** Added HKDF-SHA256 key separation (`k_sig`, `k_enc`, `k_mac_proof`, `k_push`), newline-separated canonical v2 string covering query/channel/enc/nonce/body-sha256, mandatory AES-GCM replies + `X-Pilot-Proof` on **every** reply including `204 No Content`, 30-day v1 grace window for `< 0.2.4` (`0.2.0–0.2.3`) disabled on `PUBLIC` networks (`426 Upgrade Required`), and cross-language test vectors in `docs/test-vectors/bridge-v2.json`.
+- **S3, S4, S6, S7, S8:** Added `web` channel (Safe-only, Elevated/Critical → 403; loopback+Tailscale-HTTPS-only upgrade preventing `X-Forwarded-Proto` LAN spoofing), anonymous Bonjour (`np-<8 hex>`, TXT `v=2`, advertised only when ≥1 device paired and trust != `PUBLIC`), `HandoffGuard` (shell command flagging, 10m expiry, 10/min rate limit, never auto-copies), `shown` SHA-256 digest check (`409 changed`), and `PairedDeviceRegistry` 2-step pending→finalized per-device key migration (`X-Pilot-Device`).
+- **Tester #3 & Part 2.3:** Added `HookScopePolicy` (terminal CLI gated by default; T3/Moshi/SDK/unknown apps watch-only; `bypassPermissions` always passthrough; `alwaysAllow` scoped by `entrypoint|repo`) and Tailscale-only away presence in `PresenceEngine`.
+
 ---
 
 ## Open Items / Blockers

@@ -1,0 +1,29 @@
+{
+  "aesGcm" : {
+    "ciphertextBase64" : "AQIDBAUGBwgJCgsMs0FzlJA8yxRdtxd5MtTPFkm5ffWc7CJgPsBYlNecidL6dlidb\/c=",
+    "plaintextUtf8" : "{\"resolution\":\"allow\"}"
+  },
+  "bonjourID" : "np-61020402",
+  "hkdfSalt" : "nothing-pilot-v2",
+  "kEncHex" : "9c074eb8fc41f7d593f72fab7722c45d94ab269813d9b879e733c4b1592bde59",
+  "kMacProofHex" : "7a7b87c94aa2ed944a47235cab9dde0cca76c03c735d246f34e482d58db678e6",
+  "kSigHex" : "a9e3a8d8dd75f7db6dba390aaca707ab60cd2ef76ea1cd1138545f2419cc83b7",
+  "masterKeyBase64" : "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+  "proof" : {
+    "nonce" : "bm9uY2UtMTYtYnl0ZXM=",
+    "proof200Hex" : "00088751e1a0b019fa536420e0f8e016d33092a5138c8a12532cd4216fbbddb3",
+    "proof204Hex" : "8cb2e6c2d4c99dfe1d44f5e3d2e19bac375ccabb344a59f239b83574d936a0cb",
+    "status200BodyUtf8" : "{\"ok\":true}"
+  },
+  "request" : {
+    "bodyUtf8" : "{\"resolution\":\"allow\"}",
+    "canonical" : "v2\nPOST\n\/v1\/approvals\/abc123\/decide?foo=1\n1796500000\napp\n1\nbm9uY2UtMTYtYnl0ZXM=\n4173444836db502e2bd30223bf9f4a64c1c8db01c4bd86ac8a2a0df2970183bb",
+    "channel" : "app",
+    "enc" : "1",
+    "method" : "POST",
+    "nonce" : "bm9uY2UtMTYtYnl0ZXM=",
+    "pathWithQuery" : "\/v1\/approvals\/abc123\/decide?foo=1",
+    "signatureHex" : "783143004f05c4158c54d5f45ed6d411db9c4f3a9baad591c34f6f9f81551aa2",
+    "ts" : "1796500000"
+  }
+}

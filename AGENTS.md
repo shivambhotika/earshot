@@ -38,6 +38,7 @@ The canonical product and engineering specification lives in [`SPEC.md`](./SPEC.
 - **Hard Approval Safety Guardrails:** High-risk/destructive agent actions (`rm -rf`, `git push --force`, DB drops, prod deploys, credential access, unknown shell pipes) must **NEVER** be approvable via earbud pinch or voice. They must always require explicit visual confirmation on screen (Mac Notch or Phone).
 - **Zero Notification Fatigue:** Always respect focus modes, In-Ear Detection, presence handoff (Mac vs. Phone never double-notify), and smart batching.
 - **Hardware Safety:** Never send undocumented/guessed firmware-write or factory-reset RFCOMM opcodes to Nothing/CMF devices. Only use verified read/control opcodes with explicit per-model capability gating.
+- **Non-Intrusive Defaults:** Pilot must not change system-wide or third-party state by default (audio devices, other apps' approval flows, bud settings, or sound on every event). Anything that does must be opt-in, explained in one plain sentence where it's turned on, and reversible.
 
 ---
 
