@@ -5,12 +5,17 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.media.AudioManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.os.Build;
 import android.os.IBinder;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -32,8 +37,11 @@ public class PilotWatcherService extends Service {
     private static final int[] NETWORK_BACKOFF_MS = new int[]{2000, 5000, 15000};
 
     private volatile boolean running = false;
+    private volatile boolean networkChangedFlag = false;
     private Thread workerThread;
     private GlyphController glyphController;
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private Boolean lastReportedPhonePlaying = null;
     private final Set<String> notifiedIds = new HashSet<>();
     private long lastTs = 0;
     private long lastRevision = 0;
@@ -55,9 +63,24 @@ public class PilotWatcherService extends Service {
         startForeground(FOREGROUND_ID, persistent);
 
         glyphController = new GlyphController(this);
+        registerNetworkCallback();
         running = true;
         workerThread = new Thread(this::waitLoop, "PilotWaitLoop");
         workerThread.start();
+    }
+
+    private void registerNetworkCallback() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return;
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    networkChangedFlag = true;
+                }
+            };
+            cm.registerDefaultNetworkCallback(networkCallback);
+        } catch (Throwable ignored) {}
     }
 
     @Override
@@ -77,6 +100,12 @@ public class PilotWatcherService extends Service {
         running = false;
         if (workerThread != null) workerThread.interrupt();
         if (glyphController != null) glyphController.release();
+        if (networkCallback != null) {
+            try {
+                ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+                if (cm != null) cm.unregisterNetworkCallback(networkCallback);
+            } catch (Throwable ignored) {}
+        }
         super.onDestroy();
     }
 
@@ -87,13 +116,21 @@ public class PilotWatcherService extends Service {
 
     private void waitLoop() {
         int backoffIdx = 0;
+        int consecutiveFailures = 0;
         while (running) {
             SharedPreferences prefs = getSharedPreferences("nothing_pilot_prefs", MODE_PRIVATE);
             String host = prefs.getString("mac_host", "");
+            String fallbackHost = prefs.getString("fallback_host", "");
             String key = prefs.getString("pairing_key", "");
             if (host.isEmpty() || key.isEmpty()) {
                 sleepQuietly(3000);
                 continue;
+            }
+
+            // If Wi-Fi switched or Hotspot changed, immediately reset backoff and try auto-rediscovery on failure
+            if (networkChangedFlag) {
+                networkChangedFlag = false;
+                backoffIdx = 0;
             }
 
             try {
@@ -139,6 +176,8 @@ public class PilotWatcherService extends Service {
                 }
                 if (code == 204) {
                     backoffIdx = 0;
+                    consecutiveFailures = 0;
+                    reportPhoneMediaIfChanged(base, key);
                     prefs.edit()
                             .putBoolean("cache_online", true)
                             .putLong("cache_updated_at", System.currentTimeMillis())
@@ -153,6 +192,8 @@ public class PilotWatcherService extends Service {
                     continue;
                 }
                 backoffIdx = 0;
+                consecutiveFailures = 0;
+                reportPhoneMediaIfChanged(base, key);
                 BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
                 StringBuilder sb = new StringBuilder();
                 String line;
@@ -212,12 +253,57 @@ public class PilotWatcherService extends Service {
                 }
             } catch (Exception ignored) {
                 if (!running) return;
+                consecutiveFailures++;
                 prefs.edit().putBoolean("cache_online", false).apply();
                 PilotWidgetProvider.refreshAll(this);
                 PilotTileService.requestRefresh(this);
+
+                // Seamless Wi-Fi / Hotspot continuity: after 2 failures, auto-discover Mac via mDNS + Hotspot ARP
+                if (consecutiveFailures >= 2) {
+                    String discovered = MacDiscoveryHelper.discoverMacHost(this, key, host, fallbackHost);
+                    if (discovered != null && !discovered.isEmpty()) {
+                        prefs.edit().putString("mac_host", discovered).apply();
+                        Intent upd = new Intent(MacDiscoveryHelper.ACTION_MAC_HOST_UPDATED);
+                        upd.setPackage(getPackageName());
+                        sendBroadcast(upd);
+                        backoffIdx = 0;
+                        consecutiveFailures = 0;
+                        lastRevision = 0;
+                        continue;
+                    }
+                }
                 sleepQuietly(NETWORK_BACKOFF_MS[Math.min(backoffIdx++, NETWORK_BACKOFF_MS.length - 1)]);
             }
         }
+    }
+
+    private void reportPhoneMediaIfChanged(String baseUrl, String key) {
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            boolean playing = am != null && am.isMusicActive();
+            if (lastReportedPhonePlaying != null && lastReportedPhonePlaying == playing) return;
+            lastReportedPhonePlaying = playing;
+
+            String path = "/v1/phone/media";
+            String body = "{\"isPlaying\":" + playing + ",\"title\":\"Playing on Phone\",\"artist\":\"Dual Link\",\"app\":\"Phone\"}";
+            String ts = String.valueOf(System.currentTimeMillis() / 1000L);
+            String sig = hmacSha256Hex(key, "POST" + path + ts + body);
+
+            HttpURLConnection conn = (HttpURLConnection) new URL(baseUrl + path).openConnection();
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setConnectTimeout(2500);
+            conn.setReadTimeout(2500);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("X-Pilot-Ts", ts);
+            conn.setRequestProperty("X-Pilot-Sig", sig);
+            conn.setRequestProperty("X-Pilot-Client", "android/" + MainActivity.resolveVersionName(this));
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(body.getBytes(StandardCharsets.UTF_8));
+            }
+            conn.getResponseCode();
+            conn.disconnect();
+        } catch (Throwable ignored) {}
     }
 
     private void sleepQuietly(long ms) {

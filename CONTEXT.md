@@ -213,6 +213,10 @@
 - **Android 1-Tap OTA:** Added minimal `ApkFileProvider.java` (serves only `<cacheDir>/ota/update.apk`), `OtaUpdateManager.java` (plain GET `/release.json`, `UpdateVersionPolicy` `versionCode` check, HTTPS GitHub host allowlist + exact SHA-256 verification before launching Android's native package installer), and native OLED `UPDATE v<ver>` banner in `MainActivity.java`.
 - **One-Command Publisher (`scripts/publish.sh`):** Single command `./scripts/publish.sh <version>` auto-loads keys from gitignored `.keys/`, packages & signs Mac + Android + `release.json.sig`, creates the GitHub Release, bumps & pushes `shivambhotika/homebrew-tap`, pushes signed `release.json` + `.sig`, and deploys `site/` to Vercel.
 
+### D-040: v0.2.1 — Hotspot & Wi-Fi Switching Continuity + Universal Media & Dual-Device Phone Playback (2026-12-05)
+- **Hotspot & Wi-Fi Continuity:** Added `NetworkAddressHelper.pickBestIPv4` (Wi-Fi/Hotspot > USB tether > bridge > Tailscale, rejecting AWDL/link-local), Bonjour `_nothingpilot._tcp.` advertisement on `NWListener`, `NWPathMonitor` instant IP refresh on Mac, and Android `MacDiscoveryHelper.java` (`NsdManager` + `/proc/net/arp` Hotspot peer probe + Tailscale fallback, all HMAC-verified) + `ConnectivityManager.NetworkCallback` auto-reconnect.
+- **Universal Media & Dual-Device Phone Media:** Upgraded `MediaControlManager.swift` with VLC/QuickTime/Edge support, multi-tab active-playback selection across 18 web media platforms, automatic macOS HID media-key + system-volume fallback when Apple Events JS is disabled, and signed `POST /v1/phone/media` from Android `PilotWatcherService` (`AudioManager.isMusicActive()`) so Dual Connection phone playback appears in the Mac notch.
+
 ---
 
 ## Open Items / Blockers

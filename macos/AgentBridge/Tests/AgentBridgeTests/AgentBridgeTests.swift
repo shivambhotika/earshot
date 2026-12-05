@@ -585,4 +585,29 @@ final class AgentBridgeTests: XCTestCase {
         XCTAssertTrue(script.contains("Nothing Pilot 0.2.0.app"))
         XCTAssertTrue(script.contains("com.apple.quarantine"))
     }
+
+    func testNetworkAddressHelperHandlesHotspotUSBTetherAndTailscale() {
+        // Rejects AWDL & link-local, prefers en0 iOS Personal Hotspot (172.20.10.x)
+        let hotspot = NetworkAddressHelper.pickBestIPv4(from: [
+            (iface: "awdl0", ip: "169.254.12.34"),
+            (iface: "en0", ip: "172.20.10.3"),
+            (iface: "utun4", ip: "100.88.1.2"),
+        ])
+        XCTAssertEqual(hotspot, "172.20.10.3")
+
+        // Prefers USB tethering (en5) when en0 is down/link-local
+        let usb = NetworkAddressHelper.pickBestIPv4(from: [
+            (iface: "en0", ip: "169.254.1.2"),
+            (iface: "en5", ip: "192.168.42.19"),
+            (iface: "utun4", ip: "100.88.1.2"),
+        ])
+        XCTAssertEqual(usb, "192.168.42.19")
+
+        // Falls back to Tailscale CGNAT when no private LAN interface exists
+        let tsOnly = NetworkAddressHelper.pickBestIPv4(from: [
+            (iface: "awdl0", ip: "169.254.9.9"),
+            (iface: "utun4", ip: "100.101.2.3"),
+        ])
+        XCTAssertEqual(tsOnly, "100.101.2.3")
+    }
 }

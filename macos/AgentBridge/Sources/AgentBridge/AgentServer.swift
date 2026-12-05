@@ -85,6 +85,20 @@ public struct BudsCaptureRequestPayload: Codable, Sendable {
     public let enabled: Bool
 }
 
+public struct PhoneMediaPayload: Codable, Equatable, Sendable {
+    public let isPlaying: Bool
+    public let title: String
+    public let artist: String
+    public let app: String
+
+    public init(isPlaying: Bool, title: String = "", artist: String = "", app: String = "Phone") {
+        self.isPlaying = isPlaying
+        self.title = title
+        self.artist = artist
+        self.app = app
+    }
+}
+
 private struct BudsCaptureResponse: Encodable {
     let ok: Bool
     let path: String
@@ -133,6 +147,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
     public var budsGesturesProvider: (@Sendable () -> [[String: String]])?
     public var muteHandler: (@Sendable (Bool) -> Void)?
     public var snoozeHandler: (@Sendable (Int) -> Void)?
+    public var phoneMediaHandler: (@Sendable (PhoneMediaPayload) -> Void)?
     public var snoozeMinutesProvider: (@Sendable () -> Int)?
 
     private let queue = DispatchQueue(label: "com.nothingpilot.agentbridge.server")
@@ -257,6 +272,10 @@ public final class AgentBridgeServer: @unchecked Sendable {
             throw NSError(domain: "AgentBridgeServer", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid port"])
         }
         let listener = try NWListener(using: params, on: nwPort)
+        // Advertise Bonjour (_nothingpilot._tcp.) so paired phones auto-rediscover this Mac
+        // after switching Wi-Fi networks or connecting to a phone Personal Hotspot.
+        let bonjourName = Host.current().localizedName ?? "NothingPilot"
+        listener.service = NWListener.Service(name: bonjourName, type: "_nothingpilot._tcp")
         listener.newConnectionHandler = { [weak self] connection in
             self?.handleConnection(connection)
         }
@@ -728,6 +747,23 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 } else if case .failed = st {
                     self?.queue.async { self?.removeStateWaiterLocked(id: waiterID) }
                 }
+            }
+            return
+        }
+
+        // Dual-device phone media status (HMAC-signed from Android companion)
+        if method == "POST" && rawPath == "/v1/phone/media" {
+            let ip = remoteIP(connection)
+            guard verifyAndRecordPhoneHMACLocked(method: method, path: rawPath, headers: headers, body: body, remoteIP: ip) else {
+                let limited = rateLimiter.recordFailure(ip: ip)
+                sendText(limited ? "Too Many Requests" : "Unauthorized", status: limited ? "429 Too Many Requests" : "401 Unauthorized", on: connection)
+                return
+            }
+            if let payload = try? decoder.decode(PhoneMediaPayload.self, from: body) {
+                phoneMediaHandler?(payload)
+                sendJSON(["ok": true], status: "200 OK", on: connection)
+            } else {
+                sendText("Invalid JSON", status: "400 Bad Request", on: connection)
             }
             return
         }

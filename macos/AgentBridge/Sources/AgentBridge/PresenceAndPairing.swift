@@ -4,13 +4,52 @@ import CoreGraphics
 import Darwin
 
 public enum NetworkAddressHelper {
-    /// Returns the Mac's primary Wi-Fi IPv4 address (e.g., `192.168.0.8`) so QR codes work reliably on both iOS & Android.
+    /// Pure, unit-testable interface selector that handles Wi-Fi, iOS/Android Personal Hotspot,
+    /// USB tethering, Ethernet, Mac Internet Sharing, and Tailscale while rejecting AWDL/link-local.
+    public static func pickBestIPv4(from candidates: [(iface: String, ip: String)]) -> String? {
+        func isLinkLocal(_ ip: String) -> Bool { ip.hasPrefix("169.254.") || ip.hasPrefix("127.") }
+        func isPrivateLAN(_ ip: String) -> Bool {
+            if ip.hasPrefix("192.168.") || ip.hasPrefix("10.") { return true }
+            if ip.hasPrefix("172.") {
+                let parts = ip.split(separator: ".")
+                if parts.count >= 2, let second = Int(parts[1]), (16...31).contains(second) { return true }
+            }
+            return false
+        }
+        func isTailscale(_ ip: String) -> Bool {
+            guard ip.hasPrefix("100.") else { return false }
+            let parts = ip.split(separator: ".")
+            if parts.count >= 2, let second = Int(parts[1]), (64...127).contains(second) { return true }
+            return false
+        }
+        func isIgnoredIface(_ iface: String) -> Bool {
+            iface.hasPrefix("lo") || iface.hasPrefix("awdl") || iface.hasPrefix("llw")
+                || iface.hasPrefix("ap") || iface.hasPrefix("gif") || iface.hasPrefix("stf")
+                || iface.hasPrefix("anpi") || iface.hasPrefix("vh")
+        }
+
+        let valid = candidates.filter { !isIgnoredIface($0.iface) && !isLinkLocal($0.ip) }
+        // Priority 1: en0 (Wi-Fi or joined Phone Hotspot) with private LAN IPv4
+        if let en0 = valid.first(where: { $0.iface == "en0" && isPrivateLAN($0.ip) }) { return en0.ip }
+        // Priority 2: USB tethering / Ethernet / secondary Wi-Fi (en1..en9) with private LAN IPv4
+        if let enOther = valid.first(where: { $0.iface.hasPrefix("en") && isPrivateLAN($0.ip) }) { return enOther.ip }
+        // Priority 3: Mac Internet Sharing bridge (bridge100)
+        if let bridge = valid.first(where: { $0.iface.hasPrefix("bridge") && isPrivateLAN($0.ip) }) { return bridge.ip }
+        // Priority 4: Any other private LAN IPv4
+        if let anyPriv = valid.first(where: { isPrivateLAN($0.ip) }) { return anyPriv.ip }
+        // Priority 5: Tailscale CGNAT (100.64.0.0/10)
+        if let ts = valid.first(where: { isTailscale($0.ip) }) { return ts.ip }
+        // Priority 6: Any remaining non-ignored, non-link-local IPv4
+        return valid.first?.ip
+    }
+
+    /// Returns the Mac's best reachable IPv4 address across Wi-Fi, Hotspot, USB tether, or Tailscale.
     public static func localWiFiIPv4() -> String? {
         var ifaddr: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr else { return nil }
         defer { freeifaddrs(ifaddr) }
 
-        var fallbackIP: String?
+        var candidates: [(iface: String, ip: String)] = []
         var ptr: UnsafeMutablePointer<ifaddrs>? = firstAddr
         while let current = ptr {
             let flags = Int32(current.pointee.ifa_flags)
@@ -20,15 +59,15 @@ public enum NetworkAddressHelper {
             if isUp && isRunning && !isLoopback, let addr = current.pointee.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET) {
                 var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
                 if getnameinfo(addr, socklen_t(addr.pointee.sa_len), &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST) == 0 {
-                    let ip = String(cString: hostname)
-                    let iface = String(cString: current.pointee.ifa_name)
-                    if iface == "en0" { return ip }
-                    if fallbackIP == nil { fallbackIP = ip }
+                    candidates.append((
+                        iface: String(cString: current.pointee.ifa_name),
+                        ip: String(cString: hostname)
+                    ))
                 }
             }
             ptr = current.pointee.ifa_next
         }
-        return fallbackIP
+        return pickBestIPv4(from: candidates)
     }
 }
 

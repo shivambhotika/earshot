@@ -464,9 +464,9 @@ public struct NotchCockpitView: View {
                             .resizable()
                             .scaledToFill()
                     } else {
-                        Image(systemName: "music.note")
+                        Image(systemName: media.app == .phone ? "iphone" : "music.note")
                             .font(.system(size: 13))
-                            .foregroundStyle(p.textSecondary)
+                            .foregroundStyle(media.app == .phone ? p.accent : p.textSecondary)
                     }
                 }
                 .frame(width: 36, height: 36)
@@ -499,17 +499,15 @@ public struct NotchCockpitView: View {
                         store.media.nextTrack()
                     }
                 }
-                .opacity(jsBlocked ? 0.35 : 1.0)
-                .disabled(jsBlocked)
 
                 Rectangle().fill(p.borderVisible).frame(width: 1, height: 20)
 
-                // Media-Specific App Volume Toggle + Mechanical Slider
+                // Media-Specific App Volume Toggle + Mechanical Slider (falls back cleanly to system volume)
                 HStack(spacing: 6) {
                     iconButton(
                         systemName: media.appVolume == 0 ? "speaker.slash" : "speaker.wave.2",
                         tint: media.appVolume == 0 ? p.accent : p.textSecondary,
-                        help: "Mute/Unmute \(media.app.rawValue) Only"
+                        help: "Mute/Unmute \(media.app.rawValue)"
                     ) {
                         store.media.toggleMuteMedia()
                     }
@@ -530,13 +528,11 @@ public struct NotchCockpitView: View {
                         .foregroundStyle(p.textSecondary)
                         .frame(width: 22, alignment: .trailing)
                 }
-                .opacity(jsBlocked ? 0.35 : 1.0)
-                .disabled(jsBlocked)
             }
 
             if let browser = media.jsBlockedBrowser {
                 HStack(spacing: 8) {
-                    Text("Turn on \"Allow JavaScript from Apple Events\" in \(browser) to control YouTube")
+                    Text("Controls use media keys. Enable Apple Events JS in \(browser) for per-tab volume & live play state.")
                         .font(NothingType.body(10))
                         .foregroundStyle(p.textSecondary)
                         .lineLimit(1)

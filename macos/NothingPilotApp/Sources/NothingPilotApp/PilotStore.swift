@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import Observation
+import Network
 import NothingProtocol
 import AgentBridge
 import AudioEngine
@@ -328,6 +329,8 @@ public final class PilotStore {
     private let pinch = PinchApprovalController()
     private let voiceListener = LiveVoiceListener()
     private var presenceTimer: Timer?
+    private let pathMonitor = NWPathMonitor()
+    private let pathMonitorQueue = DispatchQueue(label: "com.nothingpilot.network.monitor", qos: .utility)
 
     public var palette: NothingPalette { NothingPalette(isDark: isDarkMode) }
 
@@ -507,6 +510,17 @@ public final class PilotStore {
             }
         }
         agentServer.setPresence(presenceState)
+        agentServer.phoneMediaHandler = { [weak self] payload in
+            Task { @MainActor [weak self] in
+                self?.media.updatePhoneMedia(payload)
+            }
+        }
+        pathMonitor.pathUpdateHandler = { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshLANAddress()
+            }
+        }
+        pathMonitor.start(queue: pathMonitorQueue)
     }
 
     public func openBluetoothSettings() {

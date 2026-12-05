@@ -1,10 +1,12 @@
 package com.nothingpilot.mobile;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.graphics.Color;
@@ -42,6 +44,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private TextView otaLabel;
     private Button otaInstallBtn;
     private OtaUpdateManager.UpdateInfo pendingOta;
+    private BroadcastReceiver hostUpdatedReceiver;
     private TextToSpeech tts;
     private boolean ttsReady = false;
 
@@ -52,7 +55,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 return info.versionName;
             }
         } catch (Exception ignored) {}
-        return "0.2.0";
+        return "0.2.1";
     }
 
     public static int resolveVersionCode(Context ctx) {
@@ -63,7 +66,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             }
             return info.versionCode;
         } catch (Exception ignored) {}
-        return 3;
+        return 4;
     }
 
     @Override
@@ -124,6 +127,19 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
         routeCurrentState(prefs);
         checkOtaInBackground();
+        hostUpdatedReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                SharedPreferences p = getSharedPreferences(PREFS, MODE_PRIVATE);
+                routeCurrentState(p);
+            }
+        };
+        IntentFilter filter = new IntentFilter(MacDiscoveryHelper.ACTION_MAC_HOST_UPDATED);
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(hostUpdatedReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(hostUpdatedReceiver, filter);
+        }
     }
 
     private void checkOtaInBackground() {
@@ -284,6 +300,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
 
     @Override
     protected void onDestroy() {
+        if (hostUpdatedReceiver != null) {
+            try { unregisterReceiver(hostUpdatedReceiver); } catch (Exception ignored) {}
+        }
         if (tts != null) {
             tts.stop();
             tts.shutdown();

@@ -2,6 +2,18 @@
 
 All notable changes to Nothing Pilot are documented here.
 
+## v0.2.1 — Hotspot & Wi-Fi Continuity + Universal Media (2026-12-05)
+
+### Hotspot & Seamless Wi-Fi Switching (Zero Re-Pairing)
+- **Bonjour / mDNS Discovery (`_nothingpilot._tcp.`):** Mac broadcasts its live address across Wi-Fi, iOS/Android Personal Hotspots, and USB tethering; Android `PilotWatcherService` automatically rediscovers your Mac on any new Wi-Fi network or Hotspot using `NsdManager`, verified strictly with your existing HMAC `pairing_key`.
+- **Hotspot ARP Fallback & Instant Switch:** When a phone Hotspot blocks multicast, Android probes active local ARP peers + optional Tailscale fallback and reloads seamlessly (`ConnectivityManager.NetworkCallback` + `NWPathMonitor` on Mac).
+- **Smart Mac Interface Selection:** Prioritizes active Wi-Fi/Hotspot (`en0`), USB tether (`en1..en9`), Internet Sharing (`bridge100`), and Tailscale (`100.64.0.0/10`) while ignoring `awdl0`/`llw0`/`169.254.*`.
+
+### Universal Media & Dual-Device Continuity
+- **All Major Platforms & Browsers:** Added VLC and QuickTime Player alongside Spotify & Apple Music, added Microsoft Edge alongside Chrome/Arc/Brave/Safari, expanded browser media support (YouTube/Shorts/Live, YouTube Music, Spotify Web, Apple Music Web, Netflix, Prime Video, Disney+/Hotstar, Twitch, SoundCloud, TIDAL, Bandcamp, Deezer, Vimeo, Podcasts, Loom), and now scans all tabs across all windows to pick whichever tab is actually playing.
+- **No More Greyed-Out Controls:** Play/Pause/Next/Prev automatically fall back to native macOS HID media keys even if "Allow JavaScript from Apple Events" is off, and volume falls back cleanly to system output volume.
+- **Dual-Device Phone Media:** When your buds are on Dual Connection and playing audio from your paired Android phone while your Mac is idle, the Mac notch live media bar shows `PLAYING ON PHONE · DUAL LINK`.
+
 ## v0.2.0 — Nothing-Native Update (2026-12-05)
 
 ### Buds & Hardware Controls (Mac)
