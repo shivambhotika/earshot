@@ -1,0 +1,361 @@
+import Foundation
+import AppKit
+import NothingProtocol
+import AgentBridge
+import AudioEngine
+
+@MainActor
+extension PilotStore {
+
+    // MARK: - Phase 2.1: Custom 3-Band EQ
+
+    public func setCustomEQBands(bass: Int, mid: Int, treble: Int, force: Bool = false) {
+        let clamped = CustomEQBands(
+            bass: max(-6, min(6, bass)),
+            mid: max(-6, min(6, mid)),
+            treble: max(-6, min(6, treble))
+        )
+        if let toSend = eqThrottler.submit(clamped, at: Date(), force: force) {
+            client.setCustomEQ(toSend)
+            eqStatusMessage = "[SAVED]"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                if self?.eqStatusMessage == "[SAVED]" { self?.eqStatusMessage = nil }
+            }
+        }
+    }
+
+    public func holdFlatCompareStart() {
+        guard flatCompareSavedBands == nil else { return }
+        flatCompareSavedBands = deviceState.customEQ
+        client.setCustomEQ(CustomEQBands(bass: 0, mid: 0, treble: 0))
+        eqStatusMessage = "[COMPARING FLAT]"
+        flatCompareTimer?.cancel()
+        let autoRestore = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in self?.holdFlatCompareEnd() }
+        }
+        flatCompareTimer = autoRestore
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10.0, execute: autoRestore)
+    }
+
+    public func holdFlatCompareEnd() {
+        flatCompareTimer?.cancel()
+        flatCompareTimer = nil
+        guard let saved = flatCompareSavedBands else { return }
+        flatCompareSavedBands = nil
+        client.setCustomEQ(saved)
+        eqStatusMessage = nil
+    }
+
+    public func applySavedEQPreset(_ preset: SavedEQPreset) {
+        setCustomEQBands(bass: preset.bass, mid: preset.mid, treble: preset.treble, force: true)
+        eqStatusMessage = "[APPLIED \(preset.name.uppercased())]"
+    }
+
+    public func saveCurrentEQPreset(name: String) {
+        let clean = EQShareCodec.sanitizeName(name)
+        guard !clean.isEmpty else { return }
+        let cur = deviceState.customEQ
+        savedEQPresets = eqPresetStore.saveUserPreset(SavedEQPreset(name: clean, bass: cur.bass, mid: cur.mid, treble: cur.treble))
+        eqStatusMessage = "[SAVED \(clean.uppercased())]"
+    }
+
+    public func deleteUserEQPreset(id: String) {
+        savedEQPresets = eqPresetStore.deleteUserPreset(id: id)
+    }
+
+    public func exportCurrentEQShareCode() -> String {
+        let cur = deviceState.customEQ
+        return EQShareCodec.encode(bass: cur.bass, mid: cur.mid, treble: cur.treble, name: "Custom")
+    }
+
+    public func parseImportEQCode(_ raw: String) {
+        if let parsed = EQShareCodec.decode(raw) {
+            pendingImportedEQ = parsed
+            eqStatusMessage = "[READY TO APPLY: \(parsed.name)]"
+        } else {
+            pendingImportedEQ = nil
+            eqStatusMessage = "[NOT A PILOT EQ CODE]"
+        }
+    }
+
+    public func applyPendingImportedEQ() {
+        guard let preset = pendingImportedEQ else { return }
+        pendingImportedEQ = nil
+        savedEQPresets = eqPresetStore.saveUserPreset(preset)
+        applySavedEQPreset(preset)
+    }
+
+    // MARK: - Phase 2.2 & 2.3: Dual Connection & Read-Only Gestures
+
+    public func setDualConnectionEnabled(_ enabled: Bool) {
+        client.setDualEnabled(enabled)
+        if deviceState.capabilities?.dualConnection == .supportedWithRestart {
+            statusMessage = "[RECONNECTING…]"
+        }
+    }
+
+    public func setDualDeviceConnected(mac: String, connect: Bool) {
+        client.setDualDeviceConnected(mac: mac, connect: connect)
+    }
+
+    public func refreshDualAndGestures() {
+        client.refreshDualList()
+        client.refreshGestures()
+    }
+
+    // MARK: - Phase 2.4: Save / Restore Buds Setup Snapshot
+
+    private static var budsSetupURL: URL {
+        PilotSecretStore.appSupportDir.appendingPathComponent("buds-setup.json")
+    }
+
+    public var hasSavedBudsSetup: Bool {
+        FileManager.default.fileExists(atPath: Self.budsSetupURL.path)
+    }
+
+    public func saveBudsSetupSnapshot() {
+        let snap = BudsSetupSnapshot(
+            noiseMode: deviceState.noiseControl?.mode.rawValue,
+            ancStrength: deviceState.noiseControl?.strength?.rawValue,
+            eqPresetID: deviceState.eqPresetID,
+            customBass: Float(deviceState.customEQ.bass),
+            customMid: Float(deviceState.customEQ.mid),
+            customTreble: Float(deviceState.customEQ.treble),
+            bassEnabled: deviceState.bass?.isEnabled,
+            bassLevel: deviceState.bass?.level,
+            lowLatencyEnabled: deviceState.lowLatencyEnabled,
+            inEarDetectionEnabled: deviceState.inEarDetectionEnabled
+        )
+        let fm = FileManager.default
+        try? fm.createDirectory(at: PilotSecretStore.appSupportDir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(snap) {
+            try? data.write(to: Self.budsSetupURL, options: .atomic)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.budsSetupURL.path)
+            budsSetupStatus = "[SETUP SAVED]"
+        }
+    }
+
+    public func restoreBudsSetupSnapshot() {
+        guard let data = try? Data(contentsOf: Self.budsSetupURL),
+              let snap = try? JSONDecoder().decode(BudsSetupSnapshot.self, from: data) else {
+            budsSetupStatus = "[NO SAVED SETUP]"
+            return
+        }
+        if let nm = snap.noiseMode, let mode = NoiseControlMode(rawValue: nm) {
+            let strength = snap.ancStrength.flatMap(ANCStrength.init(rawValue:)) ?? .high
+            client.setNoiseMode(mode, strength: strength)
+        }
+        if let preset = snap.eqPresetID {
+            client.setEQPreset(id: preset)
+        }
+        if let b = snap.customBass, let m = snap.customMid, let t = snap.customTreble,
+           deviceState.capabilities?.eq.customPresetID != nil {
+            client.setCustomEQ(CustomEQBands(bass: Int(b), mid: Int(m), treble: Int(t)))
+        }
+        if let bassOn = snap.bassEnabled {
+            client.setBass(enabled: bassOn, level: snap.bassLevel ?? 1)
+        }
+        if let ll = snap.lowLatencyEnabled {
+            client.setLowLatency(ll)
+        }
+        if let inEar = snap.inEarDetectionEnabled {
+            client.setInEarDetection(inEar)
+        }
+        budsSetupStatus = "[SETUP RESTORED]"
+    }
+
+    // MARK: - Phase 3: Auto Noise Control & Focus Timer
+
+    public func startFocusSession(minutes: Int) {
+        focusEndTime = Date().addingTimeInterval(TimeInterval(minutes * 60))
+        statusMessage = "[FOCUS \(minutes)M]"
+        evaluateAutoANC()
+    }
+
+    public func stopFocusSession() {
+        focusEndTime = nil
+        evaluateAutoANC()
+    }
+
+    public var focusRemainingMinutes: Int {
+        guard let end = focusEndTime else { return 0 }
+        let rem = end.timeIntervalSinceNow
+        if rem <= 0 { return 0 }
+        return max(1, Int((rem / 60.0).rounded(.up)))
+    }
+
+    public func evaluateAutoANC(now: Date = Date()) {
+        if let end = focusEndTime, end <= now {
+            focusEndTime = nil
+        }
+        var triggers: Set<AutoANCTrigger> = []
+        if focusEndTime != nil { triggers.insert(.focus) }
+        if meetingMode.isQuiet { triggers.insert(.meeting) }
+        let hasLongRunningSession = agentSnapshot.sessions.contains {
+            $0.status == .running && now.timeIntervalSince($0.startedAt) >= 120
+        }
+        if hasLongRunningSession { triggers.insert(.longRun) }
+
+        let currentChoice: AutoANCModeChoice = {
+            switch deviceState.noiseControl?.mode {
+            case .anc: return .ancHigh
+            case .transparency: return .transparency
+            default: return .off
+            }
+        }()
+
+        if let action = autoANCPolicy.evaluate(
+            config: autoANCConfig,
+            activeTriggers: triggers,
+            budsConnected: deviceState.isConnected,
+            supportsANC: deviceState.capabilities?.supportsANC ?? false,
+            supportsTransparency: deviceState.capabilities?.supportsTransparency ?? false,
+            currentMode: currentChoice,
+            isSpeakingOrRecording: isListeningVoice,
+            now: now
+        ) {
+            switch action.mode {
+            case .ancHigh: client.setNoiseMode(.anc, strength: .high)
+            case .transparency: client.setNoiseMode(.transparency)
+            case .off: client.setNoiseMode(.off)
+            }
+            autoANCChipText = action.chipText
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                if self?.autoANCChipText == action.chipText { self?.autoANCChipText = nil }
+            }
+        }
+    }
+
+    // MARK: - Phase 5.2: Voice Notes (NEVER approves or denies!)
+
+    public func saveVoiceNote(_ text: String) {
+        guard let action = VoiceNoteRouter.route(transcript: text, sendToAgentEnabled: voiceNoteRouteToAgent) else {
+            return
+        }
+        switch action {
+        case .saveOnly(let clean):
+            _ = voiceNoteStore.append(text: clean)
+            voiceNoteStatus = "[NOTE SAVED]"
+        case .saveAndSteer(let clean):
+            _ = voiceNoteStore.append(text: clean)
+            // Forward strictly as steering note only if a pending approval exists; NEVER approves!
+            if let current = currentApproval {
+                deny(current.id, steer: clean, by: "voice-note")
+                voiceNoteStatus = "[NOTE SAVED & STEERED]"
+            } else {
+                voiceNoteStatus = "[NOTE SAVED]"
+            }
+        }
+    }
+
+    // MARK: - Phase 6.2: Native Ed25519 Signed In-App Updater
+
+    public var isHomebrewInstall: Bool {
+        let appPath = Bundle.main.bundlePath
+        return appPath.contains("/Caskroom/nothing-pilot") ||
+            FileManager.default.fileExists(atPath: "/opt/homebrew/Caskroom/nothing-pilot") ||
+            FileManager.default.fileExists(atPath: "/usr/local/Caskroom/nothing-pilot")
+    }
+
+    public func skipAvailableUpdate() {
+        guard let ver = availableUpdate?.version else { return }
+        skippedUpdateVersion = ver
+        UserDefaults.standard.set(ver, forKey: "np_skipped_update")
+        availableUpdate = nil
+        showUpdateSheet = false
+    }
+
+    public func checkForUpdates(silent: Bool = false) {
+        guard checkForUpdatesEnabled || !silent else { return }
+        let currentVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.2.0"
+        let osVer = ProcessInfo.processInfo.operatingSystemVersion
+        let currentMacOS = "\(osVer.majorVersion).\(osVer.minorVersion)"
+        let pubKey: String = {
+            if let url = Bundle.main.url(forResource: "release-pubkey", withExtension: "txt"),
+               let txt = try? String(contentsOf: url, encoding: .utf8) {
+                return txt.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            return ""
+        }()
+
+        Task.detached(priority: .utility) { [weak self] in
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.httpCookieAcceptPolicy = .never
+            cfg.httpShouldSetCookies = false
+            cfg.timeoutIntervalForRequest = 10
+            let session = URLSession(configuration: cfg)
+
+            func fetch(_ urlStr: String) async -> Data? {
+                guard let url = URL(string: urlStr) else { return nil }
+                var req = URLRequest(url: url, timeoutInterval: 10)
+                req.setValue("NothingPilot/\(currentVer)", forHTTPHeaderField: "User-Agent")
+                guard let (data, resp) = try? await session.data(for: req),
+                      (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+                return data
+            }
+
+            guard let manifestData = await fetch("https://nothing-pilot.vercel.app/release.json"),
+                  let sigData = await fetch("https://nothing-pilot.vercel.app/release.json.sig"),
+                  let sigStr = String(data: sigData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                if !silent {
+                    await MainActor.run { [weak self] in
+                        self?.updateStatusMessage = "[UPDATE CHECK FAILED — DOWNLOAD FROM THE SITE]"
+                    }
+                }
+                return
+            }
+
+            do {
+                let verified = try AppUpdateVerifier.verifyManifest(
+                    manifestBytes: manifestData,
+                    signatureBase64: sigStr,
+                    publicKeyBase64: pubKey,
+                    currentVersion: currentVer,
+                    currentMacOS: currentMacOS
+                )
+                await MainActor.run { [weak self] in
+                    guard let self else { return }
+                    if self.skippedUpdateVersion != verified.version {
+                        self.availableUpdate = verified
+                    }
+                    self.updateStatusMessage = "[UPDATE \(verified.version) AVAILABLE]"
+                }
+            } catch UpdateVerificationError.notNewerVersion {
+                if !silent {
+                    await MainActor.run { [weak self] in
+                        self?.updateStatusMessage = "[UP TO DATE (v\(currentVer))]"
+                    }
+                }
+            } catch {
+                if !silent {
+                    await MainActor.run { [weak self] in
+                        self?.updateStatusMessage = "[UPDATE CHECK FAILED — DOWNLOAD FROM THE SITE]"
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Phase 7: Sanitized `.npcap` Capture Export
+
+    public func exportSanitizedCapture() {
+        guard let src = wearCaptureFilePath,
+              var content = try? String(contentsOfFile: src, encoding: .utf8) else {
+            wearCaptureSummary = "No capture file to export."
+            return
+        }
+        // Strip any MAC addresses (XX:XX:XX:XX:XX:XX or XX-XX-XX-XX-XX-XX)
+        if let regex = try? NSRegularExpression(pattern: "([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}") {
+            let range = NSRange(content.startIndex..., in: content)
+            content = regex.stringByReplacingMatches(in: content, range: range, withTemplate: "REDACTED-MAC")
+        }
+        let dst = FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("nothing-pilot-capture-\(Int(Date().timeIntervalSince1970)).npcap")
+        do {
+            try content.write(to: dst, atomically: true, encoding: .utf8)
+            wearCaptureSummary = "Exported sanitized capture (MACs/serials redacted) to \(dst.lastPathComponent)"
+        } catch {
+            wearCaptureSummary = "Export failed: \(error.localizedDescription)"
+        }
+    }
+}

@@ -188,6 +188,11 @@
 - **Mac Extras & Native Updater (Phases 5–6.2):** Added `EarconPackStyle` (`PILOT | CLASSIC | OFF`), `VoiceNoteRouter` (never approves/denies even for "approve"/"yes"/"go ahead") + `VoiceNoteStore` (`notes/YYYY-MM-DD.md`, dir `0700`, file `0600`), and `AppUpdateVerifier` (CryptoKit Ed25519 signature, semver with pre-release tags, strict GitHub HTTPS host allowlist, SHA-256 + signer continuity + rollback helper script).
 - **CLI Parity:** Added `pilot buds eq [set|preset|export]`, `pilot buds gestures`, `pilot notes [open]`, and `pilot --version` (`0.2.0`).
 
+### D-035: v0.2.0 Mac App UI Wiring — BUDS Native Sections, Auto Noise Control, Voice Extras, Ed25519 Updater & Single-Instance Guard (2026-12-05)
+- **Single-Instance Guard:** Added `NSRunningApplication.runningApplications(withBundleIdentifier:)` check in `NothingPilotApp.swift` so launching a second copy never creates duplicate menu bar icons.
+- **BUDS Tab (`BudsNativeSections.swift` + `PilotStore+V020.swift`):** Wired capability-gated 3-band Custom EQ (dot track, −6..+6 dB, 300 ms throttled writes, readback `[SAVED]`, hold-to-compare `FLAT` with 10s failsafe, local `eq-presets.json` `0600`, strict `np-eq:1:` share/import preview), Dual Connection toggle with restart confirmation + device list (`THIS MAC` never disconnectable, disconnect confirmation), read-only Gestures table (`gestureWriteVerified == false`), Save/Restore Buds Setup snapshot, and Auto Noise Control (off by default, `MEETING` / `FOCUS` 25/50/90m / `LONG RUN`, user-override chip).
+- **VOICE Tab & Capture:** Added `EarconPackStyle` selector, local Voice Notes (`VoiceNoteStore`), native Ed25519 Update Checker (`UPDATE <ver>` notch banner + Homebrew detection + skip version), and `DIAL TURN` / `DIAL PRESS` / `EXPORT .NPCAP` (MAC-redacted) capture tools.
+
 ---
 
 ## Open Items / Blockers

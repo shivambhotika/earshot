@@ -18,6 +18,17 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate, NSMenuDele
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Single-instance guard: prevent duplicate menu bar icons & port 47321 / RFCOMM conflicts
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.nothingpilot.app"
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .filter { $0.processIdentifier != myPID }
+        if !others.isEmpty {
+            others.first?.activate()
+            NSApp.terminate(nil)
+            return
+        }
+
         let useSim = CommandLine.arguments.contains("--simulator")
         let store = PilotStore(useSimulator: useSim)
         self.store = store

@@ -169,6 +169,43 @@ public final class PilotStore {
     public var wearCaptureSummary: String? = nil
     private var wearRecorder: WearCaptureRecorder? = nil
 
+    // v0.2.0: Custom 3-band EQ, Auto Noise Control, Earcon Pack, Voice Notes & Native Updater
+    public var savedEQPresets: [SavedEQPreset] = EQPresetStore.builtIns
+    public var eqStatusMessage: String? = nil
+    public var pendingImportedEQ: SavedEQPreset? = nil
+    public var budsSetupStatus: String? = nil
+    public var autoANCConfig = AutoANCConfig() {
+        didSet {
+            if let data = try? JSONEncoder().encode(autoANCConfig) {
+                UserDefaults.standard.set(data, forKey: "np_auto_anc_cfg")
+            }
+            evaluateAutoANC()
+        }
+    }
+    public var autoANCChipText: String? = nil
+    public var focusEndTime: Date? = nil
+    public var earconPackStyle: EarconPackStyle = .pilot {
+        didSet { UserDefaults.standard.set(earconPackStyle.rawValue, forKey: "np_earcon_pack") }
+    }
+    public var voiceNoteRouteToAgent: Bool = false {
+        didSet { UserDefaults.standard.set(voiceNoteRouteToAgent, forKey: "np_voicenote_route") }
+    }
+    public var voiceNoteStatus: String? = nil
+    public var checkForUpdatesEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(checkForUpdatesEnabled, forKey: "np_check_updates") }
+    }
+    public var availableUpdate: SignedReleaseManifest? = nil
+    public var showUpdateSheet: Bool = false
+    public var updateStatusMessage: String? = nil
+    public var skippedUpdateVersion: String? = UserDefaults.standard.string(forKey: "np_skipped_update")
+
+    let eqPresetStore = EQPresetStore()
+    var eqThrottler = EQWriteThrottler(minInterval: 0.3)
+    var flatCompareSavedBands: CustomEQBands? = nil
+    var flatCompareTimer: DispatchWorkItem? = nil
+    var autoANCPolicy = AutoANCPolicy(minWriteInterval: 30.0)
+    let voiceNoteStore = VoiceNoteStore()
+
     // Live On-Device Speech-to-Text (Apple SFSpeechRecognizer — 0 MB extra download)
     public var isListeningVoice = false
     public var liveTranscript = ""
@@ -283,9 +320,9 @@ public final class PilotStore {
     // Live Media Player (Spotify / Apple Music + per-app volume)
     public let media = MediaControlManager()
 
-    private var client: NothingDeviceClient
+    internal var client: NothingDeviceClient
     private let micLock = MicLockManager()
-    private let agentServer: AgentBridgeServer
+    internal let agentServer: AgentBridgeServer
     private let earcons = SpatialEarconEngine()
     private let tts = LocalTTSEngine()
     private let pinch = PinchApprovalController()
@@ -376,6 +413,22 @@ public final class PilotStore {
         let savedAway = UserDefaults.standard.integer(forKey: "np_away_minutes")
         if [2, 5, 10].contains(savedAway) { self.awayAfterMinutes = savedAway }
         self.tailscaleAddress = UserDefaults.standard.string(forKey: "np_tailscale_address") ?? ""
+        self.savedEQPresets = eqPresetStore.loadAll()
+        if let rawANC = UserDefaults.standard.data(forKey: "np_auto_anc_cfg"),
+           let decoded = try? JSONDecoder().decode(AutoANCConfig.self, from: rawANC) {
+            self.autoANCConfig = decoded
+        }
+        if let rawPack = UserDefaults.standard.string(forKey: "np_earcon_pack"),
+           let pack = EarconPackStyle(rawValue: rawPack) {
+            self.earconPackStyle = pack
+        }
+        self.voiceNoteRouteToAgent = UserDefaults.standard.bool(forKey: "np_voicenote_route")
+        self.checkForUpdatesEnabled = UserDefaults.standard.object(forKey: "np_check_updates") as? Bool ?? true
+        if self.checkForUpdatesEnabled {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak self] in
+                self?.checkForUpdates(silent: true)
+            }
+        }
         self.meetingConfig.ignoreAllDay = UserDefaults.standard.object(forKey: "np_meeting_ignore_allday") as? Bool ?? true
         self.meetingConfig.ignoreDeclined = UserDefaults.standard.object(forKey: "np_meeting_ignore_declined") as? Bool ?? true
         self.meetingConfig.treatFreeAsNotMeeting = UserDefaults.standard.object(forKey: "np_meeting_ignore_free") as? Bool ?? true
@@ -450,6 +503,7 @@ public final class PilotStore {
                 }
                 self.refreshLANAddress()
                 self.recomputeMeetingMode()
+                self.evaluateAutoANC()
             }
         }
         agentServer.setPresence(presenceState)
@@ -1271,6 +1325,33 @@ public final class PilotStore {
                     self?.resumeFromSnooze()
                 } else {
                     self?.snooze(minutes: minutes)
+                }
+            }
+        }
+        agentServer.snoozeMinutesProvider = { [weak self] in
+            guard let self else { return 0 }
+            return DispatchQueue.main.sync { self.snoozeRemainingMinutes }
+        }
+        agentServer.budsEQProvider = { [weak self] in
+            guard let self else { return ["bass": 0, "mid": 0, "treble": 0] }
+            return DispatchQueue.main.sync {
+                let eq = self.deviceState.customEQ
+                return ["bass": eq.bass, "mid": eq.mid, "treble": eq.treble]
+            }
+        }
+        agentServer.budsEQHandler = { [weak self] b, m, t in
+            guard let self else { return false }
+            return DispatchQueue.main.sync {
+                guard self.deviceState.isConnected, self.deviceState.capabilities?.eq.customPresetID != nil else { return false }
+                self.setCustomEQBands(bass: b, mid: m, treble: t, force: true)
+                return true
+            }
+        }
+        agentServer.budsGesturesProvider = { [weak self] in
+            guard let self else { return [] }
+            return DispatchQueue.main.sync {
+                self.deviceState.gestures.map {
+                    ["side": $0.sideLabel, "type": $0.typeLabel, "action": $0.actionLabel]
                 }
             }
         }

@@ -144,6 +144,41 @@ public struct NotchCockpitView: View {
                                 .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
                                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
                             }
+                            if let upd = store.availableUpdate {
+                                HStack(spacing: 8) {
+                                    Text("UPDATE \(upd.version) AVAILABLE")
+                                        .font(NothingType.label(9, weight: .bold))
+                                        .tracking(0.8)
+                                        .foregroundStyle(p.accent)
+                                    Spacer()
+                                    Button("VIEW") {
+                                        store.selectedTab = .audio
+                                    }
+                                    .font(NothingType.label(9, weight: .bold))
+                                    .foregroundStyle(p.textDisplay)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                                    .buttonStyle(.plain)
+                                }
+                                .padding(8)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.accent, lineWidth: 1))
+                            }
+                            if let chip = store.autoANCChipText {
+                                HStack(spacing: 6) {
+                                    Circle().fill(p.success).frame(width: 5, height: 5)
+                                    Text(chip)
+                                        .font(NothingType.label(9, weight: .bold))
+                                        .tracking(0.6)
+                                        .foregroundStyle(p.textPrimary)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(p.surface))
+                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.border, lineWidth: 1))
+                            }
                             // Approvals win over tabs: canonical currentApproval always pinned at top
                             if let pinned = store.currentApproval {
                                 pinnedApprovalCard(
@@ -1152,6 +1187,8 @@ public struct NotchCockpitView: View {
             .opacity(store.deviceState.isConnected ? 1.0 : 0.42)
             .disabled(!store.deviceState.isConnected)
 
+            BudsNativeSectionsView(store: store, p: p)
+
             VStack(spacing: 8) {
                 settingRow("AUTO-HIDE NOTCH", detail: "Hides flush in bezel until hover or alert", isOn: $store.autoHideNotch)
                 settingRow("KEEP MAC MIC", detail: "Stop buds switching to low-quality call mic (\(store.lockedMicName))", isOn: $store.micLockEnabled)
@@ -1564,6 +1601,11 @@ public struct NotchCockpitView: View {
                         actionPill("RIGHT OUT", filled: false) { store.recordWearMarker("right_out") }
                         actionPill("BOTH OUT", filled: false) { store.recordWearMarker("both_out") }
                     }
+                    HStack(spacing: 6) {
+                        actionPill("DIAL TURN", filled: false) { store.recordWearMarker("dial_turn") }
+                        actionPill("DIAL PRESS", filled: false) { store.recordWearMarker("dial_press") }
+                        actionPill("EXPORT .NPCAP", filled: false) { store.exportSanitizedCapture() }
+                    }
                     Text("Markers recorded: \(store.wearCaptureMarkerCount)")
                         .font(NothingType.label(9))
                         .foregroundStyle(p.success)
@@ -1580,6 +1622,8 @@ public struct NotchCockpitView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
+
+            VoiceExtrasSectionsView(store: store, p: p)
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
