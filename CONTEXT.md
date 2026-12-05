@@ -193,6 +193,13 @@
 - **BUDS Tab (`BudsNativeSections.swift` + `PilotStore+V020.swift`):** Wired capability-gated 3-band Custom EQ (dot track, −6..+6 dB, 300 ms throttled writes, readback `[SAVED]`, hold-to-compare `FLAT` with 10s failsafe, local `eq-presets.json` `0600`, strict `np-eq:1:` share/import preview), Dual Connection toggle with restart confirmation + device list (`THIS MAC` never disconnectable, disconnect confirmation), read-only Gestures table (`gestureWriteVerified == false`), Save/Restore Buds Setup snapshot, and Auto Noise Control (off by default, `MEETING` / `FOCUS` 25/50/90m / `LONG RUN`, user-override chip).
 - **VOICE Tab & Capture:** Added `EarconPackStyle` selector, local Voice Notes (`VoiceNoteStore`), native Ed25519 Update Checker (`UPDATE <ver>` notch banner + Homebrew detection + skip version), and `DIAL TURN` / `DIAL PRESS` / `EXPORT .NPCAP` (MAC-redacted) capture tools.
 
+### D-036: v0.2.0 Phase 4 — Android Quick Settings Tile, Home-Screen Widget, Flip-to-Look & `X-Pilot-Channel` Signing (2026-12-05)
+- **Channel Signing & Safe-Only Notifications:** Updated `ApprovalActionReceiver.java` to bind `X-Pilot-Channel` (`notification` or `widget`) into per-request HMAC-SHA256 (`method + path + ts + channel + body`) and support signed `POST /v1/snooze`. Tightened `NotificationPolicy.allowsDirectApproveAction` to `safe` ONLY so notification/watch actions match server `ApprovalChannelPolicy`.
+- **Quick Settings Tile (`PilotTileService.java`):** Displays live subtitle (`N waiting` / `Clear` / `Snoozed 30m` / `Mac offline` / `Pair with Mac`), uses `unlockAndRun` when locked and API 34+ `PendingIntent` `startActivityAndCollapse`, and NEVER approves or denies.
+- **Home-Screen Widget (`PilotWidgetProvider.java`):** 2×2 & 4×2 `RemoteViews` widget showing presence, buds battery, active agents, pending count, stale indicator (`UPDATED Xm AGO` >2m), `OPEN`, `SNOOZE 30M`, and `APPROVE` strictly for Safe approvals with summary visible (hidden in `widget_counts_only` privacy mode).
+- **Battery-Safe Flip-to-Look (`GlyphController.java` + `PilotWatcherService.java`):** Registers accelerometer ONLY while `pendingCount > 0` and unregisters immediately on flip-up or resolution; Flip-to-Look re-posts a heads-up notification (never approves, never launches background activity).
+- **Build & Tests:** Reordered `build-apk.sh` (`aapt2 link --java` before `javac` for `R.java`), expanded `test-logic.sh` with `WidgetAndChannelPolicy` assertions, and verified `NothingPilot-0.2.0.apk` build.
+
 ---
 
 ## Open Items / Blockers

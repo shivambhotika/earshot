@@ -11,26 +11,28 @@ import android.os.Build;
 import java.lang.reflect.Method;
 
 /**
- * Optional Nothing Phone Glyph Interface controller.
+ * Optional Nothing Phone Glyph Interface controller + Flip-to-Look accelerometer watcher.
  * Uses reflection against `com.nothing.ketchum.GlyphManager` so:
- *  - No proprietary SDK binary is vendored in git.
+ *  - No proprietary SDK binary is vendored in git (GDK has license: null).
  *  - Non-Nothing Android phones gracefully no-op with zero crashes.
  *  - Respects DND (`NotificationManager.getCurrentInterruptionFilter()`) and face-down sensor gating.
+ *  - Battery-safe Flip-to-Look: registers accelerometer ONLY while >= 1 approval is pending,
+ *    and unregisters immediately on flip or when all approvals clear. NEVER approves or denies.
  */
 public final class GlyphController implements SensorEventListener {
     private final Context context;
     private final SensorManager sensorManager;
     private final Sensor accelerometer;
     private volatile boolean faceDown = false;
+    private volatile boolean sensorRegistered = false;
+    private volatile boolean sawFaceDownWhilePending = false;
+    private volatile Runnable onFlipToLook = null;
     private Object glyphManager = null;
 
     public GlyphController(Context context) {
         this.context = context.getApplicationContext();
         this.sensorManager = (SensorManager) this.context.getSystemService(Context.SENSOR_SERVICE);
         this.accelerometer = sensorManager != null ? sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) : null;
-        if (sensorManager != null && accelerometer != null) {
-            sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_NORMAL);
-        }
         initGlyphManagerIfAvailable();
     }
 
@@ -47,6 +49,27 @@ public final class GlyphController implements SensorEventListener {
             glyphManager = getInstance.invoke(null, context);
         } catch (Throwable ignored) {
             glyphManager = null;
+        }
+    }
+
+    public synchronized void setPendingApprovalsActive(boolean hasPending, Runnable flipToLookCallback) {
+        this.onFlipToLook = flipToLookCallback;
+        if (hasPending) {
+            if (!sensorRegistered && sensorManager != null && accelerometer != null) {
+                sawFaceDownWhilePending = false;
+                sensorManager.registerListener(this, accelerometer, SensorManager.SENSOR_DELAY_NORMAL);
+                sensorRegistered = true;
+            }
+        } else {
+            unregisterSensor();
+        }
+    }
+
+    private synchronized void unregisterSensor() {
+        sawFaceDownWhilePending = false;
+        if (sensorRegistered && sensorManager != null) {
+            sensorManager.unregisterListener(this);
+            sensorRegistered = false;
         }
     }
 
@@ -72,7 +95,6 @@ public final class GlyphController implements SensorEventListener {
             Method closeSession = glyphManager.getClass().getMethod("closeSession");
             Method turnOff = glyphManager.getClass().getMethod("turnOff");
             openSession.invoke(glyphManager);
-            // Pulse via turnOff / frame cycle when SDK session is open; safe cleanup guaranteed.
             Thread.sleep(Math.min(pattern.durationMs, 500));
             turnOff.invoke(glyphManager);
             closeSession.invoke(glyphManager);
@@ -82,9 +104,7 @@ public final class GlyphController implements SensorEventListener {
     }
 
     public void release() {
-        if (sensorManager != null) {
-            sensorManager.unregisterListener(this);
-        }
+        unregisterSensor();
         if (glyphManager != null) {
             try {
                 glyphManager.getClass().getMethod("unInit").invoke(glyphManager);
@@ -95,8 +115,19 @@ public final class GlyphController implements SensorEventListener {
 
     @Override
     public void onSensorChanged(SensorEvent event) {
-        if (event != null && event.values != null && event.values.length >= 3) {
-            faceDown = GlyphPatternPolicy.isFaceDown(event.values[2]);
+        if (event == null || event.values == null || event.values.length < 3) return;
+        float z = event.values[2];
+        boolean nowFaceDown = GlyphPatternPolicy.isFaceDown(z);
+        faceDown = nowFaceDown;
+        if (nowFaceDown) {
+            sawFaceDownWhilePending = true;
+        } else if (sawFaceDownWhilePending && z > 6.5f) {
+            // Phone was face-down while pending and user flipped it face-up -> Flip-to-Look!
+            Runnable cb = onFlipToLook;
+            unregisterSensor();
+            if (cb != null) {
+                try { cb.run(); } catch (Throwable ignored) {}
+            }
         }
     }
 

@@ -16,9 +16,20 @@ VERSION_CODE="${VERSION_CODE:-2}"
 BUILD_DIR="$SCRIPT_DIR/build"
 DIST_DIR="$SCRIPT_DIR/dist"
 rm -rf "$BUILD_DIR"
-mkdir -p "$BUILD_DIR/classes" "$BUILD_DIR/dex" "$DIST_DIR"
+mkdir -p "$BUILD_DIR/classes" "$BUILD_DIR/dex" "$BUILD_DIR/gen" "$DIST_DIR"
 
-# 1. Compile all Java sources -> bytecode (Java 11 target for d8 compatibility)
+# 1. Compile resources (icons, widget layout, QS tile vector) and generate R.java
+"$BUILD_TOOLS/aapt2" compile --dir "$SCRIPT_DIR/res" -o "$BUILD_DIR/res.zip"
+"$BUILD_TOOLS/aapt2" link \
+  -o "$BUILD_DIR/unaligned.apk" \
+  -I "$PLATFORM" \
+  --manifest "$MANIFEST" \
+  --java "$BUILD_DIR/gen" \
+  "$BUILD_DIR/res.zip" \
+  --min-sdk-version 26 \
+  --target-sdk-version 35
+
+# 2. Compile all Java sources + generated R.java -> bytecode (Java 11 target for d8 compatibility)
 CLASSPATH="$PLATFORM"
 EXTRA_JARS=()
 if [ -d "$SCRIPT_DIR/libs" ]; then
@@ -33,24 +44,15 @@ fi
 javac -source 11 -target 11 \
   -classpath "$CLASSPATH" \
   -d "$BUILD_DIR/classes" \
+  "$BUILD_DIR"/gen/com/nothingpilot/mobile/R.java \
   "$SCRIPT_DIR"/src/com/nothingpilot/mobile/*.java
 
-# 2. Convert bytecode -> Android DEX (space-safe paths!)
+# 3. Convert bytecode -> Android DEX (space-safe paths!)
 if [ "${#EXTRA_JARS[@]}" -gt 0 ]; then
   (cd "$BUILD_DIR/classes" && "$BUILD_TOOLS/d8" --lib "$PLATFORM" --output "$BUILD_DIR/dex" com/nothingpilot/mobile/*.class "${EXTRA_JARS[@]}")
 else
   (cd "$BUILD_DIR/classes" && "$BUILD_TOOLS/d8" --lib "$PLATFORM" --output "$BUILD_DIR/dex" com/nothingpilot/mobile/*.class)
 fi
-
-# 3. Compile resources (Ear Prompt launcher icons) and package them with the manifest
-"$BUILD_TOOLS/aapt2" compile --dir "$SCRIPT_DIR/res" -o "$BUILD_DIR/res.zip"
-"$BUILD_TOOLS/aapt2" link \
-  -o "$BUILD_DIR/unaligned.apk" \
-  -I "$PLATFORM" \
-  --manifest "$MANIFEST" \
-  "$BUILD_DIR/res.zip" \
-  --min-sdk-version 26 \
-  --target-sdk-version 35
 
 # 4. Inject classes.dex into APK
 (cd "$BUILD_DIR/dex" && zip -q -u "$BUILD_DIR/unaligned.apk" classes.dex)

@@ -41,6 +41,27 @@
         <receiver
             android:name=".ApprovalActionReceiver"
             android:exported="false" />
+        <service
+            android:name=".PilotTileService"
+            android:exported="true"
+            android:label="Pilot"
+            android:icon="@drawable/ic_pilot_tile"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <receiver
+            android:name=".PilotWidgetProvider"
+            android:exported="true"
+            android:label="Nothing Pilot">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/pilot_widget_info" />
+        </receiver>
         <!-- Nothing Glyph Developer Kit local debug key (lifted on Android 16+; requires adb debug flag on 14-15) -->
         <meta-data
             android:name="NothingKey"

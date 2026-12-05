@@ -117,7 +117,17 @@ public class PilotWatcherService extends Service {
                 int code = conn.getResponseCode();
                 if (code == 401) {
                     // Stop immediately so we never trigger IP rate-limiting after NEW CODE rotation
-                    prefs.edit().remove("pairing_key").apply();
+                    prefs.edit()
+                            .remove("pairing_key")
+                            .putBoolean("cache_online", false)
+                            .putInt("cache_pending_count", 0)
+                            .putString("cache_current_id", "")
+                            .putString("cache_current_risk", "")
+                            .putString("cache_current_summary", "")
+                            .apply();
+                    PilotWidgetProvider.refreshAll(this);
+                    PilotTileService.requestRefresh(this);
+                    if (glyphController != null) glyphController.setPendingApprovalsActive(false, null);
                     postUnpairedNotification();
                     running = false;
                     stopSelf();
@@ -129,9 +139,16 @@ public class PilotWatcherService extends Service {
                 }
                 if (code == 204) {
                     backoffIdx = 0;
+                    prefs.edit()
+                            .putBoolean("cache_online", true)
+                            .putLong("cache_updated_at", System.currentTimeMillis())
+                            .apply();
                     continue;
                 }
                 if (code != 200) {
+                    prefs.edit().putBoolean("cache_online", false).apply();
+                    PilotWidgetProvider.refreshAll(this);
+                    PilotTileService.requestRefresh(this);
                     sleepQuietly(NETWORK_BACKOFF_MS[Math.min(backoffIdx++, NETWORK_BACKOFF_MS.length - 1)]);
                     continue;
                 }
@@ -147,6 +164,40 @@ public class PilotWatcherService extends Service {
                     lastRevision = json.optLong("revision", lastRevision);
                 }
                 JSONArray approvals = json.optJSONArray("pendingApprovals");
+                JSONArray sessions = json.optJSONArray("sessions");
+                JSONObject budsObj = json.optJSONObject("buds");
+                int pendingCount = approvals != null ? approvals.length() : 0;
+                int activeAgents = sessions != null ? sessions.length() : 0;
+                String presence = json.optString("presenceState", "AT DESK");
+                int snoozeMins = json.optInt("snoozeRemainingMinutes", 0);
+                String budsLabel = "--";
+                if (budsObj != null && budsObj.has("lowestBattery") && !budsObj.isNull("lowestBattery")) {
+                    budsLabel = budsObj.optInt("lowestBattery") + "%";
+                }
+                JSONObject firstApproval = (approvals != null && pendingCount > 0) ? approvals.optJSONObject(0) : null;
+                prefs.edit()
+                        .putBoolean("cache_online", true)
+                        .putLong("cache_updated_at", System.currentTimeMillis())
+                        .putString("cache_presence", presence)
+                        .putString("cache_buds_battery", budsLabel)
+                        .putInt("cache_active_agents", activeAgents)
+                        .putInt("cache_pending_count", pendingCount)
+                        .putInt("cache_snooze_mins", snoozeMins)
+                        .putString("cache_current_id", firstApproval != null ? firstApproval.optString("id", "") : "")
+                        .putString("cache_current_risk", firstApproval != null ? firstApproval.optString("riskTier", "") : "")
+                        .putString("cache_current_summary", firstApproval != null ? firstApproval.optString("humanizedSummary", "") : "")
+                        .apply();
+                PilotWidgetProvider.refreshAll(this);
+                PilotTileService.requestRefresh(this);
+
+                if (glyphController != null) {
+                    final JSONObject flipTarget = firstApproval;
+                    glyphController.setPendingApprovalsActive(pendingCount > 0, flipTarget == null ? null : () -> {
+                        // Flip-to-Look: re-post heads-up notification only (NEVER approves, NEVER launches background activity)
+                        postApprovalNotification(flipTarget);
+                    });
+                }
+
                 if (approvals != null) {
                     for (int i = 0; i < approvals.length(); i++) {
                         JSONObject item = approvals.getJSONObject(i);
@@ -161,6 +212,9 @@ public class PilotWatcherService extends Service {
                 }
             } catch (Exception ignored) {
                 if (!running) return;
+                prefs.edit().putBoolean("cache_online", false).apply();
+                PilotWidgetProvider.refreshAll(this);
+                PilotTileService.requestRefresh(this);
                 sleepQuietly(NETWORK_BACKOFF_MS[Math.min(backoffIdx++, NETWORK_BACKOFF_MS.length - 1)]);
             }
         }

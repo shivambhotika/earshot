@@ -24,7 +24,8 @@ public final class NotificationPolicy {
 
     public static boolean allowsDirectApproveAction(String riskTier) {
         String r = riskTier == null ? "standard" : riskTier.toLowerCase();
-        return "safe".equals(r) || "standard".equals(r);
+        // v0.2.0 safety invariant: notification & watch actions can approve SAFE items ONLY.
+        return "safe".equals(r);
     }
 
     public static String[] actionLabelsForRisk(String riskTier) {
