@@ -1,0 +1,3 @@
+# Pinned release signing certificate fingerprints for Nothing Pilot.
+# Update ONLY if you intentionally rotate signing keys (which breaks in-place Android updates).
+APK_CERT_SHA256=4dde1a14732c3905569673be49b5b44be5578cf5321cc25a5ce3eb8909bc275e

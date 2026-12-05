@@ -21,6 +21,9 @@ public struct NothingDeviceState: Equatable, Sendable {
     public var lowLatencyEnabled: Bool?
     public var spatialAudio: SpatialAudioMode?
     public var dualConnectionEnabled: Bool?
+    /// In-memory only: never logged, never persisted, never sent to phone.
+    public var dualDevices: [DualDeviceEntry] = []
+    public var gestures: [GestureRecord] = []
     public var wearing: WearStatus?
 
     public init() {}

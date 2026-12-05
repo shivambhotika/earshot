@@ -234,4 +234,111 @@ final class NothingProtocolTests: XCTestCase {
         XCTAssertEqual(candidates.first?.changingByteIndices, [0, 1])
         XCTAssertEqual(candidates.first?.confidence ?? 0, 1.0, accuracy: 0.001)
     }
+
+    func testCitedCustomEQDualListAndGestureFixtures() {
+        // 1. Real 0x4044 Custom EQ fixture per yashraut362/nothing-x-mac/web/core/commands.js:decodeCustomEq
+        // [count=3, totalGain=-3.0f, (type=1 Peak mid=+1.0, freq=980, q=0.7), (type=2 HighShelf treble=-2.0, freq=6900, q=1.0), (type=0 LowShelf bass=+3.0, freq=140, q=0.8), 9 zero bytes]
+        func f32(_ v: Float) -> [UInt8] {
+            let b = v.bitPattern
+            return [UInt8(b & 0xFF), UInt8((b >> 8) & 0xFF), UInt8((b >> 16) & 0xFF), UInt8((b >> 24) & 0xFF)]
+        }
+        var eqFixture: [UInt8] = [3] + f32(-3.0)
+        eqFixture += [1] + f32(1.0) + f32(980.0) + f32(0.7)
+        eqFixture += [2] + f32(-2.0) + f32(6900.0) + f32(1.0)
+        eqFixture += [0] + f32(3.0) + f32(140.0) + f32(0.8)
+        eqFixture += Array(repeating: 0, count: 9)
+        let decodedEQ = NothingCodec.decodeCustomEQ(eqFixture)
+        XCTAssertEqual(decodedEQ.bass, 3)
+        XCTAssertEqual(decodedEQ.mid, 1)
+        XCTAssertEqual(decodedEQ.treble, -2)
+        // Verify encoder produces exact same byte sequence
+        XCTAssertEqual(NothingCodec.encodeCustomEQ(CustomEQBands(bass: 3, mid: 1, treble: -2), trebleHz: 6900), eqFixture)
+
+        // 2. Real 0x4028 Dual List fixture per commands.js:decodeDualList
+        let name1 = Array("MacBook".utf8)
+        let name2 = Array("Phone".utf8)
+        let dualFixture: [UInt8] =
+            [0x00, 0x00, 2]
+            + [0x11, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0x01, UInt8(name1.count)] + name1
+            + [0x01, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, UInt8(name2.count)] + name2
+        let devices = NothingCodec.decodeDualList(dualFixture)
+        XCTAssertEqual(devices.count, 2)
+        XCTAssertEqual(devices[0], DualDeviceEntry(mac: "AA-BB-CC-DD-EE-01", name: "MacBook", isSelf: true, isConnected: true))
+        XCTAssertEqual(devices[1], DualDeviceEntry(mac: "11-22-33-44-55-66", name: "Phone", isSelf: false, isConnected: true))
+        XCTAssertEqual(NothingCodec.encodeDualConnect(mac: "11-22-33-44-55-66", connect: false), [0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66])
+
+        // 3. Real 0x4018 Gestures fixture per commands.js:decodeGestures & encodeGesture
+        let gestureFixture: [UInt8] = [2, 0x02, 0x01, 0x02, 0x09, 0x03, 0x01, 0x07, 0x16]
+        let gestures = NothingCodec.decodeGestures(gestureFixture)
+        XCTAssertEqual(gestures.count, 2)
+        XCTAssertEqual(gestures[0].sideLabel, "LEFT")
+        XCTAssertEqual(gestures[0].typeLabel, "Double Tap")
+        XCTAssertEqual(gestures[0].actionLabel, "Skip Forward")
+        XCTAssertEqual(gestures[1].actionLabel, "Noise Control")
+        XCTAssertEqual(NothingCodec.encodeGesture(device: 2, type: 2, action: 9), [0x01, 0x02, 0x01, 0x02, 0x09])
+    }
+
+    func testEQShareCodecFuzzAndThrottler() {
+        // Round-trip + clamping + control char stripping
+        let encoded = EQShareCodec.encode(bass: 10, mid: -9, treble: 2, name: "Voice\u{0007} Boost")
+        XCTAssertEqual(encoded, "np-eq:1:6,-6,2:Voice Boost")
+        let decoded = EQShareCodec.decode(encoded)
+        XCTAssertEqual(decoded?.bass, 6)
+        XCTAssertEqual(decoded?.mid, -6)
+        XCTAssertEqual(decoded?.treble, 2)
+        XCTAssertEqual(decoded?.name, "Voice Boost")
+        XCTAssertNil(EQShareCodec.decode("not-an-eq-code"))
+        XCTAssertNil(EQShareCodec.decode("np-eq:1:1.5,0,0:Float"))
+
+        // 1,000 random fuzz strings: zero crashes, any decoded value strictly in [-6, 6] & name <= 24 printable chars
+        var rng = SystemRandomNumberGenerator()
+        let alphabet = Array("np-eq:1:,-0123456789abcXYZ\n\t\r\u{0000}!@#")
+        for _ in 0..<1000 {
+            let len = Int.random(in: 0...48, using: &rng)
+            let s = String((0..<len).map { _ in alphabet[Int.random(in: 0..<alphabet.count, using: &rng)] })
+            if let parsed = EQShareCodec.decode(s) {
+                XCTAssert((-6...6).contains(parsed.bass))
+                XCTAssert((-6...6).contains(parsed.mid))
+                XCTAssert((-6...6).contains(parsed.treble))
+                XCTAssertLessThanOrEqual(parsed.name.count, 24)
+            }
+        }
+
+        // Pure 300ms throttle coalescing
+        var throttler = EQWriteThrottler(minInterval: 0.3)
+        let t0 = Date(timeIntervalSince1970: 1000)
+        XCTAssertEqual(throttler.submit(CustomEQBands(bass: 1, mid: 0, treble: 0), at: t0)?.bass, 1)
+        XCTAssertNil(throttler.submit(CustomEQBands(bass: 2, mid: 0, treble: 0), at: t0.addingTimeInterval(0.1)))
+        XCTAssertNil(throttler.submit(CustomEQBands(bass: 3, mid: 0, treble: 0), at: t0.addingTimeInterval(0.2)))
+        XCTAssertEqual(throttler.flushPending(at: t0.addingTimeInterval(0.35))?.bass, 3)
+        XCTAssertNil(throttler.flushPending(at: t0.addingTimeInterval(0.4)))
+    }
+
+    func testMockTransportDualListGesturesAndCustomEQSync() {
+        let mock = MockNothingTransport(deviceName: "CMF Buds")
+        let client = NothingDeviceClient(transport: mock)
+        let synced = expectation(description: "full sync")
+        var fulfilled = false
+        client.onStateChange = { state in
+            if !fulfilled, state.isConnected, !state.dualDevices.isEmpty, !state.gestures.isEmpty {
+                fulfilled = true
+                synced.fulfill()
+            }
+        }
+        client.start()
+        wait(for: [synced], timeout: 2.0)
+        XCTAssertEqual(client.state.dualDevices.count, 3)
+        XCTAssertTrue(client.state.dualDevices.contains(where: { $0.isSelf }))
+        XCTAssertEqual(client.state.gestures.count, 6)
+        // Refusing to disconnect self
+        client.setDualDeviceConnected(mac: "AA-BB-CC-DD-EE-01", connect: false)
+        // gestureWriteVerified is false by default -> setGesture sends nothing
+        let before = mock.sentFrames.count
+        client.setGesture(device: 2, type: 2, action: 1)
+        let drain = expectation(description: "drain")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { drain.fulfill() }
+        wait(for: [drain], timeout: 1.0)
+        XCTAssertEqual(mock.sentFrames.count, before)
+        client.stop()
+    }
 }

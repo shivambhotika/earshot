@@ -52,6 +52,8 @@ public enum NothingResponse {
     public static let dualEnable: Set<UInt16> = [0x4027]
     public static let dualList: Set<UInt16> = [0x4028]
     public static let dualDeviceEvent: Set<UInt16> = [0xE00E]
+    /// Cited from `yashraut362/nothing-x-mac/web/core/commands.js` (Response.GESTURES = 0x4018).
+    public static let gestures: Set<UInt16> = [0x4018]
     /// Intentionally EMPTY until verified via listen-only hardware capture (see docs/WEAR_STATUS_CAPTURE.md).
     public static let wearStatus: Set<UInt16> = []
 }

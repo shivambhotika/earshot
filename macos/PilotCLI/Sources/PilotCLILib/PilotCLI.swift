@@ -5,6 +5,7 @@ import AgentBridge
 
 public enum PilotCommand: Equatable, Sendable {
     case help
+    case version
     case status
     case run(name: String?, notifyAfterSec: Double, command: [String])
     case notify(text: String, level: String)
@@ -36,6 +37,8 @@ public enum PilotCLIParser {
         switch sub {
         case "-h", "--help", "help":
             return .help
+        case "-v", "--version", "version":
+            return .version
         case "status":
             return .status
         case "mute":
@@ -301,6 +304,10 @@ public enum PilotCLIRunner {
         switch cmd {
         case .help:
             print(helpText)
+            return 0
+
+        case .version:
+            print("0.2.0")
             return 0
 
         case .invalid(let msg):

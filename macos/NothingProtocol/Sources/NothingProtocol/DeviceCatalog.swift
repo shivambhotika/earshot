@@ -116,6 +116,14 @@ public struct DeviceCapabilities: Equatable, Sendable {
     public let controlStyle: HardwareControlStyle
     /// Strictly `false` until unsolicited wear-status frames are verified on real hardware.
     public let wearStatusVerified: Bool
+    /// Cited from `yashraut362/nothing-x-mac/web/core/commands.js:decodeDualList` (default `false`).
+    public let dualListVerified: Bool
+    /// Cited from `yashraut362/nothing-x-mac/web/core/commands.js:encodeDualConnect` (default `false`).
+    public let dualConnectVerified: Bool
+    /// Cited from `yashraut362/nothing-x-mac/web/core/commands.js:decodeGestures` (default `false`).
+    public let gestureReadVerified: Bool
+    /// Cited from `yashraut362/nothing-x-mac/web/core/commands.js:encodeGesture` (default `false` — read-only until verified per model).
+    public let gestureWriteVerified: Bool
 
     public init(
         modelName: String,
@@ -133,7 +141,11 @@ public struct DeviceCapabilities: Equatable, Sendable {
         dualConnection: DualConnectionSupport,
         hasSmartDial: Bool = false,
         controlStyle: HardwareControlStyle? = nil,
-        wearStatusVerified: Bool = false
+        wearStatusVerified: Bool = false,
+        dualListVerified: Bool = false,
+        dualConnectVerified: Bool = false,
+        gestureReadVerified: Bool = false,
+        gestureWriteVerified: Bool = false
     ) {
         self.modelName = modelName
         self.brand = brand
@@ -150,6 +162,10 @@ public struct DeviceCapabilities: Equatable, Sendable {
         self.dualConnection = dualConnection
         self.hasSmartDial = hasSmartDial
         self.wearStatusVerified = wearStatusVerified
+        self.dualListVerified = dualListVerified
+        self.dualConnectVerified = dualConnectVerified
+        self.gestureReadVerified = gestureReadVerified
+        self.gestureWriteVerified = gestureWriteVerified
         if let controlStyle {
             self.controlStyle = controlStyle
         } else if ringStyle == .headphone {
@@ -319,14 +335,16 @@ public enum DeviceCatalog {
             modelName: "CMF Buds 2 Plus", brand: .cmf,
             supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
             bassSteps: 5, supportsInEarDetection: true, ringStyle: .buds,
-            eq: eqProfile("cmfNoDirac", trebleHz: 6900), spatialModes: [.off, .fixed], dualConnection: .supported
+            eq: eqProfile("cmfNoDirac", trebleHz: 6900), spatialModes: [.off, .fixed], dualConnection: .supported,
+            dualListVerified: true, dualConnectVerified: true, gestureReadVerified: true
         ),
         DeviceCapabilities(
             modelName: "CMF Buds Pro 2", brand: .cmf,
             supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
             bassSteps: 5, supportsInEarDetection: true, ringStyle: .buds,
             eq: eqProfile("cmf", trebleHz: 6900), spatialModes: [.off, .fixed], dualConnection: .supportedWithRestart,
-            hasSmartDial: true
+            hasSmartDial: true,
+            dualListVerified: true, dualConnectVerified: true, gestureReadVerified: true
         ),
         DeviceCapabilities(
             modelName: "CMF Clip Pro", brand: .cmf,
@@ -351,13 +369,15 @@ public enum DeviceCatalog {
             modelName: "CMF Buds 2", brand: .cmf,
             supportsANC: true, supportsTransparency: true, ancStrengths: [.low, .mid, .high], supportsAdaptiveANC: true,
             bassSteps: 5, supportsInEarDetection: true, ringStyle: .buds,
-            eq: eqProfile("cmf", trebleHz: 6900), spatialModes: [.off, .fixed], dualConnection: .supported
+            eq: eqProfile("cmf", trebleHz: 6900), spatialModes: [.off, .fixed], dualConnection: .supported,
+            dualListVerified: true, dualConnectVerified: true, gestureReadVerified: true
         ),
         DeviceCapabilities(
             modelName: "CMF Buds", brand: .cmf,
             supportsANC: true, supportsTransparency: true, ancStrengths: [], supportsAdaptiveANC: false,
             bassSteps: 5, supportsInEarDetection: true, ringStyle: .buds,
-            eq: eqProfile("cmf", trebleHz: 6900), dualConnection: .supportedWithRestart
+            eq: eqProfile("cmf", trebleHz: 6900), dualConnection: .supportedWithRestart,
+            dualListVerified: true, dualConnectVerified: true, gestureReadVerified: true
         ),
         DeviceCapabilities(
             modelName: "Buds Pro", brand: .cmf,

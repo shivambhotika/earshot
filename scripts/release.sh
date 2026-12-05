@@ -4,8 +4,12 @@
 set -euo pipefail
 
 VERSION="${1:-}"
-if [ -z "$VERSION" ]; then
-  echo "Usage: ./scripts/release.sh <version>   (e.g. ./scripts/release.sh 0.1.0)" >&2
+ALLOW_ADHOC="false"
+for arg in "$@"; do
+  if [ "$arg" = "--allow-adhoc" ]; then ALLOW_ADHOC="true"; fi
+done
+if [ -z "$VERSION" ] || [ "$VERSION" = "--allow-adhoc" ]; then
+  echo "Usage: ./scripts/release.sh <version> [--allow-adhoc]   (e.g. ./scripts/release.sh 0.2.0)" >&2
   exit 1
 fi
 
@@ -16,6 +20,14 @@ REPO="${NP_GITHUB_REPO:-nothing-pilot}"
 OUT_DIR="$REPO_ROOT/dist/release-${VERSION}"
 mkdir -p "$OUT_DIR"
 
+# 0. Require stable Mac signing identity unless --allow-adhoc is passed
+if [ -z "${NP_SIGN_IDENTITY:-}" ] && [ "$ALLOW_ADHOC" != "true" ]; then
+  echo "ERROR: NP_SIGN_IDENTITY is not set." >&2
+  echo "  Ad-hoc signatures force macOS to re-prompt for Bluetooth/Mic/Speech on every update." >&2
+  echo "  See docs/RELEASING.md to create a reusable certificate, or pass --allow-adhoc for local test builds." >&2
+  exit 1
+fi
+
 echo "────────────────────────────────────────────────────────"
 echo "  NOTHING PILOT // PACKAGING RELEASE v${VERSION}"
 echo "────────────────────────────────────────────────────────"
@@ -24,6 +36,25 @@ echo "────────────────────────�
 export PATH="/opt/homebrew/opt/openjdk@17/bin:$PATH"
 "$REPO_ROOT/mobile/android/build-apk.sh"
 APK_SRC="$(ls -1 "$REPO_ROOT"/mobile/android/dist/NothingPilot-*.apk 2>/dev/null | head -n 1 || echo "$REPO_ROOT/mobile/android/dist/NothingPilot.apk")"
+
+# 1b. Enforce pinned APK signing certificate (guarantees in-place Android upgrades from v0.1.0)
+PINS_FILE="$SCRIPT_DIR/release-pins.txt"
+if [ -f "$PINS_FILE" ]; then
+  EXPECTED_CERT_SHA="$(sed -n 's/^APK_CERT_SHA256=//p' "$PINS_FILE" | head -n 1 | tr -d '[:space:]')"
+  if [ -n "$EXPECTED_CERT_SHA" ]; then
+    APKSIGNER="$(find "${ANDROID_HOME:-$HOME/Library/Android/sdk}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)"
+    ACTUAL_CERT_SHA="$("$APKSIGNER" verify --print-certs "$APK_SRC" | sed -n 's/.*SHA-256 digest: //p' | head -n 1 | tr -d '[:space:]')"
+    if [ "$ACTUAL_CERT_SHA" != "$EXPECTED_CERT_SHA" ]; then
+      echo "ERROR: APK signing certificate mismatch!" >&2
+      echo "  Pinned: $EXPECTED_CERT_SHA" >&2
+      echo "  Actual: $ACTUAL_CERT_SHA" >&2
+      echo "  Set NP_KEYSTORE & NP_KEYSTORE_PASS to the v0.1.0 release keystore so Android updates don't conflict." >&2
+      exit 1
+    fi
+    echo "✓ APK signing cert matches pinned SHA-256"
+  fi
+fi
+
 APK_OUT="$OUT_DIR/NothingPilot-${VERSION}.apk"
 cp "$APK_SRC" "$APK_OUT"
 

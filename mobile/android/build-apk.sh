@@ -19,13 +19,28 @@ rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR/classes" "$BUILD_DIR/dex" "$DIST_DIR"
 
 # 1. Compile all Java sources -> bytecode (Java 11 target for d8 compatibility)
+CLASSPATH="$PLATFORM"
+EXTRA_JARS=()
+if [ -d "$SCRIPT_DIR/libs" ]; then
+  for jar in "$SCRIPT_DIR"/libs/*.jar; do
+    if [ -f "$jar" ]; then
+      CLASSPATH="$CLASSPATH:$jar"
+      EXTRA_JARS+=("$jar")
+    fi
+  done
+fi
+
 javac -source 11 -target 11 \
-  -classpath "$PLATFORM" \
+  -classpath "$CLASSPATH" \
   -d "$BUILD_DIR/classes" \
   "$SCRIPT_DIR"/src/com/nothingpilot/mobile/*.java
 
 # 2. Convert bytecode -> Android DEX (space-safe paths!)
-(cd "$BUILD_DIR/classes" && "$BUILD_TOOLS/d8" --lib "$PLATFORM" --output "$BUILD_DIR/dex" com/nothingpilot/mobile/*.class)
+if [ "${#EXTRA_JARS[@]}" -gt 0 ]; then
+  (cd "$BUILD_DIR/classes" && "$BUILD_TOOLS/d8" --lib "$PLATFORM" --output "$BUILD_DIR/dex" com/nothingpilot/mobile/*.class "${EXTRA_JARS[@]}")
+else
+  (cd "$BUILD_DIR/classes" && "$BUILD_TOOLS/d8" --lib "$PLATFORM" --output "$BUILD_DIR/dex" com/nothingpilot/mobile/*.class)
+fi
 
 # 3. Compile resources (Ear Prompt launcher icons) and package them with the manifest
 "$BUILD_TOOLS/aapt2" compile --dir "$SCRIPT_DIR/res" -o "$BUILD_DIR/res.zip"
@@ -71,6 +86,7 @@ else
   SIGN_ARGS=(--ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android)
 fi
 
+rm -f "$DIST_DIR"/NothingPilot-*.apk
 VERSIONED_APK="$DIST_DIR/NothingPilot-${VERSION_NAME}.apk"
 LEGACY_APK="$DIST_DIR/NothingPilot.apk"
 

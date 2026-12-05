@@ -254,7 +254,21 @@ public final class MockNothingTransport: NothingTransport {
     private var currentInEar = true
     private var currentLowLatency = false
     private var currentPreset: UInt8 = 0
+    private var currentCustomEQ = CustomEQBands(bass: 1, mid: 0, treble: 2)
     private var currentDual = true
+    private var currentDualDevices: [DualDeviceEntry] = [
+        DualDeviceEntry(mac: "AA-BB-CC-DD-EE-01", name: "MacBook Pro", isSelf: true, isConnected: true),
+        DualDeviceEntry(mac: "AA-BB-CC-DD-EE-02", name: "Nothing Phone (2a)", isSelf: false, isConnected: true),
+        DualDeviceEntry(mac: "AA-BB-CC-DD-EE-03", name: "iPad Air", isSelf: false, isConnected: false),
+    ]
+    private var currentGestures: [GestureRecord] = [
+        GestureRecord(device: 2, button: 1, type: 2, action: 9),
+        GestureRecord(device: 2, button: 1, type: 3, action: 8),
+        GestureRecord(device: 2, button: 1, type: 7, action: 22),
+        GestureRecord(device: 3, button: 1, type: 2, action: 2),
+        GestureRecord(device: 3, button: 1, type: 3, action: 8),
+        GestureRecord(device: 3, button: 1, type: 7, action: 22),
+    ]
 
     public init(deviceName: String = "CMF Buds", address: String = "AA-BB-CC-DD-EE-FF") {
         self.deviceName = deviceName
@@ -331,6 +345,49 @@ public final class MockNothingTransport: NothingTransport {
         case .setDualEnable:
             currentDual = NothingCodec.decodeDualEnable(frame.payload)
             reply(command: 0x4027, payload: frame.payload, opID: frame.operationID)
+        case .getCustomEQ:
+            reply(command: 0x4044, payload: NothingCodec.encodeCustomEQ(currentCustomEQ, trebleHz: 6900), opID: frame.operationID)
+        case .setCustomEQ:
+            currentCustomEQ = NothingCodec.decodeCustomEQ(frame.payload)
+            reply(command: 0x4044, payload: NothingCodec.encodeCustomEQ(currentCustomEQ, trebleHz: 6900), opID: frame.operationID)
+        case .getDualList:
+            var payload: [UInt8] = [0x00, 0x00, UInt8(currentDualDevices.count)]
+            for dev in currentDualDevices {
+                let flags: UInt8 = (dev.isSelf ? 0x10 : 0x00) | (dev.isConnected ? 0x01 : 0x00)
+                payload.append(flags)
+                let macBytes = dev.mac.split(separator: "-").compactMap { UInt8($0, radix: 16) }
+                payload.append(contentsOf: macBytes.count == 6 ? macBytes : [0, 0, 0, 0, 0, 0])
+                let nameBytes = Array(dev.name.utf8)
+                payload.append(UInt8(nameBytes.count & 0x7F))
+                payload.append(contentsOf: nameBytes)
+            }
+            reply(command: 0x4028, payload: payload, opID: frame.operationID)
+        case .setDualConnect:
+            if let ev = NothingCodec.decodeDualDeviceEvent(frame.payload),
+               let idx = currentDualDevices.firstIndex(where: { $0.mac == ev.mac && !$0.isSelf }) {
+                currentDualDevices[idx].isConnected = ev.isConnected
+                reply(command: 0xE00E, payload: frame.payload, opID: frame.operationID)
+            }
+        case .getGestures:
+            var payload: [UInt8] = [UInt8(currentGestures.count)]
+            for g in currentGestures {
+                payload.append(contentsOf: [g.device, g.button, g.type, g.action])
+            }
+            reply(command: 0x4018, payload: payload, opID: frame.operationID)
+        case .setGesture:
+            if frame.payload.count >= 5 {
+                let updated = GestureRecord(device: frame.payload[1], button: frame.payload[2], type: frame.payload[3], action: frame.payload[4])
+                if let idx = currentGestures.firstIndex(where: { $0.device == updated.device && $0.type == updated.type }) {
+                    currentGestures[idx] = updated
+                } else {
+                    currentGestures.append(updated)
+                }
+                var payload: [UInt8] = [UInt8(currentGestures.count)]
+                for g in currentGestures {
+                    payload.append(contentsOf: [g.device, g.button, g.type, g.action])
+                }
+                reply(command: 0x4018, payload: payload, opID: frame.operationID)
+            }
         default:
             break
         }
