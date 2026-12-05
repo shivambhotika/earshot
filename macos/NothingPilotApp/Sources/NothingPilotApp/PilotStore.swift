@@ -126,14 +126,16 @@ public final class PilotStore {
     public var activePinchApprovalID: String?
     public var statusMessage: String = "[READY]"
 
-    // Desktop & Audio UX settings
-    public var micLockEnabled = true {
+    // Desktop & Audio UX settings (0.2.4: off by default — Non-Intrusive Defaults)
+    public var micLockEnabled = false {
         didSet {
             micLock.isEnabled = micLockEnabled
             UserDefaults.standard.set(micLockEnabled, forKey: "np_miclock")
+            UserDefaults.standard.set(true, forKey: "np_miclock_userset")
         }
     }
     public var lockedMicName: String { micLock.lockedMicName ?? "MacBook Mic" }
+    public var micOverrideChipText: String? = nil
 
     // Audio / Agent UX settings
     public var audioMode: EarbudAudioMode = .fullTTS {
@@ -142,9 +144,46 @@ public final class PilotStore {
     public var spatialEarconsEnabled = true {
         didSet { UserDefaults.standard.set(spatialEarconsEnabled, forKey: "np_spatial_earcons") }
     }
-    public var physicalANCTapEnabled = true {
-        didSet { UserDefaults.standard.set(physicalANCTapEnabled, forKey: "np_anc_tap") }
+    public var physicalANCTapEnabled = false {
+        didSet {
+            UserDefaults.standard.set(physicalANCTapEnabled, forKey: "np_anc_tap")
+            UserDefaults.standard.set(true, forKey: "np_anctap_userset")
+        }
     }
+    public var doneSoundMode: DoneSoundMode = .longTasksOnly {
+        didSet {
+            UserDefaults.standard.set(doneSoundMode.rawValue, forKey: "np_done_sound_mode")
+            UserDefaults.standard.set(true, forKey: "np_donesound_userset")
+        }
+    }
+    public var mutedSessionIDs: Set<String> = []
+    public var doneCoalesceText: String? = nil
+    private var doneSoundPolicy = DoneSoundPolicy()
+    private var lastShoulderTapAt: Date? = nil
+
+    // 0.2.4 Tester #3, #6, S2, S6, S8, S9, Part 2.2-2.4 state
+    public var defaultsMigrationNotice: String? = nil
+    public var watchNonCLIClaudeApps: Bool = false {
+        didSet {
+            UserDefaults.standard.set(watchNonCLIClaudeApps, forKey: "np_watch_noncli_claude")
+            agentServer.setAllowOtherClaudeApps(watchNonCLIClaudeApps)
+        }
+    }
+    public var kokoroFallbackNotice: String? = nil
+    public var kokoroStatus: KokoroStatus = .runtimeNotSetUp
+    public var legacyV1ClientWarning: String? = nil
+    public var pendingIncomingHandoff: IncomingHandoffItem? = nil
+    public var pairedDevices: [PairedDeviceRecord] = []
+    public var updateChannel: String = "stable" {
+        didSet { UserDefaults.standard.set(updateChannel, forKey: "np_update_channel") }
+    }
+    public var tailscaleMagicDNS: String? = nil
+    public var networkTrustInfo: NetworkTrustManager.NetworkInfo = NetworkTrustManager.NetworkInfo(
+        fingerprint: "", gatewayIP: nil, gatewayMAC: nil, subnet: nil, trust: .public
+    )
+    public var advertiseOnCurrentNetwork: Bool = false
+    private let networkTrustManager = NetworkTrustManager()
+    private var lastConnectedBudsAddress: String? = nil
     public var forcePhoneMode = false {
         didSet { UserDefaults.standard.set(forcePhoneMode, forKey: "np_force_phone") }
     }
@@ -326,10 +365,10 @@ public final class PilotStore {
     public let media = MediaControlManager()
 
     internal var client: NothingDeviceClient
-    private let micLock = MicLockManager()
+    internal let micLock = MicLockManager()
     internal let agentServer: AgentBridgeServer
     private let earcons = SpatialEarconEngine()
-    private let tts = LocalTTSEngine()
+    internal let tts = LocalTTSEngine()
     private let pinch = PinchApprovalController()
     private let voiceListener = LiveVoiceListener()
     private var presenceTimer: Timer?
@@ -353,10 +392,31 @@ public final class PilotStore {
             self.appearanceMode = defaults.bool(forKey: "np_dark") ? .dark : .light
         }
         if defaults.object(forKey: "np_autohide") != nil { self.autoHideNotch = defaults.bool(forKey: "np_autohide") }
+
+        // Phase 0 migration (0.2.4): existing installs that never explicitly set micLock / ancTap / doneSound
+        // get migrated to the new non-intrusive defaults with a one-time notice.
+        let hadPriorInstall = defaults.object(forKey: "np_guard") != nil || defaults.object(forKey: "np_audio_mode") != nil
+        if !defaults.bool(forKey: "np_v024_defaults_migrated") {
+            defaults.set(true, forKey: "np_v024_defaults_migrated")
+            if hadPriorInstall {
+                if !defaults.bool(forKey: "np_miclock_userset") { defaults.set(false, forKey: "np_miclock") }
+                if !defaults.bool(forKey: "np_anctap_userset") { defaults.set(false, forKey: "np_anc_tap") }
+                if !defaults.bool(forKey: "np_donesound_userset") { defaults.set(DoneSoundMode.longTasksOnly.rawValue, forKey: "np_done_sound_mode") }
+                self.defaultsMigrationNotice = "[UPDATED] Mic lock, shoulder tap and per-turn sounds are now off by default. Turn them back on in Settings."
+            }
+        }
+
         if defaults.object(forKey: "np_miclock") != nil { self.micLockEnabled = defaults.bool(forKey: "np_miclock") }
         if defaults.object(forKey: "np_earbuds_only") != nil { self.onlySpeakInEarbuds = defaults.bool(forKey: "np_earbuds_only") }
         if defaults.object(forKey: "np_spatial_earcons") != nil { self.spatialEarconsEnabled = defaults.bool(forKey: "np_spatial_earcons") }
         if defaults.object(forKey: "np_anc_tap") != nil { self.physicalANCTapEnabled = defaults.bool(forKey: "np_anc_tap") }
+        if let rawDone = defaults.string(forKey: "np_done_sound_mode"), let parsedDone = DoneSoundMode(rawValue: rawDone) {
+            self.doneSoundMode = parsedDone
+        }
+        self.watchNonCLIClaudeApps = defaults.bool(forKey: "np_watch_noncli_claude")
+        if let ch = defaults.string(forKey: "np_update_channel"), (ch == "stable" || ch == "beta") {
+            self.updateChannel = ch
+        }
         if defaults.object(forKey: "np_force_phone") != nil { self.forcePhoneMode = defaults.bool(forKey: "np_force_phone") }
         if let rawAudio = defaults.string(forKey: "np_audio_mode") {
             if let parsed = EarbudAudioMode(rawValue: rawAudio) {
@@ -449,11 +509,37 @@ public final class PilotStore {
             calendarMonitor.refreshEvents()
         }
 
+        micLock.onMicOverridden = { [weak self] newMic, _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.micOverrideChipText = "MIC → \(newMic.uppercased()) (BUDS STAY HI-FI)"
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+                    self?.micOverrideChipText = nil
+                }
+            }
+        }
+        tts.onKokoroFallback = { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.kokoroFallbackNotice = "[KOKORO UNAVAILABLE — USING MAC VOICE]"
+                self.kokoroStatus = self.tts.currentKokoroStatus()
+            }
+        }
+        kokoroStatus = tts.currentKokoroStatus()
+        agentServer.setAllowOtherClaudeApps(watchNonCLIClaudeApps)
+        agentServer.endpointsProvider = { [weak self] in
+            guard let self else { return [] }
+            return DispatchQueue.main.sync { self.currentBridgeEndpoints() }
+        }
+        pairedDevices = agentServer.listPairedDevices()
+
+        micLock.isEnabled = micLockEnabled
         micLock.start()
         client.start()
         media.start()
         agentServer.setGuardMode(guardMode)
         refreshSystemDiscovery()
+        refreshNetworkTrustAndEndpoints()
 
         do {
             try agentServer.start()
@@ -495,7 +581,8 @@ public final class PilotStore {
                     isInMeeting: self.meetingMode.isQuiet,
                     manualAwayOverride: self.forcePhoneMode,
                     awayAfterMinutes: self.awayAfterMinutes,
-                    phoneSeenRecently: phoneSeenRecently
+                    phoneSeenRecently: phoneSeenRecently,
+                    phoneOnLocalLAN: self.agentServer.currentPhoneOnLocalLAN
                 ))
                 self.presenceReason = decision.reason
                 if decision.state != self.presenceState {
@@ -521,18 +608,23 @@ public final class PilotStore {
                 self?.media.updatePhoneMedia(payload)
             }
         }
-        agentServer.handoffReceivedHandler = { [weak self] item in
+        // S6: NEVER auto-write NSPasteboard from incoming phone handoff!
+        // Show an explicit notch card with COPY / DISMISS instead.
+        agentServer.handoffReceivedHandler = { [weak self] payload in
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(item.text, forType: .string)
+                let item = IncomingHandoffItem(text: payload.text, from: payload.from)
+                self.pendingIncomingHandoff = item
                 self.lastHandoffPreview = String(item.text.prefix(80))
-                self.statusMessage = "[HANDOFF COPIED]"
+                self.statusMessage = item.looksLikeCommand
+                    ? "[HANDOFF — CHECK COMMAND]"
+                    : "[HANDOFF READY]"
             }
         }
         pathMonitor.pathUpdateHandler = { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.refreshLANAddress()
+                self?.refreshNetworkTrustAndEndpoints()
             }
         }
         pathMonitor.start(queue: pathMonitorQueue)
@@ -1234,6 +1326,16 @@ public final class PilotStore {
                 self.deviceState = newState
                 self.agentServer.setApproveGesturePhrase(self.controlStyle.approveGestureLabel)
 
+                if case .connected(_, let addr) = newState.connection {
+                    if newlyConnected || self.lastConnectedBudsAddress != addr {
+                        self.lastConnectedBudsAddress = addr
+                        self.micLock.notifyNothingBudsConnected(bluetoothAddress: addr)
+                    }
+                } else if newlyDisconnected {
+                    self.micLock.notifyNothingBudsDisconnected(bluetoothAddress: self.lastConnectedBudsAddress)
+                    self.lastConnectedBudsAddress = nil
+                }
+
                 if !newState.isConnected {
                     self.stopAllRinging(sendOffToDevice: false)
                 }
@@ -1413,6 +1515,7 @@ public final class PilotStore {
                     self.handleIncomingApproval(approval)
                     self.refreshPinnedApprovalTimestamp()
                 case .phoneConnected(let info):
+                    self.pairedDevices = self.agentServer.listPairedDevices()
                     if !self.hasEverPairedPhone {
                         self.hasEverPairedPhone = true
                         UserDefaults.standard.set(true, forKey: "np_ever_paired_phone")
@@ -1442,7 +1545,22 @@ public final class PilotStore {
                     if self.meetingMode.isQuiet {
                         self.completedDuringMeetingCount += 1
                     }
-                    if self.canPlayEarbudAudio && !self.meetingMode.isQuiet && self.presenceState == .atDesk && self.audioMode != .silent {
+                    // Tester Fix #4: DoneSoundPolicy (default .longTasksOnly, 30s coalesce, per-session mute)
+                    let sessionKey = "\(agent)-\(repo)"
+                    self.doneSoundPolicy.mutedSessionIDs = self.mutedSessionIDs
+                    let doneDecision = self.doneSoundPolicy.evaluate(
+                        mode: self.doneSoundMode,
+                        sessionID: sessionKey,
+                        turnDurationSeconds: duration,
+                        frontmostAppOwnsSession: false
+                    )
+                    if doneDecision.coalescedCount > 1 {
+                        self.doneCoalesceText = "\(doneDecision.coalescedCount) DONE"
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak self] in
+                            self?.doneCoalesceText = nil
+                        }
+                    }
+                    if doneDecision.shouldPlaySound && self.canPlayEarbudAudio && !self.meetingMode.isQuiet && self.presenceState == .atDesk && self.audioMode != .silent {
                         if self.spatialEarconsEnabled { self.earcons.play(.agentDoneLeft) }
                         if self.audioMode == .fullTTS,
                            let speech = DurationFormatter.formatCompletionSpeech(agentName: agent, repoName: repo, durationSeconds: duration) {
@@ -1481,6 +1599,12 @@ public final class PilotStore {
                             self.tts.speakNow(text, interrupt: false)
                         }
                     }
+                case .legacyV1ClientConnected(let clientVer):
+                    self.legacyV1ClientWarning = "[PHONE APP OUT OF DATE (\(clientVer)) — UPDATE IT FOR ENCRYPTION]"
+                case .handoffReceived(let item):
+                    self.pendingIncomingHandoff = item
+                    self.lastHandoffPreview = String(item.text.prefix(80))
+                    self.statusMessage = item.looksLikeCommand ? "[HANDOFF — CHECK COMMAND]" : "[HANDOFF READY]"
                 }
             }
         }
@@ -1520,10 +1644,19 @@ public final class PilotStore {
             if spatialEarconsEnabled {
                 earcons.play(isHighRisk ? .riskCenter : .approvalRight)
             }
-            if physicalANCTapEnabled && deviceState.isConnected {
-                // Suppress AutoANCPolicy during the 1.5-2.0s Shoulder Tap pulse so it is never mistaken for a manual override
+            // Tester Fix #5: Shoulder Tap only on Elevated/Critical, only when already in ANC, max 1 per 2 min, off by default
+            let isCurrentlyANC = (deviceState.noiseControl?.mode == .anc)
+            if deviceState.isConnected && ShoulderTapPolicy.shouldPulse(
+                isEnabled: physicalANCTapEnabled,
+                isHighRisk: isHighRisk,
+                isCallActive: isInCall,
+                isMeetingQuiet: meetingMode.isQuiet,
+                currentModeIsANC: isCurrentlyANC,
+                lastPulseAt: lastShoulderTapAt
+            ) {
+                lastShoulderTapAt = Date()
                 suppressAutoANCUntil = Date().addingTimeInterval(3.5)
-                client.triggerANCTap(duration: isHighRisk ? 2.0 : 1.5)
+                client.triggerANCTap(duration: 2.0)
             }
             if audioMode == .fullTTS {
                 let spoken = (!allowEarbudWindow && media.state.isPlaying && approval.riskTier.allowsPinchApproval)

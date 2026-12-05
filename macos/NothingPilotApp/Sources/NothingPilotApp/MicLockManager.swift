@@ -1,24 +1,52 @@
 import Foundation
 import CoreAudio
+import AudioEngine
 
-/// Prevents macOS from switching the default microphone to Bluetooth HFP (16kHz mono),
-/// which degrades Nothing/CMF earbud output audio quality during calls or voice steering.
+/// Tester Fix #1: Prevents macOS from switching the default microphone to Bluetooth HFP (16kHz mono)
+/// ONLY when:
+/// 1. User explicitly enabled Mic Lock (`isEnabled == true`; defaults to `false`!).
+/// 2. Default input changed within 5 seconds of Nothing/CMF buds connecting (`MicLockPolicy`).
+/// 3. The Bluetooth input device matches the connected Nothing/CMF device's BT address (never generic "buds").
+/// 4. No app currently holds an active input stream (`kAudioDevicePropertyDeviceIsRunningSomewhere == 0`).
+/// 5. User can click UNDO in the 3-second notch chip, which restores the buds mic and pauses until reconnect.
 public final class MicLockManager {
-    public var isEnabled: Bool = true {
-        didSet {
-            if isEnabled { enforcePreferredMic() }
-        }
-    }
+    public var isEnabled: Bool = false
 
     public private(set) var lockedMicName: String?
+    public var onMicOverridden: ((_ newMicName: String, _ overriddenBudsName: String) -> Void)?
+
+    private var connectedBudsAddress: String?
+    private var budsConnectedAt: Date?
+    private var userUndidThisConnection: Bool = false
+    private var lastOverriddenDeviceID: AudioDeviceID?
     private var isListening = false
 
     public init() {}
 
+    public func notifyNothingBudsConnected(bluetoothAddress: String?) {
+        connectedBudsAddress = bluetoothAddress
+        budsConnectedAt = Date()
+        userUndidThisConnection = false
+    }
+
+    public func notifyNothingBudsDisconnected(bluetoothAddress: String?) {
+        connectedBudsAddress = nil
+        budsConnectedAt = nil
+        userUndidThisConnection = false
+    }
+
+    public func undoLastOverride() {
+        userUndidThisConnection = true
+        if let prev = lastOverriddenDeviceID {
+            setDefaultInputDevice(prev)
+            lockedMicName = deviceName(prev)
+            lastOverriddenDeviceID = nil
+        }
+    }
+
     public func start() {
         guard !isListening else { return }
         isListening = true
-        enforcePreferredMic()
 
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultInputDevice,
@@ -44,22 +72,68 @@ public final class MicLockManager {
     }
 
     public func enforcePreferredMic() {
-        guard isEnabled else { return }
         guard let currentID = defaultInputDeviceID() else { return }
         let currentName = deviceName(currentID)
         if !isBluetoothDevice(currentID) {
             lockedMicName = currentName
             return
         }
-        // Only override Bluetooth mic when it's a Nothing or CMF audio device (never hijack AirPods or other headsets!)
-        let lower = currentName.lowercased()
-        let isNothingOrCMF = lower.contains("nothing") || lower.contains("cmf") || lower.contains("ear (") || lower.contains("buds") || lower.contains("neckband")
-        guard isNothingOrCMF else { return }
+
+        let inputAddr = extractBTAddressFromUID(deviceUID(currentID))
+        let sinceConnect = budsConnectedAt.map { Date().timeIntervalSince($0) } ?? 999
+        let inputRunning = isDeviceRunningSomewhere(currentID)
+        guard MicLockPolicy.shouldSwitchToMacMic(
+            isEnabled: isEnabled,
+            connectedNothingBudsAddress: connectedBudsAddress,
+            currentInputAddress: inputAddr,
+            secondsSinceBudsConnected: sinceConnect,
+            budsInputRunningSomewhere: inputRunning,
+            isCallActive: inputRunning,
+            userUndidThisConnection: userUndidThisConnection
+        ) else {
+            return
+        }
 
         if let preferred = findPreferredNonBluetoothInput() {
+            lastOverriddenDeviceID = currentID
             setDefaultInputDevice(preferred)
-            lockedMicName = deviceName(preferred)
+            let newName = deviceName(preferred)
+            lockedMicName = newName
+            onMicOverridden?(newName, currentName)
         }
+    }
+
+    private func extractBTAddressFromUID(_ uid: String?) -> String? {
+        guard let uid else { return nil }
+        // CoreAudio Bluetooth UIDs look like "AA-BB-CC-DD-EE-FF:input" or "aa:bb:cc:dd:ee:ff"
+        let prefix = uid.split(separator: ":").first.map(String.init) ?? uid
+        if let norm = MicLockPolicy.normalizeAddress(prefix) { return norm }
+        return MicLockPolicy.normalizeAddress(uid)
+    }
+
+    private func isDeviceRunningSomewhere(_ deviceID: AudioDeviceID) -> Bool {
+        var running: UInt32 = 0
+        var size = UInt32(MemoryLayout<UInt32>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
+            mScope: kAudioObjectPropertyScopeInput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let status = AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &running)
+        return status == noErr && running != 0
+    }
+
+    private func deviceUID(_ deviceID: AudioDeviceID) -> String? {
+        var uid: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceUID,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let status = AudioObjectGetPropertyData(deviceID, &address, 0, nil, &size, &uid)
+        guard status == noErr, let cfUID = uid?.takeRetainedValue() else { return nil }
+        return cfUID as String
     }
 
     private func defaultInputDeviceID() -> AudioDeviceID? {
@@ -133,7 +207,6 @@ public final class MicLockManager {
 
     private func findPreferredNonBluetoothInput() -> AudioDeviceID? {
         let candidates = allDeviceIDs().filter { hasInputStreams($0) && !isBluetoothDevice($0) }
-        // Prefer USB/External mic first, then Built-in MacBook mic
         if let usb = candidates.first(where: { transportType($0) == kAudioDeviceTransportTypeUSB }) {
             return usb
         }

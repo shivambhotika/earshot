@@ -290,4 +290,65 @@ final class AudioEngineTests: XCTestCase {
         XCTAssertTrue(content.contains("Check retry backoff in Bridge"))
         try? FileManager.default.removeItem(at: tmp)
     }
+
+    func testTesterFixesMicLockDoneSoundShoulderTapAndKokoroDiscovery() {
+        // Tester #1: MicLockPolicy
+        let budsMAC = "AA:BB:CC:DD:EE:FF"
+        XCTAssertTrue(MicLockPolicy.shouldSwitchToMacMic(
+            isEnabled: true, connectedNothingBudsAddress: budsMAC, currentInputAddress: "aa-bb-cc-dd-ee-ff",
+            secondsSinceBudsConnected: 2.0, budsInputRunningSomewhere: false, isCallActive: false, userUndidThisConnection: false
+        ))
+        XCTAssertFalse(MicLockPolicy.shouldSwitchToMacMic(
+            isEnabled: false, connectedNothingBudsAddress: budsMAC, currentInputAddress: budsMAC,
+            secondsSinceBudsConnected: 1.0, budsInputRunningSomewhere: false, isCallActive: false, userUndidThisConnection: false
+        ))
+        XCTAssertFalse(MicLockPolicy.shouldSwitchToMacMic(
+            isEnabled: true, connectedNothingBudsAddress: budsMAC, currentInputAddress: budsMAC,
+            secondsSinceBudsConnected: 30.0, budsInputRunningSomewhere: false, isCallActive: false, userUndidThisConnection: false
+        ))
+        XCTAssertFalse(MicLockPolicy.shouldSwitchToMacMic(
+            isEnabled: true, connectedNothingBudsAddress: budsMAC, currentInputAddress: budsMAC,
+            secondsSinceBudsConnected: 1.0, budsInputRunningSomewhere: true, isCallActive: false, userUndidThisConnection: false
+        ))
+        XCTAssertFalse(MicLockPolicy.shouldSwitchToMacMic(
+            isEnabled: true, connectedNothingBudsAddress: budsMAC, currentInputAddress: budsMAC,
+            secondsSinceBudsConnected: 1.0, budsInputRunningSomewhere: false, isCallActive: true, userUndidThisConnection: false
+        ))
+        XCTAssertFalse(MicLockPolicy.shouldSwitchToMacMic(
+            isEnabled: true, connectedNothingBudsAddress: budsMAC, currentInputAddress: "11:22:33:44:55:66",
+            secondsSinceBudsConnected: 1.0, budsInputRunningSomewhere: false, isCallActive: false, userUndidThisConnection: false
+        ))
+        XCTAssertFalse(MicLockPolicy.shouldSwitchToMacMic(
+            isEnabled: true, connectedNothingBudsAddress: budsMAC, currentInputAddress: budsMAC,
+            secondsSinceBudsConnected: 1.0, budsInputRunningSomewhere: false, isCallActive: false, userUndidThisConnection: true
+        ))
+
+        // Tester #4: DoneSoundPolicy
+        let donePolicy = DoneSoundPolicy()
+        let t0 = Date(timeIntervalSince1970: 1000)
+        XCTAssertFalse(donePolicy.evaluate(mode: .longTasksOnly, sessionID: "s1", turnDurationSeconds: 12, frontmostAppOwnsSession: false, now: t0).shouldPlaySound)
+        XCTAssertTrue(donePolicy.evaluate(mode: .longTasksOnly, sessionID: "s1", turnDurationSeconds: 75, frontmostAppOwnsSession: false, now: t0).shouldPlaySound)
+        let c2 = donePolicy.evaluate(mode: .everyTurn, sessionID: "s2", turnDurationSeconds: 5, frontmostAppOwnsSession: false, now: t0.addingTimeInterval(10))
+        XCTAssertFalse(c2.shouldPlaySound)
+        XCTAssertEqual(c2.coalescedCount, 2)
+        donePolicy.toggleMute(sessionID: "s3")
+        XCTAssertFalse(donePolicy.evaluate(mode: .everyTurn, sessionID: "s3", turnDurationSeconds: 120, frontmostAppOwnsSession: false, now: t0.addingTimeInterval(60)).shouldPlaySound)
+        XCTAssertFalse(donePolicy.evaluate(mode: .everyTurn, sessionID: "s1", turnDurationSeconds: 120, frontmostAppOwnsSession: true, now: t0.addingTimeInterval(60)).shouldPlaySound)
+
+        // Tester #5: ShoulderTapPolicy
+        XCTAssertFalse(ShoulderTapPolicy.shouldPulse(isEnabled: false, isHighRisk: true, isCallActive: false, isMeetingQuiet: false, currentModeIsANC: true, lastPulseAt: nil, now: t0))
+        XCTAssertFalse(ShoulderTapPolicy.shouldPulse(isEnabled: true, isHighRisk: false, isCallActive: false, isMeetingQuiet: false, currentModeIsANC: true, lastPulseAt: nil, now: t0))
+        XCTAssertFalse(ShoulderTapPolicy.shouldPulse(isEnabled: true, isHighRisk: true, isCallActive: false, isMeetingQuiet: false, currentModeIsANC: false, lastPulseAt: nil, now: t0))
+        XCTAssertTrue(ShoulderTapPolicy.shouldPulse(isEnabled: true, isHighRisk: true, isCallActive: false, isMeetingQuiet: false, currentModeIsANC: true, lastPulseAt: nil, now: t0))
+        XCTAssertFalse(ShoulderTapPolicy.shouldPulse(isEnabled: true, isHighRisk: true, isCallActive: false, isMeetingQuiet: false, currentModeIsANC: true, lastPulseAt: t0, now: t0.addingTimeInterval(60)))
+        XCTAssertTrue(ShoulderTapPolicy.shouldPulse(isEnabled: true, isHighRisk: true, isCallActive: false, isMeetingQuiet: false, currentModeIsANC: true, lastPulseAt: t0, now: t0.addingTimeInterval(125)))
+
+        // Tester #6: KokoroDiscovery
+        let uvFound = KokoroDiscovery.findUV(homeDir: "/Users/test", fileExists: { $0 == "/Users/test/.local/bin/uv" })
+        XCTAssertEqual(uvFound, "/Users/test/.local/bin/uv")
+        XCTAssertEqual(KokoroDiscovery.evaluateStatus(uvPath: nil, venvPythonExists: false, modelDir: "/m", modelFilesExist: false), .uvNotFound)
+        XCTAssertEqual(KokoroDiscovery.evaluateStatus(uvPath: "/uv", venvPythonExists: false, modelDir: "/m", modelFilesExist: false), .modelMissing("/m"))
+        XCTAssertEqual(KokoroDiscovery.evaluateStatus(uvPath: "/uv", venvPythonExists: false, modelDir: "/m", modelFilesExist: true), .runtimeNotSetUp)
+        XCTAssertEqual(KokoroDiscovery.evaluateStatus(uvPath: nil, venvPythonExists: true, modelDir: "/m", modelFilesExist: true), .ready)
+    }
 }

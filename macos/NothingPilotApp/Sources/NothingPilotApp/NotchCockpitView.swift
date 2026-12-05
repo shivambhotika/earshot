@@ -189,6 +189,101 @@ public struct NotchCockpitView: View {
                             if let q = store.agentSnapshot.pendingQuestions.first {
                                 pendingQuestionCard(q)
                             }
+                            if let notice = store.defaultsMigrationNotice {
+                                HStack(spacing: 8) {
+                                    Text(notice)
+                                        .font(NothingType.body(11, weight: .medium))
+                                        .foregroundStyle(p.textPrimary)
+                                    Spacer()
+                                    Button("OK") { store.defaultsMigrationNotice = nil }
+                                        .font(NothingType.label(9, weight: .bold))
+                                        .foregroundStyle(p.interactive)
+                                        .buttonStyle(.plain)
+                                }
+                                .padding(8)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
+                            }
+                            if let warn = store.legacyV1ClientWarning {
+                                HStack(spacing: 8) {
+                                    Text(warn)
+                                        .font(NothingType.label(9, weight: .bold))
+                                        .foregroundStyle(p.accent)
+                                    Spacer()
+                                    Button("×") { store.legacyV1ClientWarning = nil }
+                                        .font(NothingType.label(10))
+                                        .foregroundStyle(p.textSecondary)
+                                        .buttonStyle(.plain)
+                                }
+                                .padding(8)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.accent.opacity(0.6), lineWidth: 1))
+                            }
+                            if let chip = store.micOverrideChipText {
+                                HStack(spacing: 8) {
+                                    Text(chip)
+                                        .font(NothingType.label(9, weight: .bold))
+                                        .foregroundStyle(p.textDisplay)
+                                    Spacer()
+                                    Button("UNDO") { store.undoMicOverride() }
+                                        .font(NothingType.label(9, weight: .bold))
+                                        .foregroundStyle(p.accent)
+                                        .buttonStyle(.plain)
+                                }
+                                .padding(8)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
+                            }
+                            if let kokoroWarn = store.kokoroFallbackNotice {
+                                HStack(spacing: 8) {
+                                    Text(kokoroWarn)
+                                        .font(NothingType.label(9, weight: .bold))
+                                        .foregroundStyle(p.warning)
+                                    Spacer()
+                                    Button("×") { store.kokoroFallbackNotice = nil }
+                                        .font(NothingType.label(10))
+                                        .foregroundStyle(p.textSecondary)
+                                        .buttonStyle(.plain)
+                                }
+                                .padding(8)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.warning.opacity(0.5), lineWidth: 1))
+                            }
+                            if let handoff = store.pendingIncomingHandoff {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        Text("HANDOFF FROM \(handoff.from.uppercased())")
+                                            .font(NothingType.label(9, weight: .bold))
+                                            .foregroundStyle(p.textSecondary)
+                                        Spacer()
+                                        if handoff.looksLikeCommand {
+                                            Text("LOOKS LIKE A COMMAND — CHECK BEFORE PASTING")
+                                                .font(NothingType.label(8, weight: .bold))
+                                                .foregroundStyle(p.accent)
+                                        }
+                                    }
+                                    Text(handoff.text)
+                                        .font(NothingType.body(11))
+                                        .foregroundStyle(p.textPrimary)
+                                        .lineLimit(3)
+                                    HStack(spacing: 8) {
+                                        Button("COPY") { store.copyPendingHandoff() }
+                                            .font(NothingType.label(9, weight: .bold))
+                                            .foregroundStyle(Color.white)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 4)
+                                            .background(Capsule().fill(p.interactive))
+                                            .buttonStyle(.plain)
+                                        Button("DISMISS") { store.dismissPendingHandoff() }
+                                            .font(NothingType.label(9, weight: .bold))
+                                            .foregroundStyle(p.textSecondary)
+                                            .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(10)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(handoff.looksLikeCommand ? p.accent : p.borderVisible, lineWidth: 1))
+                            }
                             if let recap = store.returnToDeskRecap {
                                 HStack(spacing: 8) {
                                     Text(recap)
@@ -1237,7 +1332,26 @@ public struct NotchCockpitView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
                 settingRow("SOUND CUES", detail: "Left = done • Right = approval • Center = high risk", isOn: $store.spatialEarconsEnabled)
-                settingRow("SHOULDER TAP", detail: "Brief transparency pulse when an approval arrives", isOn: $store.physicalANCTapEnabled)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("DONE SOUND")
+                        .font(NothingType.label(9, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(p.textSecondary)
+                    HStack(spacing: 6) {
+                        ForEach(DoneSoundMode.allCases, id: \.rawValue) { mode in
+                            let label = mode == .longTasksOnly ? "LONG TASKS" : (mode == .everyTurn ? "ALL" : "OFF")
+                            modeSegment(label, active: store.doneSoundMode == mode) {
+                                store.doneSoundMode = mode
+                            }
+                        }
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
+                settingRow("SHOULDER TAP (EXPERIMENTAL)", detail: "Elevated/Critical only, ANC-only, max 1 per 2 min", isOn: $store.physicalANCTapEnabled)
+                settingRow("WATCH OTHER CLAUDE-BASED APPS", detail: "Off = terminal CLI only (T3 Code / Moshi / SDK stay watch-only)", isOn: $store.watchNonCLIClaudeApps)
                 settingRow("SEND ALERTS TO PHONE", detail: "Handle approvals from your phone instead of this Mac", isOn: $store.forcePhoneMode)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("TAILSCALE ADDRESS (OPTIONAL)")

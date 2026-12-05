@@ -118,6 +118,8 @@ public final class NothingDeviceClient: @unchecked Sendable {
 
             let restoreItem = DispatchWorkItem { [weak self] in
                 guard let self, self.state.isConnected else { return }
+                // Tester Fix #5: Only restore ANC if the mode is STILL Transparency as we set it!
+                guard self.state.noiseControl?.mode == .transparency else { return }
                 let restoreStrength = previous.strength ?? .high
                 self.sendCommand(.setNoiseMode, payload: NothingCodec.encodeNoiseMode(.anc, strength: restoreStrength))
                 self.state.noiseControl = previous

@@ -467,10 +467,70 @@ struct VoiceExtrasSectionsView: View {
                         .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                         .buttonStyle(.plain)
                     if let prev = store.lastHandoffPreview {
-                        Text("COPIED: \(prev)")
+                        Text("LAST: \(prev)")
                             .font(NothingType.label(8))
                             .foregroundStyle(p.textSecondary)
                             .lineLimit(1)
+                    }
+                }
+                if let magic = store.tailscaleMagicDNS {
+                    HStack(spacing: 6) {
+                        Text("MAGICDNS: \(magic)")
+                            .font(NothingType.label(8))
+                            .foregroundStyle(p.success)
+                            .lineLimit(1)
+                        Spacer()
+                        Button("COPY SERVE CMD") { store.copyTailscaleServeCommand() }
+                            .font(NothingType.label(8, weight: .bold))
+                            .foregroundStyle(p.interactive)
+                            .buttonStyle(.plain)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("NETWORK TRUST (\(store.networkTrustInfo.trust.rawValue))")
+                            .font(NothingType.label(8, weight: .bold))
+                            .foregroundStyle(p.textSecondary)
+                        Spacer()
+                        ForEach(NetworkTrustLevel.allCases, id: \.rawValue) { level in
+                            Button(level.rawValue) { store.setCurrentNetworkTrust(level) }
+                                .font(NothingType.label(8, weight: .bold))
+                                .foregroundStyle(store.networkTrustInfo.trust == level ? Color.white : p.textSecondary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(store.networkTrustInfo.trust == level ? p.interactive : Color.clear))
+                                .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                                .buttonStyle(.plain)
+                        }
+                    }
+                    Toggle(isOn: Binding(
+                        get: { store.advertiseOnCurrentNetwork },
+                        set: { store.setAdvertiseOnCurrentNetwork($0) }
+                    )) {
+                        Text("ADVERTISE ON THIS NETWORK (anonymous Bonjour)")
+                            .font(NothingType.label(8))
+                            .foregroundStyle(p.textSecondary)
+                    }
+                    .toggleStyle(.checkbox)
+                }
+                if !store.pairedDevices.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("PAIRED DEVICES (\(store.pairedDevices.count))")
+                            .font(NothingType.label(8, weight: .bold))
+                            .foregroundStyle(p.textSecondary)
+                        ForEach(store.pairedDevices) { dev in
+                            HStack {
+                                Text("\(dev.name) (\(dev.platform))")
+                                    .font(NothingType.label(8))
+                                    .foregroundStyle(p.textPrimary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Button("REMOVE") { store.removePairedDevice(id: dev.id) }
+                                    .font(NothingType.label(8, weight: .bold))
+                                    .foregroundStyle(p.accent)
+                                    .buttonStyle(.plain)
+                            }
+                        }
                     }
                 }
             }
@@ -480,11 +540,21 @@ struct VoiceExtrasSectionsView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("UPDATES (v0.2.3)")
+                    Text("UPDATES (v0.2.4)")
                         .font(NothingType.label(9, weight: .bold))
                         .tracking(0.8)
                         .foregroundStyle(p.textSecondary)
                     Spacer()
+                    ForEach(["stable", "beta"], id: \.self) { ch in
+                        Button(ch.uppercased()) { store.updateChannel = ch }
+                            .font(NothingType.label(8, weight: .bold))
+                            .foregroundStyle(store.updateChannel == ch ? Color.white : p.textSecondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(store.updateChannel == ch ? p.interactive : Color.clear))
+                            .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                            .buttonStyle(.plain)
+                    }
                     Button("CHECK NOW") { store.checkForUpdates(silent: false) }
                         .font(NothingType.label(8, weight: .bold))
                         .foregroundStyle(p.interactive)

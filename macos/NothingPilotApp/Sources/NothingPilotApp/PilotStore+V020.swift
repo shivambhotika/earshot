@@ -280,7 +280,7 @@ extension PilotStore {
             updateStatusMessage = "[RUN FROM .APP BUNDLE TO AUTO-UPDATE]"
             return
         }
-        let currentVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.2.0"
+        let currentVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.2.4"
         let pid = ProcessInfo.processInfo.processIdentifier
         updateStatusMessage = "[DOWNLOADING v\(upd.version)…]"
 
@@ -361,7 +361,8 @@ extension PilotStore {
 
     public func checkForUpdates(silent: Bool = false) {
         guard checkForUpdatesEnabled || !silent else { return }
-        let currentVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.2.0"
+        let currentVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.2.4"
+        let channel = self.updateChannel
         let osVer = ProcessInfo.processInfo.operatingSystemVersion
         let currentMacOS = "\(osVer.majorVersion).\(osVer.minorVersion)"
         let pubKey: String = {
@@ -388,8 +389,9 @@ extension PilotStore {
                 return data
             }
 
-            guard let manifestData = await fetch("https://nothing-pilot.vercel.app/release.json"),
-                  let sigData = await fetch("https://nothing-pilot.vercel.app/release.json.sig"),
+            let manifestFile = (channel == "beta") ? "release-beta.json" : "release.json"
+            guard let manifestData = await fetch("https://nothing-pilot.vercel.app/\(manifestFile)"),
+                  let sigData = await fetch("https://nothing-pilot.vercel.app/\(manifestFile).sig"),
                   let sigStr = String(data: sigData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
                 if !silent {
                     await MainActor.run { [weak self] in
@@ -451,5 +453,112 @@ extension PilotStore {
         } catch {
             wearCaptureSummary = "Export failed: \(error.localizedDescription)"
         }
+    }
+
+    // MARK: - 0.2.4 Security, Tester Fixes & Network Trust Helpers
+
+    public func undoMicOverride() {
+        micLock.undoLastOverride()
+        micOverrideChipText = nil
+        statusMessage = "[MIC RESTORED TO BUDS]"
+    }
+
+    public func copyPendingHandoff() {
+        guard let item = pendingIncomingHandoff else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(item.text, forType: .string)
+        pendingIncomingHandoff = nil
+        statusMessage = "[HANDOFF COPIED]"
+    }
+
+    public func dismissPendingHandoff() {
+        pendingIncomingHandoff = nil
+    }
+
+    public func removePairedDevice(id: String) {
+        agentServer.removePairedDevice(id: id)
+        pairedDevices = agentServer.listPairedDevices()
+        statusMessage = "[DEVICE REMOVED]"
+    }
+
+    public func toggleMuteSession(_ sessionKey: String) {
+        if mutedSessionIDs.contains(sessionKey) {
+            mutedSessionIDs.remove(sessionKey)
+        } else {
+            mutedSessionIDs.insert(sessionKey)
+        }
+    }
+
+    public func refreshKokoroStatus() {
+        kokoroStatus = tts.currentKokoroStatus()
+        if case .ready = kokoroStatus {
+            kokoroFallbackNotice = nil
+        }
+    }
+
+    public func copyTailscaleServeCommand() {
+        let cmd = NetworkTrustManager.tailscaleServeCommand(port: pairing.port)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(cmd, forType: .string)
+        statusMessage = "[COPIED TAILSCALE SERVE CMD]"
+    }
+
+    public func refreshNetworkTrustAndEndpoints() {
+        let mgr = NetworkTrustManager()
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let info = mgr.currentNetworkInfo()
+            let magic = NetworkTrustManager.detectTailscaleMagicDNS()
+            let advOverride = mgr.advertiseOverride(for: info.fingerprint)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.networkTrustInfo = info
+                self.tailscaleMagicDNS = magic
+                let shouldAdvertise = advOverride ?? (info.trust != .public)
+                self.advertiseOnCurrentNetwork = shouldAdvertise
+                self.agentServer.setNetworkTrust(info.trust)
+                self.agentServer.setAdvertiseOnThisNetwork(shouldAdvertise)
+            }
+        }
+    }
+
+    public func setCurrentNetworkTrust(_ level: NetworkTrustLevel) {
+        let mgr = NetworkTrustManager()
+        mgr.setTrustLevel(level, for: networkTrustInfo.fingerprint)
+        var updated = networkTrustInfo
+        updated.trust = level
+        networkTrustInfo = updated
+        let shouldAdvertise = mgr.advertiseOverride(for: updated.fingerprint) ?? (level != .public)
+        advertiseOnCurrentNetwork = shouldAdvertise
+        agentServer.setNetworkTrust(level)
+        agentServer.setAdvertiseOnThisNetwork(shouldAdvertise)
+        statusMessage = "[NETWORK: \(level.rawValue)]"
+    }
+
+    public func setAdvertiseOnCurrentNetwork(_ enabled: Bool) {
+        let mgr = NetworkTrustManager()
+        mgr.setAdvertiseOverride(enabled, for: networkTrustInfo.fingerprint)
+        advertiseOnCurrentNetwork = enabled
+        agentServer.setAdvertiseOnThisNetwork(enabled)
+        statusMessage = enabled ? "[BONJOUR ON HERE]" : "[BONJOUR OFF HERE]"
+    }
+
+    public func currentBridgeEndpoints() -> [BridgeEndpoint] {
+        var list: [BridgeEndpoint] = []
+        if let lan = NetworkAddressHelper.localWiFiIPv4(), !lan.isEmpty {
+            list.append(BridgeEndpoint(kind: "lan", host: "\(lan):\(pairing.port)"))
+        }
+        let bonjourID = BridgeV2Crypto.bonjourInstanceName(masterKeyBase64: pairing.symmetricKeyBase64)
+        list.append(BridgeEndpoint(kind: "bonjour", id: bonjourID))
+        let manualTS = tailscaleAddress.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !manualTS.isEmpty {
+            let formatted = manualTS.contains(":") ? manualTS : "\(manualTS):\(pairing.port)"
+            list.append(BridgeEndpoint(kind: "tailscale", host: formatted))
+        } else if let tsIP = detectedTailscaleIP, !tsIP.isEmpty {
+            list.append(BridgeEndpoint(kind: "tailscale", host: "\(tsIP):\(pairing.port)"))
+        }
+        if let magic = tailscaleMagicDNS, !magic.isEmpty {
+            list.append(BridgeEndpoint(kind: "tailscale-magicdns", host: magic))
+        }
+        return list
     }
 }

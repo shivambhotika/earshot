@@ -15,6 +15,8 @@ public final class LocalTTSEngine: NSObject, @unchecked Sendable {
     public var backend: LocalTTSBackend = .appleNeural
     public var speechRate: Float = 0.51
     public var kokoroScriptPath: String?
+    public var onKokoroFallback: ((String) -> Void)?
+    public private(set) var lastKokoroErrorLine: String? = nil
 
     private let synthesizer = AVSpeechSynthesizer()
     private let queue = DispatchQueue(label: "com.nothingpilot.audio.tts")
@@ -22,6 +24,29 @@ public final class LocalTTSEngine: NSObject, @unchecked Sendable {
     private var batchedCompletions: [String] = []
     private var batchWorkItem: DispatchWorkItem?
     private var activeKokoroProcess: Process?
+    private var notifiedFallbackThisSession = false
+
+    public static var kokoroVenvPythonPath: String {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return appSupport.appendingPathComponent("NothingPilot/kokoro-venv/bin/python").path
+    }
+
+    public static var kokoroLogURL: URL {
+        let logs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/NothingPilot", isDirectory: true)
+        return logs.appendingPathComponent("kokoro.log")
+    }
+
+    public func currentKokoroStatus() -> KokoroStatus {
+        let venvExists = FileManager.default.isExecutableFile(atPath: Self.kokoroVenvPythonPath)
+        let uvPath = KokoroDiscovery.findUV()
+        return KokoroDiscovery.evaluateStatus(
+            uvPath: uvPath,
+            venvPythonExists: venvExists,
+            modelDir: Self.kokoroModelDirectory.path,
+            modelFilesExist: Self.isKokoroInstalled,
+            lastErrorLine: lastKokoroErrorLine
+        )
+    }
 
     public override init() {
         super.init()
@@ -72,20 +97,32 @@ public final class LocalTTSEngine: NSObject, @unchecked Sendable {
     }
 
     /// Launches Kokoro asynchronously WITHOUT blocking `queue`, so `stop()` interrupts immediately (<10ms).
+    /// Prefers offline `kokoro-venv/bin/python` (zero `uv`, zero network) before multi-path `uv`.
     private func launchKokoroAsync(text: String, scriptPath: String) -> Bool {
-        let uvPath = "/opt/homebrew/bin/uv"
-        guard FileManager.default.isExecutableFile(atPath: uvPath) else { return false }
+        let venvPy = Self.kokoroVenvPythonPath
+        let useVenv = FileManager.default.isExecutableFile(atPath: venvPy)
+        let uvPath = useVenv ? nil : KokoroDiscovery.findUV()
+        guard useVenv || uvPath != nil else {
+            notifyFallbackOnce("UV NOT FOUND")
+            return false
+        }
 
         terminateActiveKokoro()
 
         let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: uvPath)
-        proc.arguments = ["run", "--quiet", "--with", "kokoro-onnx", "--with", "soundfile", "python3", scriptPath, text]
+        if useVenv {
+            proc.executableURL = URL(fileURLWithPath: venvPy)
+            proc.arguments = [scriptPath, text]
+        } else {
+            proc.executableURL = URL(fileURLWithPath: uvPath!)
+            proc.arguments = ["run", "--quiet", "--with", "kokoro-onnx", "--with", "soundfile", "python3", scriptPath, text]
+        }
         var env = ProcessInfo.processInfo.environment
-        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(NSHomeDirectory())/.local/bin:\(NSHomeDirectory())/.cargo/bin:/usr/bin:/bin"
         proc.environment = env
         proc.standardOutput = Pipe()
-        proc.standardError = Pipe()
+        let errPipe = Pipe()
+        proc.standardError = errPipe
 
         proc.terminationHandler = { [weak self] finished in
             guard let self else { return }
@@ -94,8 +131,13 @@ public final class LocalTTSEngine: NSObject, @unchecked Sendable {
                 self.activeKokoroProcess = nil
             }
             self.procLock.unlock()
-            // Fallback to Apple Neural if Kokoro exited abnormally (and wasn't intentionally killed by SIGTERM)
             if finished.terminationStatus != 0 && finished.terminationReason == .exit {
+                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                let errStr = String(decoding: errData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                let firstLine = errStr.split(separator: "\n").first.map(String.init) ?? "exit \(finished.terminationStatus)"
+                self.lastKokoroErrorLine = firstLine
+                self.appendKokoroErrorLog(firstLine)
+                self.notifyFallbackOnce(firstLine)
                 self.queue.async { self.speakWithApple(text) }
             }
         }
@@ -107,7 +149,32 @@ public final class LocalTTSEngine: NSObject, @unchecked Sendable {
             procLock.unlock()
             return true
         } catch {
+            let msg = error.localizedDescription
+            lastKokoroErrorLine = msg
+            appendKokoroErrorLog(msg)
+            notifyFallbackOnce(msg)
             return false
+        }
+    }
+
+    private func notifyFallbackOnce(_ reason: String) {
+        if !notifiedFallbackThisSession {
+            notifiedFallbackThisSession = true
+            onKokoroFallback?(reason)
+        }
+    }
+
+    private func appendKokoroErrorLog(_ line: String) {
+        // Errors only — NEVER log spoken text!
+        let url = Self.kokoroLogURL
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let entry = "[\(ISO8601DateFormatter().string(from: Date()))] \(line)\n"
+        if let fh = try? FileHandle(forWritingTo: url) {
+            _ = try? fh.seekToEnd()
+            try? fh.write(contentsOf: Data(entry.utf8))
+            try? fh.close()
+        } else {
+            try? entry.write(to: url, atomically: true, encoding: .utf8)
         }
     }
 

@@ -26,6 +26,7 @@ public enum PilotCommand: Equatable, Sendable {
     case notes(open: Bool)
     case pair
     case hooks(action: String)
+    case hookClaude(event: String)
     case doctor
     case logs(follow: Bool)
     case shellInit(shell: String)
@@ -78,6 +79,11 @@ public enum PilotCLIParser {
                 return .invalid("Usage: pilot hooks <install|uninstall>")
             }
             return .hooks(action: action)
+        case "hook":
+            guard rest.count >= 2, rest[0] == "claude" else {
+                return .invalid("Usage: pilot hook claude <PreToolUse|Stop|Notification>")
+            }
+            return .hookClaude(event: rest[1])
         case "notify":
             var level = "info"
             var parts: [String] = []
@@ -334,8 +340,11 @@ public enum PilotCLIRunner {
             return 0
 
         case .version:
-            print("0.2.3")
+            print("0.2.4")
             return 0
+
+        case .hookClaude(let event):
+            return Self.runClaudeHook(event: event, client: client)
 
         case .invalid(let msg):
             fputs("pilot: \(msg)\n", stderr)
