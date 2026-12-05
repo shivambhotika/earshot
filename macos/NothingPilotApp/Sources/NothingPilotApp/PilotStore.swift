@@ -151,6 +151,8 @@ public final class PilotStore {
     public var awayAfterMinutes: Int = 5 {
         didSet { UserDefaults.standard.set(awayAfterMinutes, forKey: "np_away_minutes") }
     }
+    public var detectedTailscaleIP: String? = nil
+    public var lastHandoffPreview: String? = nil
     public var tailscaleAddress: String = "" {
         didSet {
             UserDefaults.standard.set(tailscaleAddress, forKey: "np_tailscale_address")
@@ -515,6 +517,15 @@ public final class PilotStore {
                 self?.media.updatePhoneMedia(payload)
             }
         }
+        agentServer.handoffReceivedHandler = { [weak self] item in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(item.text, forType: .string)
+                self.lastHandoffPreview = String(item.text.prefix(80))
+                self.statusMessage = "[HANDOFF COPIED]"
+            }
+        }
         pathMonitor.pathUpdateHandler = { [weak self] _ in
             Task { @MainActor [weak self] in
                 self?.refreshLANAddress()
@@ -841,6 +852,8 @@ public final class PilotStore {
     // MARK: - Pairing View Actions
 
     public func refreshLANAddress() {
+        let autoTS = NetworkAddressHelper.tailscaleIPv4()
+        detectedTailscaleIP = autoTS
         let trimmedTS = tailscaleAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         let current = trimmedTS.isEmpty ? NetworkAddressHelper.localWiFiIPv4() : trimmedTS
         lanIPv4 = current
@@ -853,6 +866,16 @@ public final class PilotStore {
                 relayURL: pairing.relayURL
             )
         }
+    }
+
+    public func sendClipboardToPhone() {
+        guard let text = NSPasteboard.general.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty else {
+            statusMessage = "[CLIPBOARD EMPTY]"
+            return
+        }
+        agentServer.publishMacHandoff(text: text)
+        statusMessage = "[SENT TO PHONE (E2EE)]"
     }
 
     public func openPairingView() {

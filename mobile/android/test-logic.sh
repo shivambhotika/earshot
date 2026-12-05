@@ -9,6 +9,7 @@ import com.nothingpilot.mobile.NotificationPolicy;
 import com.nothingpilot.mobile.GlyphPatternPolicy;
 import com.nothingpilot.mobile.UpdateVersionPolicy;
 import com.nothingpilot.mobile.WidgetAndChannelPolicy;
+import com.nothingpilot.mobile.PilotCrypto;
 import java.util.Arrays;
 
 public class AndroidPolicyTests {
@@ -63,7 +64,22 @@ public class AndroidPolicyTests {
         check("POST/v1/snooze123widget{\"minutes\":30}".equals(
             WidgetAndChannelPolicy.channelHmacMessage("POST", "/v1/snooze", "123", "widget", "{\"minutes\":30}")), "channel HMAC format");
 
-        System.out.println("✓ AndroidPolicyTests passed (NotificationPolicy + GlyphPatternPolicy + UpdateVersionPolicy + WidgetAndChannelPolicy)");
+        // PilotCrypto (v0.2.2): AES-256-GCM E2EE round-trip + wrong-key rejection
+        try {
+            String keyA = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+            String keyB = "ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=";
+            String plain = "{\"summary\":\"swift test\",\"risk\":\"safe\"}";
+            String enc = PilotCrypto.encryptBase64(plain, keyA);
+            check(!enc.contains("swift test"), "ciphertext hides plaintext");
+            check(plain.equals(PilotCrypto.decryptBase64(enc, keyA)), "AES-GCM decrypt roundtrip");
+            boolean failedWithWrongKey = false;
+            try { PilotCrypto.decryptBase64(enc, keyB); } catch (Exception expected) { failedWithWrongKey = true; }
+            check(failedWithWrongKey, "AES-GCM rejects wrong key");
+        } catch (Exception e) {
+            throw new AssertionError("PilotCrypto failed: " + e.getMessage());
+        }
+
+        System.out.println("✓ AndroidPolicyTests passed (NotificationPolicy + GlyphPatternPolicy + UpdateVersionPolicy + WidgetAndChannelPolicy + PilotCrypto)");
     }
 }
 EOF
@@ -73,6 +89,7 @@ javac -d "$TMP_DIR" \
   "$SCRIPT_DIR/src/com/nothingpilot/mobile/GlyphPatternPolicy.java" \
   "$SCRIPT_DIR/src/com/nothingpilot/mobile/UpdateVersionPolicy.java" \
   "$SCRIPT_DIR/src/com/nothingpilot/mobile/WidgetAndChannelPolicy.java" \
+  "$SCRIPT_DIR/src/com/nothingpilot/mobile/PilotCrypto.java" \
   "$TMP_DIR/AndroidPolicyTests.java"
 
 java -cp "$TMP_DIR" AndroidPolicyTests

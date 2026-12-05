@@ -99,6 +99,20 @@ public struct PhoneMediaPayload: Codable, Equatable, Sendable {
     }
 }
 
+public struct HandoffPayload: Codable, Equatable, Sendable {
+    public let id: String
+    public let text: String
+    public let from: String
+    public let createdAt: TimeInterval
+
+    public init(id: String = UUID().uuidString, text: String, from: String, createdAt: TimeInterval = Date().timeIntervalSince1970) {
+        self.id = id
+        self.text = String(text.prefix(8192))
+        self.from = from
+        self.createdAt = createdAt
+    }
+}
+
 private struct BudsCaptureResponse: Encodable {
     let ok: Bool
     let path: String
@@ -148,6 +162,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
     public var muteHandler: (@Sendable (Bool) -> Void)?
     public var snoozeHandler: (@Sendable (Int) -> Void)?
     public var phoneMediaHandler: (@Sendable (PhoneMediaPayload) -> Void)?
+    public var handoffReceivedHandler: (@Sendable (HandoffPayload) -> Void)?
+    private var latestMacToPhoneHandoff: HandoffPayload? = nil
     public var snoozeMinutesProvider: (@Sendable () -> Int)?
 
     private let queue = DispatchQueue(label: "com.nothingpilot.agentbridge.server")
@@ -158,7 +174,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
     private var resolvedQuestions: [String: QuestionAnswer] = [:]
     private var questionWaiters: [String: [NWConnection]] = [:]
     private var waitingConnections: [String: NWConnection] = [:]
-    private var stateWaiters: [(id: UUID, ip: String, connection: NWConnection, timer: DispatchWorkItem)] = []
+    private var stateWaiters: [(id: UUID, ip: String, encrypted: Bool, connection: NWConnection, timer: DispatchWorkItem)] = []
     private var revision: UInt64 = 1
     public var waitTimeoutSeconds: TimeInterval = 25.0
     public let maxWaitersPerIP: Int = 2
@@ -261,6 +277,15 @@ public final class AgentBridgeServer: @unchecked Sendable {
     public func setPresence(_ presence: PresenceState) {
         queue.async {
             self.currentPresence = presence
+            self.emitSnapshot()
+        }
+    }
+
+    public func publishMacHandoff(text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        queue.async {
+            self.latestMacToPhoneHandoff = HandoffPayload(text: trimmed, from: "mac")
             self.emitSnapshot()
         }
     }
@@ -702,7 +727,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 lastPairedDevice: lastPairedDevice,
                 revision: revision
             )
-            sendJSON(snapshot, status: "200 OK", on: connection)
+            sendEncryptedOrJSON(snapshot, headers: headers, status: "200 OK", on: connection)
             return
         }
 
@@ -712,6 +737,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 rejectAuth(connection: connection)
                 return
             }
+            let wantsEnc = headers["x-pilot-enc"] == "1"
             let sinceRev = parseQueryUInt64(queryString, key: "since")
             if sinceRev == nil || sinceRev! < revision {
                 let snapshot = AgentBridgeSnapshot(
@@ -720,9 +746,11 @@ public final class AgentBridgeServer: @unchecked Sendable {
                     pendingQuestions: pendingQuestions,
                     presence: currentPresence,
                     lastPairedDevice: lastPairedDevice,
-                    revision: revision
+                    revision: revision,
+                    buds: budsStateProvider?(),
+                    snoozeRemainingMinutes: snoozeMinutesProvider?() ?? 0
                 )
-                sendJSON(snapshot, status: "200 OK", on: connection)
+                sendEncryptedOrJSON(snapshot, headers: headers, status: "200 OK", on: connection)
                 return
             }
             let ip = remoteIP(connection)
@@ -739,7 +767,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
                     self.sendNoContent(on: w.connection)
                 }
             }
-            stateWaiters.append((id: waiterID, ip: ip, connection: connection, timer: timer))
+            stateWaiters.append((id: waiterID, ip: ip, encrypted: wantsEnc, connection: connection, timer: timer))
             queue.asyncAfter(deadline: .now() + waitTimeoutSeconds, execute: timer)
             connection.stateUpdateHandler = { [weak self] st in
                 if case .cancelled = st {
@@ -751,7 +779,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
             return
         }
 
-        // Dual-device phone media status (HMAC-signed from Android companion)
+        // Dual-device phone media status (HMAC-signed + optional AES-256-GCM E2EE)
         if method == "POST" && rawPath == "/v1/phone/media" {
             let ip = remoteIP(connection)
             guard verifyAndRecordPhoneHMACLocked(method: method, path: rawPath, headers: headers, body: body, remoteIP: ip) else {
@@ -759,11 +787,45 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 sendText(limited ? "Too Many Requests" : "Unauthorized", status: limited ? "429 Too Many Requests" : "401 Unauthorized", on: connection)
                 return
             }
-            if let payload = try? decoder.decode(PhoneMediaPayload.self, from: body) {
+            let plainBody = decryptBodyIfNeeded(body: body, headers: headers)
+            if let plainBody, let payload = try? decoder.decode(PhoneMediaPayload.self, from: plainBody) {
                 phoneMediaHandler?(payload)
-                sendJSON(["ok": true], status: "200 OK", on: connection)
+                sendEncryptedOrJSON(["ok": true], headers: headers, status: "200 OK", on: connection)
             } else {
-                sendText("Invalid JSON", status: "400 Bad Request", on: connection)
+                sendText("Invalid JSON or Ciphertext", status: "400 Bad Request", on: connection)
+            }
+            return
+        }
+
+        // Cross-platform encrypted Handoff (Mac <-> Android clipboard/link sharing, max 8 KB, never executes)
+        if method == "POST" && rawPath == "/v1/handoff" {
+            let ip = remoteIP(connection)
+            guard verifyAndRecordPhoneHMACLocked(method: method, path: rawPath, headers: headers, body: body, remoteIP: ip) else {
+                let limited = rateLimiter.recordFailure(ip: ip)
+                sendText(limited ? "Too Many Requests" : "Unauthorized", status: limited ? "429 Too Many Requests" : "401 Unauthorized", on: connection)
+                return
+            }
+            let plainBody = decryptBodyIfNeeded(body: body, headers: headers)
+            if let plainBody, let payload = try? decoder.decode(HandoffPayload.self, from: plainBody) {
+                handoffReceivedHandler?(payload)
+                sendEncryptedOrJSON(["ok": true], headers: headers, status: "200 OK", on: connection)
+            } else {
+                sendText("Invalid Handoff Payload", status: "400 Bad Request", on: connection)
+            }
+            return
+        }
+
+        if method == "GET" && rawPath == "/v1/handoff" {
+            let ip = remoteIP(connection)
+            guard verifyAndRecordPhoneHMACLocked(method: method, path: rawPath, headers: headers, body: body, remoteIP: ip) else {
+                let limited = rateLimiter.recordFailure(ip: ip)
+                sendText(limited ? "Too Many Requests" : "Unauthorized", status: limited ? "429 Too Many Requests" : "401 Unauthorized", on: connection)
+                return
+            }
+            if let item = latestMacToPhoneHandoff {
+                sendEncryptedOrJSON(item, headers: headers, status: "200 OK", on: connection)
+            } else {
+                sendNoContent(on: connection)
             }
             return
         }
@@ -983,12 +1045,13 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 rejectAuth(connection: connection)
                 return
             }
-            guard let req = try? decoder.decode(SnoozeRequestPayload.self, from: body) else {
+            guard let plain = decryptBodyIfNeeded(body: body, headers: headers),
+                  let req = try? decoder.decode(SnoozeRequestPayload.self, from: plain) else {
                 sendText("Invalid snooze payload", status: "400 Bad Request", on: connection)
                 return
             }
             snoozeHandler?(max(0, req.minutes))
-            sendJSON(SnoozeResponse(ok: true, minutes: max(0, req.minutes)), status: "200 OK", on: connection)
+            sendEncryptedOrJSON(SnoozeResponse(ok: true, minutes: max(0, req.minutes)), headers: headers, status: "200 OK", on: connection)
             return
         }
 
@@ -1149,7 +1212,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
             let trimmed = rawPath
                 .replacingOccurrences(of: "/v1/approvals/", with: "")
                 .replacingOccurrences(of: "/decide", with: "")
-            guard let payload = try? decoder.decode(RemoteDecisionPayload.self, from: body) else {
+            guard let plain = decryptBodyIfNeeded(body: body, headers: headers),
+                  let payload = try? decoder.decode(RemoteDecisionPayload.self, from: plain) else {
                 sendText("Invalid decision payload", status: "400 Bad Request", on: connection)
                 return
             }
@@ -1177,7 +1241,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 steerMessage: payload.steerMessage,
                 decidedBy: payload.decidedBy ?? channel
             )
-            sendJSON(["ok": true], status: "200 OK", on: connection)
+            sendEncryptedOrJSON(["ok": true], headers: headers, status: "200 OK", on: connection)
             return
         }
 
@@ -1343,7 +1407,11 @@ public final class AgentBridgeServer: @unchecked Sendable {
             stateWaiters.removeAll()
             for w in waiters {
                 w.timer.cancel()
-                sendJSON(snapshot, status: "200 OK", on: w.connection)
+                if w.encrypted {
+                    sendEncrypted(snapshot, status: "200 OK", on: w.connection)
+                } else {
+                    sendJSON(snapshot, status: "200 OK", on: w.connection)
+                }
             }
         }
         onEvent?(.snapshotUpdated(snapshot))
@@ -1369,6 +1437,30 @@ public final class AgentBridgeServer: @unchecked Sendable {
     private func sendNoContent(on connection: NWConnection) {
         let header = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         connection.send(content: Data(header.utf8), completion: .contentProcessed { _ in connection.cancel() })
+    }
+
+    private func decryptBodyIfNeeded(body: Data, headers: [String: String]) -> Data? {
+        guard headers["x-pilot-enc"] == "1" else { return body }
+        guard let b64 = String(data: body, encoding: .utf8) else { return nil }
+        return try? BridgePayloadCipher.decryptBase64(b64, pairingKeyBase64: pairingKey)
+    }
+
+    private func sendEncryptedOrJSON<T: Encodable>(_ value: T, headers: [String: String], status: String, on connection: NWConnection) {
+        if headers["x-pilot-enc"] == "1" {
+            sendEncrypted(value, status: status, on: connection)
+        } else {
+            sendJSON(value, status: status, on: connection)
+        }
+    }
+
+    private func sendEncrypted<T: Encodable>(_ value: T, status: String, on connection: NWConnection) {
+        let plain = (try? encoder.encode(value)) ?? Data("{}".utf8)
+        let b64 = (try? BridgePayloadCipher.encryptBase64(plain, pairingKeyBase64: pairingKey)) ?? ""
+        let body = Data(b64.utf8)
+        let header = "HTTP/1.1 \(status)\r\nContent-Type: text/plain\r\nX-Pilot-Enc: 1\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+        var response = Data(header.utf8)
+        response.append(body)
+        connection.send(content: response, completion: .contentProcessed { _ in connection.cancel() })
     }
 
     private func sendJSON<T: Encodable>(_ value: T, status: String, on connection: NWConnection) {

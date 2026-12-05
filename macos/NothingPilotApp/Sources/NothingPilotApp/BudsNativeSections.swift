@@ -440,10 +440,47 @@ struct VoiceExtrasSectionsView: View {
             .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
 
-            // 6.2 Native Ed25519 Signed In-App Updater
+            // 6.2 Native Ed25519 Signed In-App Updater + Encrypted Mesh Handoff
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("UPDATES (v0.2.1)")
+                    Text("ENCRYPTED MESH & HANDOFF")
+                        .font(NothingType.label(9, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(p.textSecondary)
+                    Spacer()
+                    if let ts = store.detectedTailscaleIP {
+                        Text("TAILSCALE \(ts)")
+                            .font(NothingType.label(8, weight: .bold))
+                            .foregroundStyle(p.success)
+                    } else {
+                        Text("AES-256-GCM")
+                            .font(NothingType.label(8, weight: .bold))
+                            .foregroundStyle(p.success)
+                    }
+                }
+                HStack(spacing: 8) {
+                    Button("SEND CLIPBOARD TO PHONE") { store.sendClipboardToPhone() }
+                        .font(NothingType.label(8, weight: .bold))
+                        .foregroundStyle(p.textDisplay)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                        .buttonStyle(.plain)
+                    if let prev = store.lastHandoffPreview {
+                        Text("COPIED: \(prev)")
+                            .font(NothingType.label(8))
+                            .foregroundStyle(p.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("UPDATES (v0.2.2)")
                         .font(NothingType.label(9, weight: .bold))
                         .tracking(0.8)
                         .foregroundStyle(p.textSecondary)

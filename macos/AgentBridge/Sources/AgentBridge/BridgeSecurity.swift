@@ -180,3 +180,35 @@ public enum ApprovalChannelPolicy {
         return false
     }
 }
+
+/// Zero-config AES-256-GCM payload encryption for Mac <-> Phone mesh traffic (`X-Pilot-Enc: 1`).
+/// Wire format: Base64(12-byte nonce || ciphertext || 16-byte GCM tag).
+/// Always used with Encrypt-then-MAC (`X-Pilot-Sig` signs the Base64 ciphertext bytes).
+public enum BridgePayloadCipher {
+    public static func symmetricKey(from pairingKeyBase64: String) -> SymmetricKey {
+        if let raw = Data(base64Encoded: pairingKeyBase64), raw.count == 32 {
+            return SymmetricKey(data: raw)
+        }
+        let digest = SHA256.hash(data: Data(pairingKeyBase64.utf8))
+        return SymmetricKey(data: Data(digest))
+    }
+
+    public static func encryptBase64(_ plaintext: Data, pairingKeyBase64: String) throws -> String {
+        let key = symmetricKey(from: pairingKeyBase64)
+        let sealed = try AES.GCM.seal(plaintext, using: key)
+        guard let combined = sealed.combined else {
+            throw NSError(domain: "BridgePayloadCipher", code: 1, userInfo: [NSLocalizedDescriptionKey: "AES-GCM combined failed"])
+        }
+        return combined.base64EncodedString()
+    }
+
+    public static func decryptBase64(_ base64Ciphertext: String, pairingKeyBase64: String) throws -> Data {
+        let trimmed = base64Ciphertext.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let combined = Data(base64Encoded: trimmed) else {
+            throw NSError(domain: "BridgePayloadCipher", code: 2, userInfo: [NSLocalizedDescriptionKey: "Invalid base64 ciphertext"])
+        }
+        let key = symmetricKey(from: pairingKeyBase64)
+        let box = try AES.GCM.SealedBox(combined: combined)
+        return try AES.GCM.open(box, using: key)
+    }
+}

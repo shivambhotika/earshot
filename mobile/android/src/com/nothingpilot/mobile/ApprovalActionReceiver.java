@@ -62,7 +62,9 @@ public class ApprovalActionReceiver extends BroadcastReceiver {
             String base = host.startsWith("http") ? host : "http://" + host;
             if (base.endsWith("/mobile")) base = base.substring(0, base.length() - 7);
             String ts = String.valueOf(System.currentTimeMillis() / 1000L);
-            String msg = WidgetAndChannelPolicy.channelHmacMessage("POST", path, ts, channel, body);
+            // Encrypt-then-MAC: AES-256-GCM body + HMAC-SHA256 over ciphertext + X-Pilot-Channel
+            String encBody = PilotCrypto.encryptBase64(body, key);
+            String msg = WidgetAndChannelPolicy.channelHmacMessage("POST", path, ts, channel, encBody);
             String sig = PilotWatcherService.hmacSha256Hex(key, msg);
 
             HttpURLConnection conn = (HttpURLConnection) new URL(base + path).openConnection();
@@ -70,13 +72,14 @@ public class ApprovalActionReceiver extends BroadcastReceiver {
             conn.setDoOutput(true);
             conn.setConnectTimeout(4000);
             conn.setReadTimeout(4000);
-            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("Content-Type", "text/plain");
+            conn.setRequestProperty("X-Pilot-Enc", "1");
             conn.setRequestProperty("X-Pilot-Ts", ts);
             conn.setRequestProperty("X-Pilot-Sig", sig);
             conn.setRequestProperty("X-Pilot-Channel", channel);
             conn.setRequestProperty("X-Pilot-Client", "android/" + MainActivity.resolveVersionName(context));
             try (OutputStream os = conn.getOutputStream()) {
-                os.write(body.getBytes(StandardCharsets.UTF_8));
+                os.write(encBody.getBytes(StandardCharsets.UTF_8));
             }
             conn.getResponseCode();
         } catch (Exception ignored) {}

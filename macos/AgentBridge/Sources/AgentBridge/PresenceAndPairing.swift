@@ -69,6 +69,34 @@ public enum NetworkAddressHelper {
         }
         return pickBestIPv4(from: candidates)
     }
+
+    /// Auto-detects an active Tailscale CGNAT IPv4 (`100.64.0.0/10`) on `utun*` interfaces, if present.
+    public static func tailscaleIPv4() -> String? {
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr else { return nil }
+        defer { freeifaddrs(ifaddr) }
+
+        var ptr: UnsafeMutablePointer<ifaddrs>? = firstAddr
+        while let current = ptr {
+            let flags = Int32(current.pointee.ifa_flags)
+            if (flags & IFF_UP) != 0 && (flags & IFF_RUNNING) != 0,
+               let addr = current.pointee.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET) {
+                let iface = String(cString: current.pointee.ifa_name)
+                if iface.hasPrefix("utun") {
+                    var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                    if getnameinfo(addr, socklen_t(addr.pointee.sa_len), &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST) == 0 {
+                        let ip = String(cString: hostname)
+                        let parts = ip.split(separator: ".")
+                        if parts.count == 4, parts[0] == "100", let second = Int(parts[1]), (64...127).contains(second) {
+                            return ip
+                        }
+                    }
+                }
+            }
+            ptr = current.pointee.ifa_next
+        }
+        return nil
+    }
 }
 
 public enum PresenceState: String, Codable, Equatable, Sendable {

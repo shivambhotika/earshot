@@ -122,7 +122,11 @@ public final class MediaControlManager {
     }
 
     /// Called by PilotStore when the paired Android phone reports audio playback state over Dual Connection.
+    /// If Mac media is actively playing when the phone starts playing, auto-pauses Mac so streams never clash.
     public func updatePhoneMedia(_ payload: PhoneMediaPayload) {
+        if payload.isPlaying && state.isPlaying && state.app != .phone && state.app != .none {
+            playPause()
+        }
         scriptQueue.async { [weak self] in
             self?.latestPhoneMedia = (payload, Date())
         }

@@ -610,4 +610,15 @@ final class AgentBridgeTests: XCTestCase {
         ])
         XCTAssertEqual(tsOnly, "100.101.2.3")
     }
+
+    func testBridgePayloadCipherAES256GCMRoundTripAndWrongKeyRejected() throws {
+        let key = PairingCredentials().symmetricKeyBase64
+        let otherKey = PairingCredentials().symmetricKeyBase64
+        let plain = Data("{\"summary\":\"swift test\",\"risk\":\"safe\"}".utf8)
+        let enc = try BridgePayloadCipher.encryptBase64(plain, pairingKeyBase64: key)
+        XCTAssertFalse(enc.contains("swift test"))
+        let dec = try BridgePayloadCipher.decryptBase64(enc, pairingKeyBase64: key)
+        XCTAssertEqual(dec, plain)
+        XCTAssertThrowsError(try BridgePayloadCipher.decryptBase64(enc, pairingKeyBase64: otherKey))
+    }
 }

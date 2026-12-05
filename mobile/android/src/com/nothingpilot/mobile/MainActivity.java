@@ -55,7 +55,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 return info.versionName;
             }
         } catch (Exception ignored) {}
-        return "0.2.1";
+        return "0.2.2";
     }
 
     public static int resolveVersionCode(Context ctx) {
@@ -66,7 +66,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             }
             return info.versionCode;
         } catch (Exception ignored) {}
-        return 4;
+        return 5;
     }
 
     @Override
@@ -201,6 +201,11 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         String extraHost = intent.getStringExtra("pilot_host");
         String extraPort = intent.getStringExtra("pilot_port");
         String extraKey = intent.getStringExtra("pilot_key");
+        String extraFallback = intent.getStringExtra("pilot_fallback");
+        if (extraFallback != null && !extraFallback.isEmpty()) {
+            prefs.edit().putString("fallback_host", extraFallback).apply();
+            changed = true;
+        }
         if (extraHost != null && !extraHost.isEmpty()) {
             String combined = extraHost.contains(":")
                     ? extraHost
@@ -219,6 +224,11 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             String h = uri.getQueryParameter("host");
             String p = uri.getQueryParameter("port");
             String k = uri.getQueryParameter("key");
+            String fb = uri.getQueryParameter("fallback");
+            if (fb != null && !fb.isEmpty()) {
+                prefs.edit().putString("fallback_host", fb).apply();
+                changed = true;
+            }
             if ((k == null || k.isEmpty()) && uri.getFragment() != null && uri.getFragment().startsWith("key=")) {
                 k = Uri.decode(uri.getFragment().substring(4));
             }

@@ -334,7 +334,7 @@ public enum PilotCLIRunner {
             return 0
 
         case .version:
-            print("0.2.1")
+            print("0.2.2")
             return 0
 
         case .invalid(let msg):

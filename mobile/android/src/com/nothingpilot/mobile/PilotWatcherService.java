@@ -149,6 +149,7 @@ public class PilotWatcherService extends Service {
                 conn.setReadTimeout(30_000);
                 conn.setRequestProperty("X-Pilot-Ts", tsStr);
                 conn.setRequestProperty("X-Pilot-Sig", sig);
+                conn.setRequestProperty("X-Pilot-Enc", "1");
                 conn.setRequestProperty("X-Pilot-Client", "android/" + MainActivity.resolveVersionName(this));
 
                 int code = conn.getResponseCode();
@@ -200,7 +201,11 @@ public class PilotWatcherService extends Service {
                 while ((line = br.readLine()) != null) sb.append(line);
                 br.close();
 
-                JSONObject json = new JSONObject(sb.toString());
+                String rawPayload = sb.toString();
+                if ("1".equals(conn.getHeaderField("X-Pilot-Enc"))) {
+                    rawPayload = PilotCrypto.decryptBase64(rawPayload, key);
+                }
+                JSONObject json = new JSONObject(rawPayload);
                 if (json.has("revision")) {
                     lastRevision = json.optLong("revision", lastRevision);
                 }
@@ -285,7 +290,8 @@ public class PilotWatcherService extends Service {
             lastReportedPhonePlaying = playing;
 
             String path = "/v1/phone/media";
-            String body = "{\"isPlaying\":" + playing + ",\"title\":\"Playing on Phone\",\"artist\":\"Dual Link\",\"app\":\"Phone\"}";
+            String plainBody = "{\"isPlaying\":" + playing + ",\"title\":\"Playing on Phone\",\"artist\":\"Dual Link\",\"app\":\"Phone\"}";
+            String body = PilotCrypto.encryptBase64(plainBody, key);
             String ts = String.valueOf(System.currentTimeMillis() / 1000L);
             String sig = hmacSha256Hex(key, "POST" + path + ts + body);
 
@@ -294,7 +300,8 @@ public class PilotWatcherService extends Service {
             conn.setDoOutput(true);
             conn.setConnectTimeout(2500);
             conn.setReadTimeout(2500);
-            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("Content-Type", "text/plain");
+            conn.setRequestProperty("X-Pilot-Enc", "1");
             conn.setRequestProperty("X-Pilot-Ts", ts);
             conn.setRequestProperty("X-Pilot-Sig", sig);
             conn.setRequestProperty("X-Pilot-Client", "android/" + MainActivity.resolveVersionName(this));

@@ -217,6 +217,10 @@
 - **Hotspot & Wi-Fi Continuity:** Added `NetworkAddressHelper.pickBestIPv4` (Wi-Fi/Hotspot > USB tether > bridge > Tailscale, rejecting AWDL/link-local), Bonjour `_nothingpilot._tcp.` advertisement on `NWListener`, `NWPathMonitor` instant IP refresh on Mac, and Android `MacDiscoveryHelper.java` (`NsdManager` + `/proc/net/arp` Hotspot peer probe + Tailscale fallback, all HMAC-verified) + `ConnectivityManager.NetworkCallback` auto-reconnect.
 - **Universal Media & Dual-Device Phone Media:** Upgraded `MediaControlManager.swift` with VLC/QuickTime/Edge support, multi-tab active-playback selection across 18 web media platforms, automatic macOS HID media-key + system-volume fallback when Apple Events JS is disabled, and signed `POST /v1/phone/media` from Android `PilotWatcherService` (`AudioManager.isMusicActive()`) so Dual Connection phone playback appears in the Mac notch.
 
+### D-041: v0.2.2 — AES-256-GCM E2EE Mesh, Auto-Tailscale Detection, Encrypted Handoff & Dual-Audio Pause (2026-12-05)
+- **AES-256-GCM E2EE (`X-Pilot-Enc: 1`):** Added `BridgePayloadCipher` (Swift CryptoKit) and `PilotCrypto.java` (`AES/GCM/NoPadding`) with Encrypt-then-MAC (`X-Pilot-Sig` over Base64 ciphertext) across `/v1/state`, `/v1/wait`, `/v1/approvals/:id/decide`, `/v1/snooze`, `/v1/phone/media`, and `/v1/handoff`, while remaining backwards-compatible with non-`X-Pilot-Enc` v0.2.0/v0.2.1 clients.
+- **Auto-Tailscale & Cross-Platform Handoff:** Added `NetworkAddressHelper.tailscaleIPv4()` (`utun*` `100.64.0.0/10`), `fallback_host` persistence in Android `MainActivity`, encrypted `POST/GET /v1/handoff` (8 KB cap, never executes), and automatic Mac media pause when paired Android phone starts playing over Dual Connection.
+
 ---
 
 ## Open Items / Blockers
