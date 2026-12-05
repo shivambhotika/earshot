@@ -28,6 +28,10 @@ final class PilotCLITests: XCTestCase {
         XCTAssertEqual(PilotCLIParser.parse(["pilot", "notes", "open"]), .notes(open: true))
         XCTAssertEqual(PilotCLIParser.parse(["pilot", "--version"]), .version)
         XCTAssertEqual(PilotCLIParser.parse(["pilot", "shell-init", "zsh"]), .shellInit(shell: "zsh"))
+        XCTAssertEqual(PilotCLIParser.parse(["pilot", "mcp"]), .mcp)
+        XCTAssertEqual(PilotCLIParser.parse(["pilot", "inbox", "run", "tests", "--repo", "pilot"]), .inbox(text: "run tests", repo: "pilot"))
+        XCTAssertEqual(PilotCLIParser.parse(["pilot", "hooks", "install", "--agent", "cursor", "--project"]), .hooks(action: "install", agent: "cursor", projectScope: true))
+        XCTAssertEqual(PilotCLIParser.parse(["pilot", "hook", "gemini", "BeforeTool"]), .hookAgent(agent: "gemini", event: "BeforeTool", extraArgs: []))
     }
 
     func testRunPreservesExactSubprocessExitCode() {
@@ -47,5 +51,87 @@ final class PilotCLITests: XCTestCase {
         let qr = TerminalQRRenderer.render(text: "http://192.168.1.10:47321/mobile#key=test")
         XCTAssertNotNil(qr)
         XCTAssertTrue(qr!.contains("▀") || qr!.contains("▄") || qr!.contains("█"))
+    }
+
+    func testDiffPreviewBuilderAndTerminalOrigin() {
+        let diff = DiffPreviewBuilder.build(
+            toolName: "Edit",
+            toolInput: [
+                "file_path": "main.swift",
+                "old_string": "let a = 1\nlet b = 2\nlet c = 3",
+                "new_string": "let a = 1\nlet b = 42\nlet c = 3",
+            ]
+        )
+        XCTAssertNotNil(diff)
+        XCTAssertTrue(diff!.contains("- let b = 2"))
+        XCTAssertTrue(diff!.contains("+ let b = 42"))
+
+        let ghostty = TerminalOriginDetector.detect(env: ["TERM_PROGRAM": "ghostty"])
+        XCTAssertEqual(ghostty.appName, "Ghostty")
+        XCTAssertEqual(ghostty.bundleID, "com.mitchellh.ghostty")
+
+        let cursor = TerminalOriginDetector.detect(env: ["CURSOR_TRACE_ID": "abc123"])
+        XCTAssertEqual(cursor.appName, "Cursor")
+        XCTAssertEqual(cursor.bundleID, "com.todesktop.230313mzl4w4u92")
+    }
+
+    func testNativeMCPServerInitializeListAndNotification() throws {
+        let deadClient = PilotBridgeHTTPClient(baseURL: "http://127.0.0.1:1", token: "test")
+        // Notifications produce nil response
+        XCTAssertNil(PilotMCPServer.handleJSONRPCLine(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, client: deadClient))
+
+        // Initialize returns protocolVersion + serverInfo
+        let initResp = PilotMCPServer.handleJSONRPCLine(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#, client: deadClient)
+        XCTAssertNotNil(initResp)
+        XCTAssertTrue(initResp!.contains("nothing-pilot"))
+
+        // tools/list includes pilot_request_approval and pilot_check_inbox
+        let listResp = PilotMCPServer.handleJSONRPCLine(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#, client: deadClient)
+        XCTAssertNotNil(listResp)
+        XCTAssertTrue(listResp!.contains("pilot_request_approval"))
+        XCTAssertTrue(listResp!.contains("pilot_check_inbox"))
+    }
+
+    func testMultiAgentConfigInstallerInstallAndUninstallPreservesExistingKeys() throws {
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("np-installer-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        // Seed existing Codex TOML with a [model_providers] section to verify top-level notify placement
+        let codexDir = tmp.appendingPathComponent(".codex", isDirectory: true)
+        try FileManager.default.createDirectory(at: codexDir, withIntermediateDirectories: true)
+        try "[model_providers.openai]\nname = \"OpenAI\"\n".write(to: codexDir.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8)
+
+        let installed = try MultiAgentConfigInstaller.apply(
+            action: "install",
+            agents: [.claude, .cursor, .codex, .gemini],
+            projectScope: false,
+            homeDir: tmp,
+            cwd: tmp,
+            pilotBinary: "/usr/local/bin/pilot"
+        )
+        XCTAssertEqual(installed.count, 4)
+
+        let codexTOML = try String(contentsOf: codexDir.appendingPathComponent("config.toml"), encoding: .utf8)
+        // Top-level notify MUST appear before [model_providers.openai]!
+        let notifyRange = codexTOML.range(of: "notify =")
+        let tableRange = codexTOML.range(of: "[model_providers.openai]")
+        XCTAssertNotNil(notifyRange)
+        XCTAssertNotNil(tableRange)
+        XCTAssertTrue(notifyRange!.lowerBound < tableRange!.lowerBound)
+        XCTAssertTrue(codexTOML.contains("[mcp_servers.nothing_pilot]"))
+
+        // Uninstall removes Pilot entries while keeping [model_providers.openai] intact!
+        _ = try MultiAgentConfigInstaller.apply(
+            action: "uninstall",
+            agents: [.claude, .cursor, .codex, .gemini],
+            projectScope: false,
+            homeDir: tmp,
+            cwd: tmp,
+            pilotBinary: "/usr/local/bin/pilot"
+        )
+        let codexAfter = try String(contentsOf: codexDir.appendingPathComponent("config.toml"), encoding: .utf8)
+        XCTAssertFalse(codexAfter.contains("nothing_pilot"))
+        XCTAssertTrue(codexAfter.contains("[model_providers.openai]"))
     }
 }

@@ -49,6 +49,8 @@ extension PilotCLIRunner {
                 }
             }
 
+            let diff = DiffPreviewBuilder.build(toolName: toolName, toolInput: toolInput)
+            let origin = TerminalOriginDetector.detect()
             let req = ApprovalRequestPayload(
                 sessionID: sessionID,
                 agentName: "Claude Code",
@@ -57,7 +59,11 @@ extension PilotCLIRunner {
                 toolName: toolName,
                 command: rawCommand,
                 entrypoint: entrypoint,
-                permissionMode: permissionMode
+                permissionMode: permissionMode,
+                diffPreview: diff,
+                terminalApp: origin.appName,
+                terminalBundleID: origin.bundleID,
+                sessionPID: origin.pid
             )
             guard let body = try? JSONEncoder().encode(req),
                   let (status, respData) = client.request(method: "POST", path: "/v1/approvals", body: body, timeout: 55.0),
@@ -118,6 +124,15 @@ extension PilotCLIRunner {
             ]
             if let body = try? JSONSerialization.data(withJSONObject: payload) {
                 _ = client.request(method: "POST", path: "/v1/events", body: body, timeout: 0.5)
+            }
+            let notes = PilotMCPServer.popQueuedInboxNotes(sessionID: sessionID, repoName: repoName, client: client)
+            if !notes.isEmpty {
+                let out: [String: Any] = [
+                    "systemMessage": "Follow-up notes queued via Nothing Pilot:\n" + notes.joined(separator: "\n")
+                ]
+                if let d = try? JSONSerialization.data(withJSONObject: out), let s = String(data: d, encoding: .utf8) {
+                    print(s)
+                }
             }
             return 0
         }

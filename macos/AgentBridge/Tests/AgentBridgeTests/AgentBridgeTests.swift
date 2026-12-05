@@ -750,4 +750,83 @@ final class AgentBridgeTests: XCTestCase {
         let near = PresenceEngine.evaluate(PresenceSignals(idleSeconds: 45, phoneSeenRecently: true, phoneOnLocalLAN: true))
         XCTAssertEqual(near.state, .atDesk)
     }
+
+    func testShownDigestIncludesDiffPreviewWhenPresent() {
+        let base = BridgeV2Crypto.shownDigest(riskTier: .standard, humanizedSummary: "Edit foo.swift", rawCommand: "Edit foo.swift")
+        let emptyDiff = BridgeV2Crypto.shownDigest(riskTier: .standard, humanizedSummary: "Edit foo.swift", rawCommand: "Edit foo.swift", diffPreview: "")
+        XCTAssertEqual(base, emptyDiff)
+
+        let withDiffA = BridgeV2Crypto.shownDigest(riskTier: .standard, humanizedSummary: "Edit foo.swift", rawCommand: "Edit foo.swift", diffPreview: "- let x = 1\n+ let x = 2")
+        let withDiffB = BridgeV2Crypto.shownDigest(riskTier: .standard, humanizedSummary: "Edit foo.swift", rawCommand: "Edit foo.swift", diffPreview: "- let x = 1\n+ let x = 999")
+        XCTAssertNotEqual(base, withDiffA)
+        XCTAssertNotEqual(withDiffA, withDiffB)
+    }
+
+    func testSessionInboxEnqueuePopAndWildcardRepoMatching() {
+        let inbox = SessionInboxStore()
+        let now = Date()
+        _ = inbox.enqueue(sessionID: "sess-1", repoName: "nothing-pilot", text: "Run unit tests next", from: "phone", now: now)
+        _ = inbox.enqueue(sessionID: "*", repoName: "nothing-pilot", text: "Check lint", from: "voice", now: now)
+        _ = inbox.enqueue(sessionID: "sess-other", repoName: "other-repo", text: "Deploy staging", from: "mac", now: now)
+
+        let popped = inbox.popMatching(sessionID: "sess-1", repoName: "nothing-pilot", now: now.addingTimeInterval(10))
+        XCTAssertEqual(popped.map(\.text), ["Run unit tests next", "Check lint"])
+        XCTAssertEqual(inbox.pendingItems(now: now.addingTimeInterval(10)).map(\.text), ["Deploy staging"])
+
+        // Expired after 60m TTL
+        XCTAssertTrue(inbox.pendingItems(now: now.addingTimeInterval(3700)).isEmpty)
+    }
+
+    func testShortcutChannelSafeOnlyAndTokenConstantTime() {
+        XCTAssertTrue(ApprovalChannelPolicy.isAllowed(channel: "shortcut", resolution: .allow, riskTier: .safe, isCurrentApproval: true))
+        XCTAssertFalse(ApprovalChannelPolicy.isAllowed(channel: "shortcut", resolution: .allow, riskTier: .safe, isCurrentApproval: false))
+        XCTAssertFalse(ApprovalChannelPolicy.isAllowed(channel: "shortcut", resolution: .allow, riskTier: .standard, isCurrentApproval: true))
+        XCTAssertFalse(ApprovalChannelPolicy.isAllowed(channel: "shortcut", resolution: .allow, riskTier: .elevated, isCurrentApproval: true))
+        XCTAssertFalse(ApprovalChannelPolicy.isAllowed(channel: "shortcut", resolution: .allow, riskTier: .critical, isCurrentApproval: true))
+
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("test-shortcut-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let tok = ShortcutTokenStore.loadOrCreateToken(at: tmp)
+        XCTAssertTrue(tok.hasPrefix("nps_"))
+        XCTAssertTrue(ShortcutTokenStore.verify("Bearer \(tok)", expected: tok))
+        XCTAssertFalse(ShortcutTokenStore.verify("Bearer nps_wrongtoken1234567890", expected: tok))
+    }
+
+    func testWebPushVAPIDAndRFC8291RoundTripAndSSRFAllowlist() throws {
+        // SSRF allowlist: reject loopback, LAN, plain HTTP, and arbitrary hosts
+        XCTAssertFalse(WebPushCrypto.isAllowedPushEndpoint("http://web.push.apple.com/abc"))
+        XCTAssertFalse(WebPushCrypto.isAllowedPushEndpoint("https://127.0.0.1/push"))
+        XCTAssertFalse(WebPushCrypto.isAllowedPushEndpoint("https://192.168.1.1/push"))
+        XCTAssertFalse(WebPushCrypto.isAllowedPushEndpoint("https://evil.example.com/push"))
+        XCTAssertTrue(WebPushCrypto.isAllowedPushEndpoint("https://web.push.apple.com/QD12345"))
+        XCTAssertTrue(WebPushCrypto.isAllowedPushEndpoint("https://fcm.googleapis.com/fcm/send/xyz"))
+
+        // VAPID ES256 header format & signature verification
+        let vapidKey = P256.Signing.PrivateKey()
+        let header = try WebPushCrypto.vapidAuthorizationHeader(
+            endpoint: "https://web.push.apple.com/QD12345",
+            privateKey: vapidKey
+        )
+        XCTAssertTrue(header.hasPrefix("vapid t="))
+        XCTAssertTrue(header.contains(", k="))
+
+        // RFC 8291 aes128gcm encrypt -> subscriber ECDH decrypt exact round-trip
+        let subPriv = P256.KeyAgreement.PrivateKey()
+        let subPubB64 = WebPushCrypto.base64URLEncode(subPriv.publicKey.x963Representation)
+        let authSecret = Data((0..<16).map { UInt8($0 + 1) })
+        let authB64 = WebPushCrypto.base64URLEncode(authSecret)
+        let message = #"{"title":"Claude Code · nothing-pilot","body":"[SAFE] Run swift test"}"#.data(using: .utf8)!
+
+        let encrypted = try WebPushCrypto.encryptRFC8291(
+            plaintext: message,
+            subscriberP256dhBase64URL: subPubB64,
+            subscriberAuthBase64URL: authB64
+        )
+        let decrypted = try WebPushCrypto.decryptRFC8291(
+            payload: encrypted,
+            subscriberPrivateKey: subPriv,
+            subscriberAuthSecret: authSecret
+        )
+        XCTAssertEqual(decrypted, message)
+    }
 }

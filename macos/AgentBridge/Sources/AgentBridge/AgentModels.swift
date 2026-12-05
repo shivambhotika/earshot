@@ -13,33 +13,45 @@ public struct AgentSession: Identifiable, Codable, Equatable, Sendable {
     public let id: String
     public var agentName: String
     public var repoName: String
+    public var repoPath: String?
     public var status: AgentSessionStatus
     public var lastSummary: String
     public var startedAt: Date
     public var updatedAt: Date
     public var completedCount: Int
     public var approvalCount: Int
+    public var terminalApp: String?
+    public var terminalBundleID: String?
+    public var sessionPID: Int?
 
     public init(
         id: String,
         agentName: String,
         repoName: String,
+        repoPath: String? = nil,
         status: AgentSessionStatus = .running,
         lastSummary: String = "",
         startedAt: Date = Date(),
         updatedAt: Date = Date(),
         completedCount: Int = 0,
-        approvalCount: Int = 0
+        approvalCount: Int = 0,
+        terminalApp: String? = nil,
+        terminalBundleID: String? = nil,
+        sessionPID: Int? = nil
     ) {
         self.id = id
         self.agentName = agentName
         self.repoName = repoName
+        self.repoPath = repoPath
         self.status = status
         self.lastSummary = lastSummary
         self.startedAt = startedAt
         self.updatedAt = updatedAt
         self.completedCount = completedCount
         self.approvalCount = approvalCount
+        self.terminalApp = terminalApp
+        self.terminalBundleID = terminalBundleID
+        self.sessionPID = sessionPID
     }
 }
 
@@ -82,6 +94,10 @@ public struct PendingApproval: Identifiable, Codable, Equatable, Sendable {
     public let riskTier: RiskTier
     public let riskReason: String
     public let createdAt: Date
+    public let diffPreview: String?
+    public let terminalApp: String?
+    public let terminalBundleID: String?
+    public let sessionPID: Int?
 
     public init(
         id: String = UUID().uuidString,
@@ -95,7 +111,11 @@ public struct PendingApproval: Identifiable, Codable, Equatable, Sendable {
         humanizedSummary: String,
         riskTier: RiskTier,
         riskReason: String,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        diffPreview: String? = nil,
+        terminalApp: String? = nil,
+        terminalBundleID: String? = nil,
+        sessionPID: Int? = nil
     ) {
         self.id = id
         self.shortNumber = shortNumber
@@ -109,6 +129,10 @@ public struct PendingApproval: Identifiable, Codable, Equatable, Sendable {
         self.riskTier = riskTier
         self.riskReason = riskReason
         self.createdAt = createdAt
+        self.diffPreview = (diffPreview?.isEmpty == false) ? String(diffPreview!.prefix(4096)) : nil
+        self.terminalApp = terminalApp
+        self.terminalBundleID = terminalBundleID
+        self.sessionPID = sessionPID
     }
 }
 
@@ -270,6 +294,10 @@ public struct AgentBridgeSnapshot: Codable, Equatable, Sendable {
     public var endpoints: [BridgeEndpoint]?
     public var deviceMigration: DeviceMigrationOffer?
     public var networkTrust: String?
+    public var macName: String?
+    public var inboxItems: [SessionInboxItem]?
+    public var pendingPhoneMediaCommand: String?
+    public var webPushSubscribedCount: Int?
 
     public init(
         sessions: [AgentSession] = [],
@@ -282,7 +310,11 @@ public struct AgentBridgeSnapshot: Codable, Equatable, Sendable {
         snoozeRemainingMinutes: Int = 0,
         endpoints: [BridgeEndpoint]? = nil,
         deviceMigration: DeviceMigrationOffer? = nil,
-        networkTrust: String? = nil
+        networkTrust: String? = nil,
+        macName: String? = nil,
+        inboxItems: [SessionInboxItem]? = nil,
+        pendingPhoneMediaCommand: String? = nil,
+        webPushSubscribedCount: Int? = nil
     ) {
         self.sessions = sessions
         self.pendingApprovals = pendingApprovals
@@ -291,12 +323,18 @@ public struct AgentBridgeSnapshot: Codable, Equatable, Sendable {
         self.lastPairedDevice = lastPairedDevice
         self.revision = revision
         self.buds = buds
-        self.snoozeRemainingMinutes = snoozeRemainingMinutes
+        self.snoozeRemainingMinutes = snoozeMinutesOrZero(snoozeRemainingMinutes)
         self.endpoints = endpoints
         self.deviceMigration = deviceMigration
         self.networkTrust = networkTrust
+        self.macName = macName
+        self.inboxItems = inboxItems
+        self.pendingPhoneMediaCommand = pendingPhoneMediaCommand
+        self.webPushSubscribedCount = webPushSubscribedCount
     }
 }
+
+private func snoozeMinutesOrZero(_ val: Int) -> Int { max(0, val) }
 
 public enum AgentBridgeEvent: Sendable {
     case snapshotUpdated(AgentBridgeSnapshot)

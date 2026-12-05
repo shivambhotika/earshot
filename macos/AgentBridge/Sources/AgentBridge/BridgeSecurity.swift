@@ -191,11 +191,11 @@ public enum ApprovalChannelPolicy {
             }
             return resolution == .deny
         }
-        // Ambient surfaces (widget, notification, watch):
+        // Ambient & automation surfaces (widget, notification, watch, shortcut):
         //  - Approve: ONLY Safe AND current approval
         //  - Deny: allowed on notification/watch for current approval
         if resolution == .allow {
-            guard ["widget", "notification", "watch"].contains(channel) else { return false }
+            guard ["widget", "notification", "watch", "shortcut"].contains(channel) else { return false }
             return riskTier == .safe && isCurrentApproval
         }
         if resolution == .deny {

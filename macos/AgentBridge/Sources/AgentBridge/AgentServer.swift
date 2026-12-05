@@ -10,6 +10,10 @@ public struct ApprovalRequestPayload: Codable, Sendable {
     public let command: String
     public let entrypoint: String?
     public let permissionMode: String?
+    public let diffPreview: String?
+    public let terminalApp: String?
+    public let terminalBundleID: String?
+    public let sessionPID: Int?
 
     public init(
         sessionID: String,
@@ -19,7 +23,11 @@ public struct ApprovalRequestPayload: Codable, Sendable {
         toolName: String,
         command: String,
         entrypoint: String? = nil,
-        permissionMode: String? = nil
+        permissionMode: String? = nil,
+        diffPreview: String? = nil,
+        terminalApp: String? = nil,
+        terminalBundleID: String? = nil,
+        sessionPID: Int? = nil
     ) {
         self.sessionID = sessionID
         self.agentName = agentName
@@ -29,7 +37,29 @@ public struct ApprovalRequestPayload: Codable, Sendable {
         self.command = command
         self.entrypoint = entrypoint
         self.permissionMode = permissionMode
+        self.diffPreview = diffPreview
+        self.terminalApp = terminalApp
+        self.terminalBundleID = terminalBundleID
+        self.sessionPID = sessionPID
     }
+}
+
+public struct InboxEnqueuePayload: Codable, Sendable {
+    public let sessionID: String?
+    public let repoName: String?
+    public let text: String
+    public let from: String?
+
+    public init(sessionID: String? = nil, repoName: String? = nil, text: String, from: String? = nil) {
+        self.sessionID = sessionID
+        self.repoName = repoName
+        self.text = text
+        self.from = from
+    }
+}
+
+public struct PushUnsubscribePayload: Codable, Sendable {
+    public let endpoint: String
 }
 
 public struct EventRequestPayload: Codable, Sendable {
@@ -228,6 +258,11 @@ public final class AgentBridgeServer: @unchecked Sendable {
     private let rateLimiter = AuthRateLimiter(maxFailures: 10, windowSeconds: 60)
     private var hmacValidator = HMACAuthValidator(maxSkewSeconds: 30)
     private let handoffGuard = HandoffGuard(maxPerMinute: 10)
+    public let inboxStore = SessionInboxStore()
+    public let webPush: WebPushManager
+    private var shortcutToken: String
+    private var pendingPhoneMediaCommand: String? = nil
+    public let macDisplayName: String = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
     public let deviceRegistry = PairedDeviceRegistry(
         storageURL: PilotSecretStore.appSupportDir.appendingPathComponent("paired-devices.json")
     )
@@ -243,12 +278,16 @@ public final class AgentBridgeServer: @unchecked Sendable {
         port: UInt16 = 47321,
         agentToken: String = PilotSecretStore.loadOrCreateAgentToken(),
         pairingKey: String = PilotSecretStore.loadOrCreatePairing().symmetricKeyBase64,
-        mobileAssetsDirectory: URL? = nil
+        mobileAssetsDirectory: URL? = nil,
+        webPushDirectory: URL = PilotSecretStore.appSupportDir,
+        shortcutToken: String = ShortcutTokenStore.loadOrCreateToken()
     ) {
         self.port = port
         self.agentToken = agentToken
         self.pairingKey = pairingKey
         self.mobileAssetsDirectory = mobileAssetsDirectory
+        self.webPush = WebPushManager(directory: webPushDirectory)
+        self.shortcutToken = shortcutToken
         self.alwaysAllowedByRepo = Self.loadPersistedWhitelist()
     }
 
@@ -302,6 +341,41 @@ public final class AgentBridgeServer: @unchecked Sendable {
 
     public func setAllowOtherClaudeApps(_ enabled: Bool) {
         queue.async { self.allowOtherClaudeApps = enabled }
+    }
+
+    public var currentShortcutToken: String {
+        queue.sync { shortcutToken }
+    }
+
+    @discardableResult
+    public func rotateShortcutToken() -> String {
+        queue.sync {
+            let fresh = ShortcutTokenStore.rotateToken()
+            self.shortcutToken = fresh
+            return fresh
+        }
+    }
+
+    public func enqueueInboxNote(sessionID: String? = nil, repoName: String? = nil, text: String, from: String = "mac") {
+        queue.async {
+            if self.inboxStore.enqueue(sessionID: sessionID, repoName: repoName, text: text, from: from) != nil {
+                self.emitSnapshot()
+            }
+        }
+    }
+
+    public func removeInboxItem(id: String) {
+        queue.async {
+            self.inboxStore.remove(id: id)
+            self.emitSnapshot()
+        }
+    }
+
+    public func sendPhoneMediaCommand(_ command: String) {
+        queue.async {
+            self.pendingPhoneMediaCommand = command
+            self.emitSnapshot()
+        }
     }
 
     public var currentPhoneOnLocalLAN: Bool? {
@@ -968,7 +1042,11 @@ public final class AgentBridgeServer: @unchecked Sendable {
             snoozeRemainingMinutes: snoozeMinutesProvider?() ?? 0,
             endpoints: endpointsProvider?(),
             deviceMigration: auth?.migrationOffer,
-            networkTrust: networkTrust.rawValue
+            networkTrust: networkTrust.rawValue,
+            macName: macDisplayName,
+            inboxItems: inboxStore.pendingItems(),
+            pendingPhoneMediaCommand: pendingPhoneMediaCommand,
+            webPushSubscribedCount: webPush.subscriptionCount
         )
     }
 
@@ -1097,6 +1175,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
             }
             let plainBody = decryptRequestBody(body: body, auth: auth, headers: headers)
             if let plainBody, let payload = try? decoder.decode(PhoneMediaPayload.self, from: plainBody) {
+                pendingPhoneMediaCommand = nil
                 phoneMediaHandler?(payload)
                 sendAuthedJSON(["ok": true], auth: auth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
             } else {
@@ -1499,9 +1578,23 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 rawCommand: req.command,
                 humanizedSummary: summary,
                 riskTier: assessment.tier,
-                riskReason: assessment.reason
+                riskReason: assessment.reason,
+                diffPreview: req.diffPreview,
+                terminalApp: req.terminalApp,
+                terminalBundleID: req.terminalBundleID,
+                sessionPID: req.sessionPID
             )
-            upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .waitingApproval, summary: summary)
+            upsertSession(
+                id: req.sessionID,
+                agentName: req.agentName,
+                repoName: req.repoName,
+                repoPath: req.repoPath,
+                status: .waitingApproval,
+                summary: summary,
+                terminalApp: req.terminalApp,
+                terminalBundleID: req.terminalBundleID,
+                sessionPID: req.sessionPID
+            )
             pendingApprovals.append(approval)
             waitingConnections[approval.id] = connection
 
@@ -1524,6 +1617,15 @@ public final class AgentBridgeServer: @unchecked Sendable {
 
             emitSnapshot()
             onEvent?(.approvalRequested(approval))
+            if currentPresence == .afk {
+                webPush.notifySubscribers(
+                    title: "\(approval.agentName) · \(approval.repoName)",
+                    body: "[\(approval.riskTier.displayBadge)] \(approval.humanizedSummary)",
+                    tag: "pilot-approval-\(approval.id)",
+                    approvalID: approval.id,
+                    riskTier: approval.riskTier.rawValue
+                )
+            }
             return
         }
 
@@ -1548,14 +1650,22 @@ public final class AgentBridgeServer: @unchecked Sendable {
             }
             let channel = phoneAuth?.effectiveChannel ?? ApprovalChannelPolicy.normalizedChannel(headers["x-pilot-channel"])
             if let target = pendingApprovals.first(where: { $0.id == trimmed }) {
-                // S7: Verify `shown` digest matches what the server holds for this approval
+                // S7: Verify `shown` digest matches what the server holds for this approval (including diffPreview when present)
                 let expectedShown = BridgeV2Crypto.shownDigest(
+                    riskTier: target.riskTier,
+                    humanizedSummary: target.humanizedSummary,
+                    rawCommand: target.rawCommand,
+                    diffPreview: target.diffPreview
+                )
+                let expectedLegacyNoDiff = BridgeV2Crypto.shownDigest(
                     riskTier: target.riskTier,
                     humanizedSummary: target.humanizedSummary,
                     rawCommand: target.rawCommand
                 )
                 if let providedShown = payload.shown {
-                    if !BridgeSecurity.constantTimeEquals(providedShown.lowercased(), expectedShown) {
+                    let matchesFull = BridgeSecurity.constantTimeEquals(providedShown.lowercased(), expectedShown)
+                    let matchesLegacy = (target.diffPreview == nil) && BridgeSecurity.constantTimeEquals(providedShown.lowercased(), expectedLegacyNoDiff)
+                    if !matchesFull && !matchesLegacy {
                         if let phoneAuth {
                             sendAuthedJSON(["error": "changed"], auth: phoneAuth, headers: headers, statusCode: 409, statusText: "409 Conflict", on: connection)
                         } else {
@@ -1627,6 +1737,153 @@ public final class AgentBridgeServer: @unchecked Sendable {
             return
         }
 
+        // Per-Session Queued Steering Inbox (`POST /v1/inbox` from Phone or Mac/CLI; `GET /v1/inbox/pop` from local hook/MCP)
+        if method == "POST" && rawPath == "/v1/inbox" {
+            let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            let phoneAuth: PhoneAuthContext?
+            switch outcome {
+            case .phone(let auth): phoneAuth = auth
+            case .localAgent: phoneAuth = nil
+            default:
+                sendAuthFailure(outcome, on: connection)
+                return
+            }
+            guard let plain = (phoneAuth.map { decryptRequestBody(body: body, auth: $0, headers: headers) } ?? body),
+                  let payload = try? decoder.decode(InboxEnqueuePayload.self, from: plain),
+                  let item = inboxStore.enqueue(
+                      sessionID: payload.sessionID,
+                      repoName: payload.repoName,
+                      text: payload.text,
+                      from: payload.from ?? (phoneAuth != nil ? "phone" : "mac")
+                  ) else {
+                sendText("Invalid inbox payload", status: "400 Bad Request", on: connection)
+                return
+            }
+            emitSnapshot()
+            if let phoneAuth {
+                sendAuthedJSON(item, auth: phoneAuth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
+            } else {
+                sendJSON(item, status: "200 OK", on: connection)
+            }
+            return
+        }
+
+        if method == "GET" && rawPath == "/v1/inbox/pop" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            let sessionID = parseQueryString(queryString, key: "session_id")
+            let repoName = parseQueryString(queryString, key: "repo")
+            let items = inboxStore.popMatching(sessionID: sessionID, repoName: repoName)
+            if !items.isEmpty { emitSnapshot() }
+            sendJSON(items, status: "200 OK", on: connection)
+            return
+        }
+
+        // Part 3: Web Push VAPID Public Key & Subscription Management (RFC 8030 / RFC 8291)
+        if method == "GET" && rawPath == "/v1/push/vapid-key" {
+            let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            switch outcome {
+            case .phone(let auth):
+                sendAuthedJSON(["publicKey": webPush.publicKeyBase64URL], auth: auth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
+            case .localAgent:
+                sendJSON(["publicKey": webPush.publicKeyBase64URL], status: "200 OK", on: connection)
+            default:
+                sendAuthFailure(outcome, on: connection)
+            }
+            return
+        }
+
+        if method == "POST" && rawPath == "/v1/push/subscribe" {
+            let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            let phoneAuth: PhoneAuthContext?
+            switch outcome {
+            case .phone(let auth): phoneAuth = auth
+            case .localAgent: phoneAuth = nil
+            default:
+                sendAuthFailure(outcome, on: connection)
+                return
+            }
+            guard let plain = (phoneAuth.map { decryptRequestBody(body: body, auth: $0, headers: headers) } ?? body),
+                  let sub = try? decoder.decode(WebPushSubscription.self, from: plain),
+                  webPush.upsertSubscription(sub) else {
+                sendText("Invalid or disallowed Web Push subscription", status: "400 Bad Request", on: connection)
+                return
+            }
+            emitSnapshot()
+            if let phoneAuth {
+                sendAuthedJSON(["ok": true], auth: phoneAuth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
+            } else {
+                sendJSON(["ok": true], status: "200 OK", on: connection)
+            }
+            return
+        }
+
+        if method == "DELETE" && rawPath == "/v1/push/subscribe" {
+            let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            let phoneAuth: PhoneAuthContext?
+            switch outcome {
+            case .phone(let auth): phoneAuth = auth
+            case .localAgent: phoneAuth = nil
+            default:
+                sendAuthFailure(outcome, on: connection)
+                return
+            }
+            if let plain = (phoneAuth.map { decryptRequestBody(body: body, auth: $0, headers: headers) } ?? body),
+               let payload = try? decoder.decode(PushUnsubscribePayload.self, from: plain) {
+                webPush.removeSubscription(endpoint: payload.endpoint)
+                emitSnapshot()
+            }
+            if let phoneAuth {
+                sendAuthedJSON(["ok": true], auth: phoneAuth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
+            } else {
+                sendJSON(["ok": true], status: "200 OK", on: connection)
+            }
+            return
+        }
+
+        // Part 3: iOS Shortcuts Scoped Endpoints (`Authorization: Bearer nps_...`, Safe-only channel!)
+        if method == "POST" && (rawPath == "/v1/shortcuts/approve-safe" || rawPath == "/v1/shortcuts/handoff") {
+            guard ShortcutTokenStore.verify(headers["authorization"], expected: shortcutToken) else {
+                rejectAuth(connection: connection, message: "Invalid shortcut token")
+                return
+            }
+            if rawPath == "/v1/shortcuts/approve-safe" {
+                guard let current = pendingApprovals.first else {
+                    sendJSON(ApproveSafeResponse(ok: true, approved: 0), status: "200 OK", on: connection)
+                    return
+                }
+                guard ApprovalChannelPolicy.isAllowed(channel: "shortcut", resolution: .allow, riskTier: current.riskTier, isCurrentApproval: true) else {
+                    sendJSON(["error": "needs_screen"], status: "403 Forbidden", on: connection)
+                    return
+                }
+                resolveApproval(id: current.id, resolution: .allow, decidedBy: "shortcut")
+                sendJSON(ApproveSafeResponse(ok: true, approved: 1), status: "200 OK", on: connection)
+                return
+            } else {
+                guard handoffGuard.allowIncoming() else {
+                    sendText("Handoff rate limit (10/min)", status: "429 Too Many Requests", on: connection)
+                    return
+                }
+                let text: String = {
+                    if let obj = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+                       let t = obj["text"] as? String { return t }
+                    return String(data: body, encoding: .utf8) ?? ""
+                }()
+                guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    sendText("Empty handoff", status: "400 Bad Request", on: connection)
+                    return
+                }
+                let payload = HandoffPayload(text: text, from: "iphone-shortcut")
+                let item = IncomingHandoffItem(id: payload.id, text: payload.text, from: payload.from)
+                onEvent?(.handoffReceived(item))
+                handoffReceivedHandler?(payload)
+                sendJSON(["ok": true], status: "200 OK", on: connection)
+                return
+            }
+        }
+
         // Serve Mobile PWA static shell (no secrets in HTML/CSS/JS; API calls require pairing key from `#key=`)
         if method == "GET" && (rawPath == "/mobile" || rawPath.hasPrefix("/mobile/")) {
             serveMobileAsset(path: rawPath, connection: connection)
@@ -1652,7 +1909,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
     }
 
     static func isPublicMobileAsset(_ relative: String) -> Bool {
-        let rootFiles: Set<String> = ["index.html", "app.js", "styles.css", "manifest.json"]
+        let rootFiles: Set<String> = ["index.html", "app.js", "styles.css", "manifest.json", "sw.js"]
         if rootFiles.contains(relative) { return true }
         if relative == "android/dist/NothingPilot.apk" || relative == "android/dist/latest.json" {
             return true
@@ -1717,6 +1974,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
             extraHeaders = "Content-Disposition: attachment; filename=\"\(filename)\"\r\nCache-Control: no-store\r\n"
         } else if safeRelative == "android/dist/latest.json" {
             extraHeaders = "Cache-Control: no-store\r\n"
+        } else if safeRelative == "sw.js" {
+            extraHeaders = "Cache-Control: no-cache\r\nService-Worker-Allowed: /\r\n"
         } else if safeRelative.hasPrefix("icons/") || safeRelative.hasPrefix("fonts/") {
             extraHeaders = "Cache-Control: public, max-age=604800\r\n"
         }
@@ -1731,16 +1990,24 @@ public final class AgentBridgeServer: @unchecked Sendable {
         id: String,
         agentName: String,
         repoName: String,
+        repoPath: String? = nil,
         status: AgentSessionStatus,
         summary: String,
-        incrementCompleted: Bool = false
+        incrementCompleted: Bool = false,
+        terminalApp: String? = nil,
+        terminalBundleID: String? = nil,
+        sessionPID: Int? = nil
     ) {
-        var session = sessions[id] ?? AgentSession(id: id, agentName: agentName, repoName: repoName)
+        var session = sessions[id] ?? AgentSession(id: id, agentName: agentName, repoName: repoName, repoPath: repoPath)
         session.agentName = agentName
         session.repoName = repoName
+        if let repoPath, !repoPath.isEmpty { session.repoPath = repoPath }
         session.status = status
         session.lastSummary = summary
         session.updatedAt = Date()
+        if let terminalApp, !terminalApp.isEmpty { session.terminalApp = terminalApp }
+        if let terminalBundleID, !terminalBundleID.isEmpty { session.terminalBundleID = terminalBundleID }
+        if let sessionPID { session.sessionPID = sessionPID }
         if incrementCompleted { session.completedCount += 1 }
         sessions[id] = session
     }
@@ -1775,6 +2042,16 @@ public final class AgentBridgeServer: @unchecked Sendable {
             let kv = pair.split(separator: "=", maxSplits: 1)
             if kv.count == 2 && kv[0] == key {
                 return UInt64(kv[1])
+            }
+        }
+        return nil
+    }
+
+    private func parseQueryString(_ query: String, key: String) -> String? {
+        for pair in query.split(separator: "&") {
+            let kv = pair.split(separator: "=", maxSplits: 1)
+            if kv.count == 2 && kv[0] == key {
+                return String(kv[1]).removingPercentEncoding ?? String(kv[1])
             }
         }
         return nil

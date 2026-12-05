@@ -16,8 +16,20 @@ Exposes 4 tools over JSON-RPC 2.0 stdio bridging to Nothing Pilot on 127.0.0.1:4
 """
 import json
 import os
+import shutil
 import sys
 import urllib.request
+
+# Fast-path: exec native compiled `pilot mcp` (<5ms startup) when installed!
+for _cand in (
+    shutil.which("pilot"),
+    os.path.expanduser("~/.local/bin/pilot"),
+    "/opt/homebrew/bin/pilot",
+    "/usr/local/bin/pilot",
+    "/Applications/Nothing Pilot.app/Contents/Resources/bin/pilot",
+):
+    if _cand and os.path.isfile(_cand) and os.access(_cand, os.X_OK):
+        os.execv(_cand, [_cand, "mcp"])
 
 ENDPOINT = os.environ.get("NOTHING_PILOT_URL", "http://127.0.0.1:47321")
 SERVER_INFO = {"name": "nothing-pilot", "version": "1.0.0"}

@@ -135,9 +135,18 @@ public enum BridgeV2Crypto {
         return "np-\(full.prefix(8))"
     }
 
-    /// S7 approval content binding: `sha256(riskTier + "|" + humanizedSummary + "|" + rawCommand)`
-    public static func shownDigest(riskTier: RiskTier, humanizedSummary: String, rawCommand: String) -> String {
-        sha256Hex("\(riskTier.rawValue)|\(humanizedSummary)|\(rawCommand)")
+    /// S7 approval content binding: `sha256(riskTier + "|" + humanizedSummary + "|" + rawCommand [+ "|" + diffPreview])`.
+    /// When `diffPreview` is nil or empty, matches the exact 0.2.4 vector format.
+    public static func shownDigest(
+        riskTier: RiskTier,
+        humanizedSummary: String,
+        rawCommand: String,
+        diffPreview: String? = nil
+    ) -> String {
+        if let diffPreview, !diffPreview.isEmpty {
+            return sha256Hex("\(riskTier.rawValue)|\(humanizedSummary)|\(rawCommand)|\(diffPreview)")
+        }
+        return sha256Hex("\(riskTier.rawValue)|\(humanizedSummary)|\(rawCommand)")
     }
 }
 

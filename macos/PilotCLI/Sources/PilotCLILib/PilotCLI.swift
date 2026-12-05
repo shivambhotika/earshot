@@ -25,8 +25,10 @@ public enum PilotCommand: Equatable, Sendable {
     case budsAnalyze(path: String)
     case notes(open: Bool)
     case pair
-    case hooks(action: String)
-    case hookClaude(event: String)
+    case mcp
+    case inbox(text: String, repo: String?)
+    case hooks(action: String, agent: String, projectScope: Bool)
+    case hookAgent(agent: String, event: String, extraArgs: [String])
     case doctor
     case logs(follow: Bool)
     case shellInit(shell: String)
@@ -59,6 +61,24 @@ public enum PilotCLIParser {
             return .approveSafe
         case "pair":
             return .pair
+        case "mcp":
+            return .mcp
+        case "inbox":
+            var repo: String? = nil
+            var parts: [String] = []
+            var i = 0
+            while i < rest.count {
+                if rest[i] == "--repo", i + 1 < rest.count {
+                    repo = rest[i + 1]
+                    i += 2
+                } else {
+                    parts.append(rest[i])
+                    i += 1
+                }
+            }
+            let text = parts.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return .invalid("Usage: pilot inbox <note> [--repo <name>]") }
+            return .inbox(text: text, repo: repo)
         case "doctor":
             return .doctor
         case "install":
@@ -76,14 +96,31 @@ public enum PilotCLIParser {
             return .shellInit(shell: sh)
         case "hooks":
             guard let action = rest.first, ["install", "uninstall"].contains(action) else {
-                return .invalid("Usage: pilot hooks <install|uninstall>")
+                return .invalid("Usage: pilot hooks <install|uninstall> [--agent all|claude|cursor|codex|gemini] [--project]")
             }
-            return .hooks(action: action)
+            var agent = "all"
+            var projectScope = false
+            var idx = 1
+            while idx < rest.count {
+                if rest[idx] == "--agent", idx + 1 < rest.count {
+                    agent = rest[idx + 1].lowercased()
+                    idx += 2
+                } else if rest[idx] == "--project" {
+                    projectScope = true
+                    idx += 1
+                } else if rest[idx] == "--global" {
+                    projectScope = false
+                    idx += 1
+                } else {
+                    idx += 1
+                }
+            }
+            return .hooks(action: action, agent: agent, projectScope: projectScope)
         case "hook":
-            guard rest.count >= 2, rest[0] == "claude" else {
-                return .invalid("Usage: pilot hook claude <PreToolUse|Stop|Notification>")
+            guard rest.count >= 2, ["claude", "cursor", "codex", "gemini"].contains(rest[0].lowercased()) else {
+                return .invalid("Usage: pilot hook <claude|cursor|codex|gemini> <event>")
             }
-            return .hookClaude(event: rest[1])
+            return .hookAgent(agent: rest[0].lowercased(), event: rest[1], extraArgs: Array(rest.dropFirst(2)))
         case "notify":
             var level = "info"
             var parts: [String] = []
@@ -340,11 +377,43 @@ public enum PilotCLIRunner {
             return 0
 
         case .version:
-            print("0.2.4")
+            print("0.3.0")
             return 0
 
-        case .hookClaude(let event):
-            return Self.runClaudeHook(event: event, client: client)
+        case .mcp:
+            return PilotMCPServer.runStdioLoop(client: client)
+
+        case .inbox(let text, let repo):
+            let payload = InboxEnqueuePayload(sessionID: "*", repoName: repo ?? "", text: text, from: "cli")
+            guard let body = try? JSONEncoder().encode(payload),
+                  let (status, _) = client.request(method: "POST", path: "/v1/inbox", body: body, timeout: 4),
+                  status == 200 else {
+                fputs("pilot: bridge unreachable at \(client.baseURL)\n", stderr)
+                return 1
+            }
+            print("Queued note for next agent turn.")
+            return 0
+
+        case .hookAgent(let agent, let event, let extraArgs):
+            switch agent {
+            case "claude":
+                return Self.runClaudeHook(event: event, client: client)
+            case "cursor":
+                let stdinData = FileHandle.standardInput.readDataToEndOfFile()
+                let res = PilotMultiAgentHooks.runCursorHook(event: event, stdinData: stdinData, client: client)
+                if let out = res.stdout { print(out) }
+                return res.exitCode
+            case "gemini":
+                let stdinData = FileHandle.standardInput.readDataToEndOfFile()
+                let res = PilotMultiAgentHooks.runGeminiHook(event: event, stdinData: stdinData, client: client)
+                if let out = res.stdout { print(out) }
+                return res.exitCode
+            case "codex":
+                let stdinData = extraArgs.isEmpty ? FileHandle.standardInput.readDataToEndOfFile() : Data()
+                return PilotMultiAgentHooks.runCodexHook(extraArgs: extraArgs, stdinData: stdinData, client: client)
+            default:
+                return 0
+            }
 
         case .invalid(let msg):
             fputs("pilot: \(msg)\n", stderr)
@@ -672,23 +741,27 @@ public enum PilotCLIRunner {
             print("2. Keep your phone on the same Wi-Fi (\(creds.localHost):\(creds.port)).")
             return 0
 
-        case .hooks(let action):
-            let fm = FileManager.default
-            let scriptName = action == "install" ? "install-claude-hooks.sh" : "uninstall-claude-hooks.sh"
-            let candidates = [
-                fm.currentDirectoryPath + "/tools/\(scriptName)",
-                "/Applications/Nothing Pilot.app/Contents/Resources/tools/\(scriptName)",
-            ]
-            if let script = candidates.first(where: { fm.fileExists(atPath: $0) }) {
-                let proc = Process()
-                proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-                proc.arguments = ["bash", script]
-                try? proc.run()
-                proc.waitUntilExit()
-                return proc.terminationStatus
+        case .hooks(let action, let agent, let projectScope):
+            let targets: [MultiAgentConfigInstaller.TargetAgent]
+            if agent == "all" {
+                targets = MultiAgentConfigInstaller.TargetAgent.allCases
+            } else if let single = MultiAgentConfigInstaller.TargetAgent(rawValue: agent) {
+                targets = [single]
+            } else {
+                fputs("pilot hooks: unknown agent '\(agent)' (use all, claude, cursor, codex, or gemini)\n", stderr)
+                return 2
             }
-            fputs("pilot hooks \(action): script not found (\(scriptName))\n", stderr)
-            return 1
+            do {
+                let lines = try MultiAgentConfigInstaller.apply(action: action, agents: targets, projectScope: projectScope)
+                for line in lines { print("✓ \(line)") }
+                if action == "install" {
+                    print("  • Scope note: Only terminal CLI sessions are gated by default; non-CLI Claude apps stay watch-only unless enabled in Settings.")
+                }
+                return 0
+            } catch {
+                fputs("pilot hooks \(action): \(error.localizedDescription)\n", stderr)
+                return 1
+            }
 
         case .doctor:
             let fm = FileManager.default
