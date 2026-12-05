@@ -16,8 +16,14 @@ public enum PilotCommand: Equatable, Sendable {
     case budsState
     case budsANC(mode: String)
     case budsRing(side: String)
+    case budsEQShow
+    case budsEQSet(bass: Int, mid: Int, treble: Int)
+    case budsEQPreset(name: String)
+    case budsEQExport
+    case budsGestures
     case budsCapture
     case budsAnalyze(path: String)
+    case notes(open: Bool)
     case pair
     case hooks(action: String)
     case doctor
@@ -60,6 +66,8 @@ public enum PilotCLIParser {
             return .uninstall
         case "logs":
             return .logs(follow: rest.contains("--follow") || rest.contains("-f"))
+        case "notes":
+            return .notes(open: rest.first == "open")
         case "shell-init":
             guard let sh = rest.first, sh == "zsh" else {
                 return .invalid("Usage: pilot shell-init zsh")
@@ -144,6 +152,25 @@ public enum PilotCLIParser {
                     return .invalid("Usage: pilot buds ring <left|right|both|stop>")
                 }
                 return .budsRing(side: side.lowercased())
+            case "eq":
+                let eqArgs = Array(rest.dropFirst())
+                guard let eqSub = eqArgs.first else { return .budsEQShow }
+                switch eqSub {
+                case "set":
+                    guard eqArgs.count >= 4, let b = Int(eqArgs[1]), let m = Int(eqArgs[2]), let t = Int(eqArgs[3]) else {
+                        return .invalid("Usage: pilot buds eq set <bass> <mid> <treble>")
+                    }
+                    return .budsEQSet(bass: max(-6, min(6, b)), mid: max(-6, min(6, m)), treble: max(-6, min(6, t)))
+                case "preset":
+                    guard eqArgs.count >= 2 else { return .invalid("Usage: pilot buds eq preset <VOICE|FOCUS|FLAT>") }
+                    return .budsEQPreset(name: eqArgs[1].uppercased())
+                case "export":
+                    return .budsEQExport
+                default:
+                    return .invalid("Usage: pilot buds eq [set <b> <m> <t> | preset <name> | export]")
+                }
+            case "gestures":
+                return .budsGestures
             case "capture":
                 return .budsCapture
             case "analyze":
@@ -476,6 +503,87 @@ public enum PilotCLIRunner {
                 return 1
             }
             print(side == "stop" ? "Stopped ringing." : "Ringing \(side).")
+            return 0
+
+        case .budsEQShow:
+            guard let (status, data) = client.request(method: "GET", path: "/v1/buds/eq", timeout: 4),
+                  status == 200,
+                  let obj = try? JSONDecoder().decode([String: Int].self, from: data) else {
+                fputs("pilot buds eq: bridge unreachable\n", stderr)
+                return 1
+            }
+            print("CUSTOM EQ  BASS \(obj["bass"] ?? 0) dB · MID \(obj["mid"] ?? 0) dB · TREBLE \(obj["treble"] ?? 0) dB")
+            return 0
+
+        case .budsEQSet(let b, let m, let t):
+            let body = try? JSONEncoder().encode(["bass": b, "mid": m, "treble": t])
+            guard let (status, _) = client.request(method: "POST", path: "/v1/buds/eq", body: body, timeout: 4),
+                  status == 200 else {
+                fputs("pilot buds eq set: failed (are buds connected with custom EQ support?)\n", stderr)
+                return 1
+            }
+            print("Custom EQ set to BASS \(b) · MID \(m) · TREBLE \(t).")
+            return 0
+
+        case .budsEQPreset(let name):
+            let presets: [String: (Int, Int, Int)] = ["VOICE": (-2, 3, 2), "FOCUS": (2, -1, 0), "FLAT": (0, 0, 0)]
+            guard let (b, m, t) = presets[name] else {
+                fputs("pilot buds eq preset: unknown built-in preset '\(name)' (use VOICE, FOCUS, or FLAT)\n", stderr)
+                return 2
+            }
+            let body = try? JSONEncoder().encode(["bass": b, "mid": m, "treble": t])
+            guard let (status, _) = client.request(method: "POST", path: "/v1/buds/eq", body: body, timeout: 4),
+                  status == 200 else {
+                fputs("pilot buds eq preset: failed\n", stderr)
+                return 1
+            }
+            print("Applied \(name) (\(b)/\(m)/\(t)).")
+            return 0
+
+        case .budsEQExport:
+            guard let (status, data) = client.request(method: "GET", path: "/v1/buds/eq", timeout: 4),
+                  status == 200,
+                  let obj = try? JSONDecoder().decode([String: Int].self, from: data) else {
+                fputs("pilot buds eq export: bridge unreachable\n", stderr)
+                return 1
+            }
+            print("np-eq:1:\(obj["bass"] ?? 0),\(obj["mid"] ?? 0),\(obj["treble"] ?? 0):Custom")
+            return 0
+
+        case .budsGestures:
+            guard let (status, data) = client.request(method: "GET", path: "/v1/buds/gestures", timeout: 4),
+                  status == 200,
+                  let rows = try? JSONDecoder().decode([[String: String]].self, from: data) else {
+                fputs("pilot buds gestures: bridge unreachable\n", stderr)
+                return 1
+            }
+            if rows.isEmpty {
+                print("No gesture mappings available (read-only; connect supported buds).")
+            } else {
+                for r in rows {
+                    print("\(r["side"] ?? "?")  \(r["type"] ?? "?")  ->  \(r["action"] ?? "?")")
+                }
+            }
+            return 0
+
+        case .notes(let open):
+            let notesDir = PilotSecretStore.appSupportDir.appendingPathComponent("notes")
+            let df = DateFormatter()
+            df.dateFormat = "yyyy-MM-dd"
+            let todayFile = notesDir.appendingPathComponent("\(df.string(from: Date())).md")
+            if open {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                proc.arguments = [FileManager.default.fileExists(atPath: todayFile.path) ? todayFile.path : notesDir.path]
+                try? proc.run()
+                proc.waitUntilExit()
+                return proc.terminationStatus
+            }
+            guard let text = try? String(contentsOf: todayFile, encoding: .utf8) else {
+                print("No voice notes for today yet.")
+                return 0
+            }
+            print(text, terminator: "")
             return 0
 
         case .budsCapture:

@@ -128,8 +128,12 @@ public final class AgentBridgeServer: @unchecked Sendable {
     public var budsNoiseHandler: (@Sendable (String) -> Bool)?
     public var budsRingHandler: (@Sendable (String, Bool) -> Bool)?
     public var budsCaptureHandler: (@Sendable (Bool) -> String?)?
+    public var budsEQProvider: (@Sendable () -> [String: Int])?
+    public var budsEQHandler: (@Sendable (Int, Int, Int) -> Bool)?
+    public var budsGesturesProvider: (@Sendable () -> [[String: String]])?
     public var muteHandler: (@Sendable (Bool) -> Void)?
     public var snoozeHandler: (@Sendable (Int) -> Void)?
+    public var snoozeMinutesProvider: (@Sendable () -> Int)?
 
     private let queue = DispatchQueue(label: "com.nothingpilot.agentbridge.server")
     private var listener: NWListener?
@@ -572,7 +576,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
             path: path,
             timestampHeader: headers["x-pilot-ts"],
             signatureHeader: headers["x-pilot-sig"],
-            body: body
+            body: body,
+            channelHeader: headers["x-pilot-channel"]
         ) else {
             return false
         }
@@ -938,8 +943,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
         }
 
         if method == "POST" && rawPath == "/v1/snooze" {
-            guard isAuthorizedAgent(headers, connection: connection) else {
-                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+            guard isAuthorizedPhoneOrAgent(method: method, path: rawPath, headers: headers, body: body, connection: connection) else {
+                rejectAuth(connection: connection)
                 return
             }
             guard let req = try? decoder.decode(SnoozeRequestPayload.self, from: body) else {
@@ -948,6 +953,40 @@ public final class AgentBridgeServer: @unchecked Sendable {
             }
             snoozeHandler?(max(0, req.minutes))
             sendJSON(SnoozeResponse(ok: true, minutes: max(0, req.minutes)), status: "200 OK", on: connection)
+            return
+        }
+
+        // CLI EQ & Read-only Gestures (strictly loopback + agentToken)
+        if method == "GET" && rawPath == "/v1/buds/eq" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            sendJSON(budsEQProvider?() ?? ["bass": 0, "mid": 0, "treble": 0], status: "200 OK", on: connection)
+            return
+        }
+
+        if method == "POST" && rawPath == "/v1/buds/eq" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            guard let req = try? decoder.decode([String: Int].self, from: body),
+                  let b = req["bass"], let m = req["mid"], let t = req["treble"] else {
+                sendText("Invalid EQ payload", status: "400 Bad Request", on: connection)
+                return
+            }
+            let ok = budsEQHandler?(max(-6, min(6, b)), max(-6, min(6, m)), max(-6, min(6, t))) ?? false
+            sendJSON(["ok": ok], status: ok ? "200 OK" : "503 Service Unavailable", on: connection)
+            return
+        }
+
+        if method == "GET" && rawPath == "/v1/buds/gestures" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            sendJSON(budsGesturesProvider?() ?? [], status: "200 OK", on: connection)
             return
         }
 
@@ -1078,11 +1117,29 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 sendText("Invalid decision payload", status: "400 Bad Request", on: connection)
                 return
             }
+            // Server-enforced approval channel guardrail (Phase 4):
+            // Non-`app` channels (widget/notification/watch/tile/glyph) can ONLY approve Safe & current approval.
+            let channel = ApprovalChannelPolicy.normalizedChannel(headers["x-pilot-channel"])
+            if let target = pendingApprovals.first(where: { $0.id == trimmed }) {
+                let isCurrent = (pendingApprovals.first?.id == target.id)
+                let effectiveRes: ApprovalResolution = (payload.steerMessage?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                    ? .deny
+                    : payload.resolution
+                if !ApprovalChannelPolicy.isAllowed(
+                    channel: channel,
+                    resolution: effectiveRes,
+                    riskTier: target.riskTier,
+                    isCurrentApproval: isCurrent
+                ) {
+                    sendJSON(["error": "needs_screen"], status: "403 Forbidden", on: connection)
+                    return
+                }
+            }
             resolveApproval(
                 id: trimmed,
                 resolution: payload.resolution,
                 steerMessage: payload.steerMessage,
-                decidedBy: payload.decidedBy ?? "phone"
+                decidedBy: payload.decidedBy ?? channel
             )
             sendJSON(["ok": true], status: "200 OK", on: connection)
             return
@@ -1241,7 +1298,9 @@ public final class AgentBridgeServer: @unchecked Sendable {
             pendingQuestions: pendingQuestions,
             presence: currentPresence,
             lastPairedDevice: lastPairedDevice,
-            revision: revision
+            revision: revision,
+            buds: budsStateProvider?(),
+            snoozeRemainingMinutes: snoozeMinutesProvider?() ?? 0
         )
         if !stateWaiters.isEmpty {
             let waiters = stateWaiters

@@ -6,19 +6,24 @@ public enum BridgeSecurity {
     public static let maxHeaderBytes: Int = 16 * 1024   // 16 KB
     public static let maxBodyBytes: Int = 256 * 1024    // 256 KB
 
-    /// Computes lowercase hex `HMAC-SHA256(key, method + path + timestamp + body)`.
+    /// Computes lowercase hex `HMAC-SHA256(key, method + path + timestamp + [channel] + body)`.
+    /// When `channel` is nil/empty (v0.1.0 phone compatibility), omits channel from the canonical string.
     public static func hmacSignatureHex(
         key: String,
         method: String,
         path: String,
         timestamp: String,
-        body: Data
+        body: Data,
+        channel: String? = nil
     ) -> String {
         let symKey = SymmetricKey(data: Data(key.utf8))
         var msg = Data()
         msg.append(Data(method.uppercased().utf8))
         msg.append(Data(path.utf8))
         msg.append(Data(timestamp.utf8))
+        if let channel, !channel.isEmpty {
+            msg.append(Data(channel.lowercased().utf8))
+        }
         msg.append(body)
         let mac = HMAC<SHA256>.authenticationCode(for: msg, using: symKey)
         return mac.map { String(format: "%02x", $0) }.joined()
@@ -107,6 +112,7 @@ public final class HMACAuthValidator {
         timestampHeader: String?,
         signatureHeader: String?,
         body: Data,
+        channelHeader: String? = nil,
         now: Date = Date()
     ) -> Bool {
         guard let tsStr = timestampHeader?.trimmingCharacters(in: .whitespaces),
@@ -127,16 +133,50 @@ public final class HMACAuthValidator {
         // Reject replayed signatures
         if seenSignatures[sig] != nil { return false }
 
+        let channelTrimmed = channelHeader?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let expected = BridgeSecurity.hmacSignatureHex(
             key: key,
             method: method,
             path: path,
             timestamp: tsStr,
-            body: body
+            body: body,
+            channel: channelTrimmed
         )
         guard BridgeSecurity.constantTimeEquals(sig, expected) else { return false }
 
         seenSignatures[sig] = now
         return true
+    }
+}
+
+/// Server-enforced approval channel policy (Phase 4).
+/// Guarantees Elevated/Critical (and non-Safe / non-current items on ambient surfaces) can NEVER be approved off-screen.
+public enum ApprovalChannelPolicy {
+    public static func normalizedChannel(_ raw: String?) -> String {
+        let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return trimmed.isEmpty ? "app" : trimmed
+    }
+
+    public static func isAllowed(
+        channel rawChannel: String?,
+        resolution: ApprovalResolution,
+        riskTier: RiskTier,
+        isCurrentApproval: Bool
+    ) -> Bool {
+        let channel = normalizedChannel(rawChannel)
+        if channel == "app" { return true }
+        // Quick Settings tile & Glyph flip NEVER approve or deny anything
+        if channel == "tile" || channel == "glyph" { return false }
+        // Ambient surfaces (widget, notification, watch):
+        //  - Approve: ONLY Safe AND current approval
+        //  - Deny: allowed on notification/watch for current approval
+        if resolution == .allow {
+            guard ["widget", "notification", "watch"].contains(channel) else { return false }
+            return riskTier == .safe && isCurrentApproval
+        }
+        if resolution == .deny {
+            return ["notification", "watch"].contains(channel) && isCurrentApproval
+        }
+        return false
     }
 }

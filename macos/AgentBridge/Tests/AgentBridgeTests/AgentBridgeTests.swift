@@ -1,4 +1,5 @@
 import XCTest
+import CryptoKit
 @testable import AgentBridge
 
 final class AgentBridgeTests: XCTestCase {
@@ -498,5 +499,90 @@ final class AgentBridgeTests: XCTestCase {
         XCTAssertEqual(capStatus, 429)
         _ = try? await w1.value
         _ = try? await w2.value
+    }
+
+    func testApprovalChannelPolicyEveryChannelByTierAndHMACBinding() {
+        let tiers: [RiskTier] = [.safe, .standard, .elevated, .critical]
+        for tier in tiers {
+            // 1. app (and missing header -> app): allowed for all tiers
+            XCTAssertTrue(ApprovalChannelPolicy.isAllowed(channel: "app", resolution: .allow, riskTier: tier, isCurrentApproval: true))
+            XCTAssertTrue(ApprovalChannelPolicy.isAllowed(channel: nil, resolution: .allow, riskTier: tier, isCurrentApproval: true))
+            // 2. tile & glyph: NEVER allowed to approve or deny any tier
+            XCTAssertFalse(ApprovalChannelPolicy.isAllowed(channel: "tile", resolution: .allow, riskTier: tier, isCurrentApproval: true))
+            XCTAssertFalse(ApprovalChannelPolicy.isAllowed(channel: "tile", resolution: .deny, riskTier: tier, isCurrentApproval: true))
+            XCTAssertFalse(ApprovalChannelPolicy.isAllowed(channel: "glyph", resolution: .allow, riskTier: tier, isCurrentApproval: true))
+            XCTAssertFalse(ApprovalChannelPolicy.isAllowed(channel: "glyph", resolution: .deny, riskTier: tier, isCurrentApproval: true))
+            // 3. widget, notification, watch: approve ONLY Safe AND current approval
+            for ch in ["widget", "notification", "watch"] {
+                XCTAssertEqual(
+                    ApprovalChannelPolicy.isAllowed(channel: ch, resolution: .allow, riskTier: tier, isCurrentApproval: true),
+                    tier == .safe,
+                    "Channel \(ch) approve for \(tier)"
+                )
+                // Non-current approval NEVER allowed on ambient channels even if Safe
+                XCTAssertFalse(ApprovalChannelPolicy.isAllowed(channel: ch, resolution: .allow, riskTier: tier, isCurrentApproval: false))
+            }
+        }
+        // 4. X-Pilot-Channel is bound into HMAC (stripping or swapping header fails verification)
+        let validator = HMACAuthValidator(maxSkewSeconds: 30)
+        let ts = String(Int(Date().timeIntervalSince1970))
+        let body = Data("{\"resolution\":\"allow\"}".utf8)
+        let widgetSig = BridgeSecurity.hmacSignatureHex(key: "k", method: "POST", path: "/v1/approvals/1/decide", timestamp: ts, body: body, channel: "widget")
+        // Stripping X-Pilot-Channel to pretend it's `app` MUST FAIL HMAC!
+        XCTAssertFalse(validator.verify(key: "k", method: "POST", path: "/v1/approvals/1/decide", timestampHeader: ts, signatureHeader: widgetSig, body: body, channelHeader: nil))
+        XCTAssertFalse(validator.verify(key: "k", method: "POST", path: "/v1/approvals/1/decide", timestampHeader: ts, signatureHeader: widgetSig, body: body, channelHeader: "app"))
+        XCTAssertTrue(validator.verify(key: "k", method: "POST", path: "/v1/approvals/1/decide", timestampHeader: ts, signatureHeader: widgetSig, body: body, channelHeader: "widget"))
+    }
+
+    func testAppUpdateVerifierEd25519HostAllowlistSHASignerAndHelperScript() throws {
+        let priv = Curve25519.Signing.PrivateKey()
+        let pubB64 = priv.publicKey.rawRepresentation.base64EncodedString()
+
+        let zipBytes = Data("fake-zip-payload".utf8)
+        let zipSHA = AppUpdateVerifier.sha256Hex(zipBytes)
+
+        let manifestJSON = """
+        {"schema":2,"version":"0.2.1","date":"2026-12-06","public":true,"macZipUrl":"https://github.com/shivambhotika/nothing-pilot/releases/download/v0.2.1/NothingPilot-0.2.1-macos.zip","sha256":"\(zipSHA)","minMacOS":"14.0","notes":["Bug fixes"]}
+        """
+        let manifestBytes = Data(manifestJSON.utf8)
+        let sigB64 = try priv.signature(for: manifestBytes).base64EncodedString()
+
+        // 1. Valid manifest passes
+        let verified = try AppUpdateVerifier.verifyManifest(
+            manifestBytes: manifestBytes,
+            signatureBase64: sigB64,
+            publicKeyBase64: pubB64,
+            currentVersion: "0.2.0",
+            currentMacOS: "15.0"
+        )
+        XCTAssertEqual(verified.version, "0.2.1")
+
+        // 2. Tampered manifest fails signature check
+        let tampered = Data(manifestJSON.replacingOccurrences(of: "0.2.1", with: "0.2.9").utf8)
+        XCTAssertThrowsError(try AppUpdateVerifier.verifyManifest(
+            manifestBytes: tampered, signatureBase64: sigB64, publicKeyBase64: pubB64, currentVersion: "0.2.0", currentMacOS: "15.0"
+        ))
+
+        // 3. Semver including pre-release tags
+        XCTAssertTrue(AppUpdateVerifier.isSemverGreater("0.2.0", than: "0.2.0-beta.1"))
+        XCTAssertFalse(AppUpdateVerifier.isSemverGreater("0.2.0-beta.1", than: "0.2.0"))
+        XCTAssertTrue(AppUpdateVerifier.isSemverGreater("0.2.1", than: "0.2.0"))
+
+        // 4. Host allowlist rejects non-GitHub & HTTP URLs
+        XCTAssertTrue(AppUpdateVerifier.isAllowedDownloadURL("https://github.com/shivambhotika/nothing-pilot/releases/download/v0.2.0/a.zip"))
+        XCTAssertTrue(AppUpdateVerifier.isAllowedDownloadURL("https://objects.githubusercontent.com/file.zip"))
+        XCTAssertFalse(AppUpdateVerifier.isAllowedDownloadURL("https://evil.example.com/a.zip"))
+        XCTAssertFalse(AppUpdateVerifier.isAllowedDownloadURL("http://github.com/a.zip"))
+
+        // 5. Artifact SHA & signer continuity checks
+        try AppUpdateVerifier.verifyArtifact(zipData: zipBytes, expectedSHA256: zipSHA, runningSignerSHA256: "abc", newSignerSHA256: "abc", newBundleID: "com.nothingpilot.app")
+        XCTAssertThrowsError(try AppUpdateVerifier.verifyArtifact(zipData: Data("bad".utf8), expectedSHA256: zipSHA, runningSignerSHA256: "abc", newSignerSHA256: "abc", newBundleID: "com.nothingpilot.app"))
+        XCTAssertThrowsError(try AppUpdateVerifier.verifyArtifact(zipData: zipBytes, expectedSHA256: zipSHA, runningSignerSHA256: "abc", newSignerSHA256: "def", newBundleID: "com.nothingpilot.app"))
+        XCTAssertThrowsError(try AppUpdateVerifier.verifyArtifact(zipData: zipBytes, expectedSHA256: zipSHA, runningSignerSHA256: "abc", newSignerSHA256: "abc", newBundleID: "com.evil.app"))
+
+        // 6. Install helper script syntax check
+        let script = AppUpdateVerifier.installHelperScript(pid: 999999, oldAppPath: "/tmp/Old.app", newAppPath: "/tmp/New.app", rollbackDir: "/tmp/rb", oldVersion: "0.2.0")
+        XCTAssertTrue(script.contains("Nothing Pilot 0.2.0.app"))
+        XCTAssertTrue(script.contains("com.apple.quarantine"))
     }
 }

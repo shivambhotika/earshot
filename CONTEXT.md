@@ -182,6 +182,12 @@
 - **Signing Continuity (Phases 1.2–1.3):** Verified published 0.1.0 APK cert SHA-256 (`4dde1a14732c3905569673be49b5b44be5578cf5321cc25a5ce3eb8909bc275e`) and pinned it in `scripts/release-pins.txt`; updated `scripts/release.sh` to enforce APK cert pin and require `NP_SIGN_IDENTITY` (allowing `--allow-adhoc` for local tests only). Confirmed 0.1.0 Mac app was ad-hoc signed.
 - **Cited Protocol Codecs & Mock (Phases 1.4–1.5):** Added cited `decodeDualList`/`encodeDualListRequest`/`decodeDualDeviceEvent`/`encodeDualConnect` and `decodeGestures`/`encodeGesture` (cited to `yashraut362/nothing-x-mac/web/core/commands.js` & `gesture-profiles.js`), fixed `setCustomEQ` preset-first order + read-back confirmation, added per-model flags (`dualListVerified`, `dualConnectVerified`, `gestureReadVerified`, `gestureWriteVerified` defaulting `false`), `EQShareCodec` (1,000-string fuzz tested), `EQWriteThrottler`, `EQPresetStore`, and extended `MockNothingTransport`. Added `scripts/test-bundle-replace.sh` (Phase 1.6).
 
+### D-034: v0.2.0 Core Engines — Channel Policy, AutoANCPolicy, VoiceNoteStore, Ed25519 AppUpdateVerifier & CLI Parity (2026-12-05)
+- **Server-Enforced Channel Policy (Phase 4):** Bound `X-Pilot-Channel` (`app|notification|widget|tile|watch|glyph`) into per-request HMAC in `BridgeSecurity.swift` (maintaining 0.1.0 compatibility when omitted) and enforced `ApprovalChannelPolicy` in `AgentServer.swift` (returns `403 {"error":"needs_screen"}` if any non-`app` channel tries to approve non-Safe or non-current approvals; `tile`/`glyph` never approve/deny). Opened signed phone `POST /v1/snooze` and included `buds` + `snoozeRemainingMinutes` in `AgentBridgeSnapshot`.
+- **Auto Noise Control (Phase 3):** Added pure `AutoANCPolicy` in `AudioEngine` (off by default, `meeting > focus > longRun`, user-always-wins override, 30s rate limit, defers during TTS/recording, exact original mode restore).
+- **Mac Extras & Native Updater (Phases 5–6.2):** Added `EarconPackStyle` (`PILOT | CLASSIC | OFF`), `VoiceNoteRouter` (never approves/denies even for "approve"/"yes"/"go ahead") + `VoiceNoteStore` (`notes/YYYY-MM-DD.md`, dir `0700`, file `0600`), and `AppUpdateVerifier` (CryptoKit Ed25519 signature, semver with pre-release tags, strict GitHub HTTPS host allowlist, SHA-256 + signer continuity + rollback helper script).
+- **CLI Parity:** Added `pilot buds eq [set|preset|export]`, `pilot buds gestures`, `pilot notes [open]`, and `pilot --version` (`0.2.0`).
+
 ---
 
 ## Open Items / Blockers

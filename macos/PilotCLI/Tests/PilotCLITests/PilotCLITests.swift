@@ -19,6 +19,14 @@ final class PilotCLITests: XCTestCase {
         )
         XCTAssertEqual(PilotCLIParser.parse(["pilot", "buds", "anc", "transparency"]), .budsANC(mode: "transparency"))
         XCTAssertEqual(PilotCLIParser.parse(["pilot", "buds", "ring", "left"]), .budsRing(side: "left"))
+        XCTAssertEqual(PilotCLIParser.parse(["pilot", "buds", "eq"]), .budsEQShow)
+        XCTAssertEqual(PilotCLIParser.parse(["pilot", "buds", "eq", "set", "2", "0", "-1"]), .budsEQSet(bass: 2, mid: 0, treble: -1))
+        XCTAssertEqual(PilotCLIParser.parse(["pilot", "buds", "eq", "preset", "voice"]), .budsEQPreset(name: "VOICE"))
+        XCTAssertEqual(PilotCLIParser.parse(["pilot", "buds", "eq", "export"]), .budsEQExport)
+        XCTAssertEqual(PilotCLIParser.parse(["pilot", "buds", "gestures"]), .budsGestures)
+        XCTAssertEqual(PilotCLIParser.parse(["pilot", "notes"]), .notes(open: false))
+        XCTAssertEqual(PilotCLIParser.parse(["pilot", "notes", "open"]), .notes(open: true))
+        XCTAssertEqual(PilotCLIParser.parse(["pilot", "--version"]), .version)
         XCTAssertEqual(PilotCLIParser.parse(["pilot", "shell-init", "zsh"]), .shellInit(shell: "zsh"))
     }
 

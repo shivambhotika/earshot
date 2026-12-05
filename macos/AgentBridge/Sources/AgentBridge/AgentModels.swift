@@ -255,6 +255,8 @@ public struct AgentBridgeSnapshot: Codable, Equatable, Sendable {
     public var presence: PresenceState
     public var lastPairedDevice: PairedDeviceInfo?
     public var revision: UInt64
+    public var buds: BudsBridgeState?
+    public var snoozeRemainingMinutes: Int
 
     public init(
         sessions: [AgentSession] = [],
@@ -262,7 +264,9 @@ public struct AgentBridgeSnapshot: Codable, Equatable, Sendable {
         pendingQuestions: [PendingQuestion] = [],
         presence: PresenceState = .atDesk,
         lastPairedDevice: PairedDeviceInfo? = nil,
-        revision: UInt64 = 0
+        revision: UInt64 = 0,
+        buds: BudsBridgeState? = nil,
+        snoozeRemainingMinutes: Int = 0
     ) {
         self.sessions = sessions
         self.pendingApprovals = pendingApprovals
@@ -270,6 +274,8 @@ public struct AgentBridgeSnapshot: Codable, Equatable, Sendable {
         self.presence = presence
         self.lastPairedDevice = lastPairedDevice
         self.revision = revision
+        self.buds = buds
+        self.snoozeRemainingMinutes = snoozeRemainingMinutes
     }
 }
 

@@ -236,4 +236,58 @@ final class AudioEngineTests: XCTestCase {
             .inMeeting(title: "Late Deploy")
         )
     }
+
+    func testAutoANCPolicyPriorityOverrideRateLimitAndRestore() {
+        var policy = AutoANCPolicy(minWriteInterval: 30)
+        let cfg = AutoANCConfig(enabled: true, focusMode: .ancHigh, longRunMode: .ancHigh, meetingMode: .transparency)
+        let t0 = Date(timeIntervalSince1970: 2000)
+
+        // 1. Disabled config -> nil
+        var offCfg = cfg; offCfg.enabled = false
+        XCTAssertNil(policy.evaluate(config: offCfg, activeTriggers: [.focus], budsConnected: true, supportsANC: true, supportsTransparency: true, currentMode: .off, isSpeakingOrRecording: false, now: t0))
+
+        // 2. Focus starts (from OFF) -> ANC HIGH
+        policy = AutoANCPolicy(minWriteInterval: 30)
+        let a1 = policy.evaluate(config: cfg, activeTriggers: [.focus], budsConnected: true, supportsANC: true, supportsTransparency: true, currentMode: .off, isSpeakingOrRecording: false, now: t0)
+        XCTAssertEqual(a1, AutoANCAction(mode: .ancHigh, chipText: "ANC HIGH · FOCUS", isRestore: false))
+
+        // 3. Meeting overlaps 10s later -> rate-limited & deferred until 30s passes
+        XCTAssertNil(policy.evaluate(config: cfg, activeTriggers: [.focus, .meeting], budsConnected: true, supportsANC: true, supportsTransparency: true, currentMode: .ancHigh, isSpeakingOrRecording: false, now: t0.addingTimeInterval(10)))
+        // At 31s, deferred meeting (higher priority than focus) fires TRANSPARENCY
+        let a2 = policy.evaluate(config: cfg, activeTriggers: [.focus, .meeting], budsConnected: true, supportsANC: true, supportsTransparency: true, currentMode: .ancHigh, isSpeakingOrRecording: false, now: t0.addingTimeInterval(31))
+        XCTAssertEqual(a2, AutoANCAction(mode: .transparency, chipText: "TRANSPARENCY · MEETING", isRestore: false))
+
+        // 4. All triggers end at t0+70 -> restores exact original mode (.off)
+        let a3 = policy.evaluate(config: cfg, activeTriggers: [], budsConnected: true, supportsANC: true, supportsTransparency: true, currentMode: .transparency, isSpeakingOrRecording: false, now: t0.addingTimeInterval(70))
+        XCTAssertEqual(a3, AutoANCAction(mode: .off, chipText: "OFF · RESTORED", isRestore: true))
+
+        // 5. User override mid-trigger -> auto stops for that trigger and does NOT override user
+        let t1 = t0.addingTimeInterval(120)
+        _ = policy.evaluate(config: cfg, activeTriggers: [.focus], budsConnected: true, supportsANC: true, supportsTransparency: true, currentMode: .off, isSpeakingOrRecording: false, now: t1)
+        policy.noteExternalUserChange()
+        XCTAssertNil(policy.evaluate(config: cfg, activeTriggers: [.focus], budsConnected: true, supportsANC: true, supportsTransparency: true, currentMode: .transparency, isSpeakingOrRecording: false, now: t1.addingTimeInterval(40)))
+
+        // 6. Defer while TTS is speaking
+        var p2 = AutoANCPolicy(minWriteInterval: 30)
+        XCTAssertNil(p2.evaluate(config: cfg, activeTriggers: [.longRun], budsConnected: true, supportsANC: true, supportsTransparency: true, currentMode: .off, isSpeakingOrRecording: true, now: t0))
+        let afterTTS = p2.evaluate(config: cfg, activeTriggers: [.longRun], budsConnected: true, supportsANC: true, supportsTransparency: true, currentMode: .off, isSpeakingOrRecording: false, now: t0.addingTimeInterval(5))
+        XCTAssertEqual(afterTTS?.mode, .ancHigh)
+    }
+
+    func testVoiceNoteRouterNeverApprovesAndStorePersists0600() {
+        // Even if the note literally says "approve", "yes", or "go ahead", it is NEVER an approval!
+        for phrase in ["approve", "yes", "go ahead"] {
+            XCTAssertEqual(VoiceNoteRouter.route(transcript: phrase, sendToAgentEnabled: false), .saveOnly(phrase))
+            XCTAssertEqual(VoiceNoteRouter.route(transcript: phrase, sendToAgentEnabled: true), .saveAndSteer(phrase))
+        }
+        XCTAssertNil(VoiceNoteRouter.route(transcript: "   ", sendToAgentEnabled: true))
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("np-notes-\(UUID().uuidString)")
+        let store = VoiceNoteStore(notesDirectory: tmp)
+        let url = store.append(text: "Check retry backoff in Bridge")
+        XCTAssertNotNil(url)
+        let content = store.readToday()
+        XCTAssertTrue(content.contains("Check retry backoff in Bridge"))
+        try? FileManager.default.removeItem(at: tmp)
+    }
 }
