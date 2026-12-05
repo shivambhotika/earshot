@@ -1,0 +1,25 @@
+{
+  "schema": 2,
+  "channel": "beta",
+  "publishedAt": "2026-12-05T18:25:57Z",
+  "version": "0.2.4",
+  "date": "2026-12-05",
+  "public": true,
+  "minMacOS": "14.0",
+  "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.2.4/NothingPilot-0.2.4-macos.zip",
+  "sha256": "71b5a7fa0ccb0cac9221ad11bf4f99ebcbbefc8c10ca46ce63c7fdf36a0072d9",
+  "sizeMB": 2.5,
+  "apkUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.2.4/NothingPilot-0.2.4.apk",
+  "apk": {
+    "versionName": "0.2.4",
+    "versionCode": 7,
+    "sha256": "ece68243fddf467ec603824ba760a5ccb0717e3df85893623df6850df6051363"
+  },
+  "homebrewTap": false,
+  "notes": [
+    "Bridge v2 security: mutual Mac proof (S1), mandatory AES-256-GCM encryption (S2), per-device keys (S8), and Android Keystore wrapping",
+    "Non-intrusive defaults: Mic Lock, Shoulder Tap, and per-turn done sounds are off by default",
+    "Native Swift Claude hook (<=15ms p95), terminal-only hook scoping, and network trust labels"
+  ],
+  "changelogUrl": "https://nothing-pilot.vercel.app/changelog#v0-2-4"
+}
