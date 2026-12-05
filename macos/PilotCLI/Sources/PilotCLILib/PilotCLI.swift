@@ -488,9 +488,52 @@ public enum PilotCLIRunner {
                 fputs("pilot buds analyze: cannot read \(path)\n", stderr)
                 return 1
             }
-            let lines = content.split(separator: "\n")
-            print("Analyzed \(lines.count) capture records from \(path).")
-            print("Use the Developer panel in Nothing Pilot or WearCaptureAnalyzer tests for marker correlation.")
+            struct Rec: Decodable {
+                let ts: Double
+                let kind: String
+                let cmdHex: String?
+                let payloadHex: String?
+                let marker: String?
+            }
+            let dec = JSONDecoder()
+            let recs = content.split(separator: "\n").compactMap { try? dec.decode(Rec.self, from: Data($0.utf8)) }
+            let markers = recs.filter { $0.kind == "marker" }
+            let frames = recs.filter { $0.kind == "frame" && $0.cmdHex != nil && $0.payloadHex != nil }
+            print("Records: \(recs.count) (\(frames.count) frames, \(markers.count) markers)")
+            guard !markers.isEmpty && !frames.isEmpty else {
+                print("Need both frames and markers in capture file to correlate.")
+                return 0
+            }
+            var byCmd: [String: [Rec]] = [:]
+            for f in frames { byCmd[f.cmdHex!, default: []].append(f) }
+            var scored: [(cmd: String, matched: Int, total: Int, payloads: Set<String>)] = []
+            for (cmd, list) in byCmd {
+                var matched = 0
+                var seenPayloads: Set<String> = []
+                for m in markers {
+                    let near = list.filter { abs($0.ts - m.ts) <= 2.0 }
+                    if let closest = near.min(by: { abs($0.ts - m.ts) < abs($1.ts - m.ts) }) {
+                        matched += 1
+                        if let p = closest.payloadHex { seenPayloads.insert(p) }
+                    }
+                }
+                if matched > 0 {
+                    scored.append((cmd, matched, markers.count, seenPayloads))
+                }
+            }
+            scored.sort {
+                if $0.matched != $1.matched { return $0.matched > $1.matched }
+                return $0.payloads.count > $1.payloads.count
+            }
+            if scored.isEmpty {
+                print("No frames appeared within 2s of any marker.")
+            } else {
+                print("TOP CANDIDATES:")
+                for item in scored.prefix(5) {
+                    let changes = item.payloads.count > 1 ? "payload changes (\(item.payloads.count) variants)" : "static payload"
+                    print("  \(item.cmd)  \(item.matched)/\(item.total) markers  \(changes)")
+                }
+            }
             return 0
 
         case .pair:
