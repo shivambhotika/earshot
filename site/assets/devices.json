@@ -1,0 +1,185 @@
+{
+  "count": 20,
+  "models": [
+    {
+      "model": "Nothing Headphone (1) Pro",
+      "brand": "NOTHING",
+      "gesture": "Button",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": true
+    },
+    {
+      "model": "Nothing Headphone (1)",
+      "brand": "NOTHING",
+      "gesture": "Button",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": true
+    },
+    {
+      "model": "Nothing Headphone (a)",
+      "brand": "NOTHING",
+      "gesture": "Button",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": false
+    },
+    {
+      "model": "Nothing Ear (open)",
+      "brand": "NOTHING",
+      "gesture": "Pinch",
+      "anc": false,
+      "eq": true,
+      "ring": true,
+      "inEar": false
+    },
+    {
+      "model": "Nothing Ear (3a)",
+      "brand": "NOTHING",
+      "gesture": "Pinch",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": true
+    },
+    {
+      "model": "Nothing Ear (a)",
+      "brand": "NOTHING",
+      "gesture": "Pinch",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": true
+    },
+    {
+      "model": "Nothing Ear (3)",
+      "brand": "NOTHING",
+      "gesture": "Pinch",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": true
+    },
+    {
+      "model": "Nothing ear (1)",
+      "brand": "NOTHING",
+      "gesture": "Pinch",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": true
+    },
+    {
+      "model": "Ear (Stick)",
+      "brand": "NOTHING",
+      "gesture": "Pinch",
+      "anc": false,
+      "eq": true,
+      "ring": true,
+      "inEar": true
+    },
+    {
+      "model": "Nothing Ear",
+      "brand": "NOTHING",
+      "gesture": "Pinch",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": true
+    },
+    {
+      "model": "Ear (2)",
+      "brand": "NOTHING",
+      "gesture": "Pinch",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": true
+    },
+    {
+      "model": "CMF Headphone Pro",
+      "brand": "CMF",
+      "gesture": "Button",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": false
+    },
+    {
+      "model": "CMF Buds 2 Plus",
+      "brand": "CMF",
+      "gesture": "Tap",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": true
+    },
+    {
+      "model": "CMF Buds Pro 2",
+      "brand": "CMF",
+      "gesture": "Tap / Dial",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": true
+    },
+    {
+      "model": "CMF Clip Pro",
+      "brand": "CMF",
+      "gesture": "Tap",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": false
+    },
+    {
+      "model": "Neckband Pro",
+      "brand": "CMF",
+      "gesture": "Tap / Dial",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": false
+    },
+    {
+      "model": "CMF Buds 2a",
+      "brand": "CMF",
+      "gesture": "Tap",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": false
+    },
+    {
+      "model": "CMF Buds 2",
+      "brand": "CMF",
+      "gesture": "Tap",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": true
+    },
+    {
+      "model": "CMF Buds",
+      "brand": "CMF",
+      "gesture": "Tap",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": true
+    },
+    {
+      "model": "Buds Pro",
+      "brand": "CMF",
+      "gesture": "Tap",
+      "anc": true,
+      "eq": true,
+      "ring": true,
+      "inEar": true
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Nothing Pilot — Local Release Packager (Mac .zip + SHA-256 + Android APK + site/release.json)
+# Does NOT publish automatically; prints the exact `gh release create` command at the end.
+set -euo pipefail
+
+VERSION="${1:-}"
+if [ -z "$VERSION" ]; then
+  echo "Usage: ./scripts/release.sh <version>   (e.g. ./scripts/release.sh 0.1.0)" >&2
+  exit 1
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+OWNER="${NP_GITHUB_OWNER:-shivambhotika}"
+REPO="${NP_GITHUB_REPO:-nothing-pilot}"
+OUT_DIR="$REPO_ROOT/dist/release-${VERSION}"
+mkdir -p "$OUT_DIR"
+
+echo "────────────────────────────────────────────────────────"
+echo "  NOTHING PILOT // PACKAGING RELEASE v${VERSION}"
+echo "────────────────────────────────────────────────────────"
+
+# 1. Build Android APK first so it can be bundled into the Mac app too
+export PATH="/opt/homebrew/opt/openjdk@17/bin:$PATH"
+"$REPO_ROOT/mobile/android/build-apk.sh"
+APK_SRC="$(ls -1 "$REPO_ROOT"/mobile/android/dist/NothingPilot-*.apk 2>/dev/null | head -n 1 || echo "$REPO_ROOT/mobile/android/dist/NothingPilot.apk")"
+APK_OUT="$OUT_DIR/NothingPilot-${VERSION}.apk"
+cp "$APK_SRC" "$APK_OUT"
+
+# 2. Build Mac app in release mode
+"$REPO_ROOT/macos/NothingPilotApp/scripts/build-app.sh" release
+APP_BUNDLE="$REPO_ROOT/macos/NothingPilotApp/dist/Nothing Pilot.app"
+
+# 3. Code sign
+if [ -n "${NP_SIGN_IDENTITY:-}" ]; then
+  echo "Signing with identity: $NP_SIGN_IDENTITY"
+  codesign --force --deep --options runtime --sign "$NP_SIGN_IDENTITY" "$APP_BUNDLE"
+else
+  echo "⚠️  WARNING: NP_SIGN_IDENTITY not set — signing ad-hoc (--sign -)." >&2
+  echo "   Ad-hoc signatures change each build, so macOS will re-ask for permissions after updates." >&2
+  echo "   See docs/RELEASING.md to create a reusable self-signed Code Signing certificate." >&2
+  codesign --force --deep --sign - "$APP_BUNDLE"
+fi
+
+# 4. Zip with ditto and write SHA-256
+ZIP_NAME="NothingPilot-${VERSION}-macos.zip"
+ZIP_OUT="$OUT_DIR/$ZIP_NAME"
+rm -f "$ZIP_OUT" "$ZIP_OUT.sha256"
+ditto -c -k --keepParent "$APP_BUNDLE" "$ZIP_OUT"
+
+SHA256="$(shasum -a 256 "$ZIP_OUT" | awk '{print $1}')"
+echo "$SHA256  $ZIP_NAME" > "$ZIP_OUT.sha256"
+
+SIZE_BYTES="$(stat -f%z "$ZIP_OUT")"
+SIZE_MB="$(awk -v b="$SIZE_BYTES" 'BEGIN { printf "%.1f", b / (1024 * 1024) }')"
+TODAY="$(date +%Y-%m-%d)"
+
+# 5. Update site/release.json
+cat > "$REPO_ROOT/site/release.json" <<EOF
+{
+  "version": "${VERSION}",
+  "date": "${TODAY}",
+  "public": true,
+  "macZipUrl": "https://github.com/${OWNER}/${REPO}/releases/download/v${VERSION}/${ZIP_NAME}",
+  "sha256": "${SHA256}",
+  "sizeMB": ${SIZE_MB},
+  "apkUrl": "https://github.com/${OWNER}/${REPO}/releases/download/v${VERSION}/NothingPilot-${VERSION}.apk",
+  "homebrewTap": false
+}
+EOF
+
+echo ""
+echo "✓ Artifacts ready in $OUT_DIR"
+echo "  • $ZIP_OUT (${SIZE_MB} MB)"
+echo "  • $ZIP_OUT.sha256 ($SHA256)"
+echo "  • $APK_OUT"
+echo "  • Updated site/release.json"
+echo ""
+echo "To publish on GitHub (not run automatically):"
+echo "  gh release create v${VERSION} \\"
+echo "    \"$ZIP_OUT\" \\"
+echo "    \"$ZIP_OUT.sha256\" \\"
+echo "    \"$APK_OUT\" \\"
+echo "    --title \"Nothing Pilot v${VERSION}\" \\"
+echo "    --generate-notes"

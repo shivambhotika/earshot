@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#000000" />
+  <title>Nothing Pilot — your AI agents, in your ears</title>
+  <meta name="description" content="A free, open-source Mac notch app for Claude Code, Codex and Cursor. Hear what your agents need and approve safe steps from your Nothing buds." />
+  <link rel="canonical" href="https://nothing-pilot.vercel.app/" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Nothing Pilot — your AI agents, in your ears" />
+  <meta property="og:description" content="A free, open-source Mac notch app for Claude Code, Codex and Cursor. Hear what your agents need and approve safe steps from your Nothing buds." />
+  <meta property="og:url" content="https://nothing-pilot.vercel.app/" />
+  <meta property="og:image" content="https://nothing-pilot.vercel.app/assets/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Nothing Pilot — your AI agents, in your ears" />
+  <meta name="twitter:description" content="A free, open-source Mac notch app for Claude Code, Codex and Cursor. Approve safe steps from your Nothing buds." />
+  <meta name="twitter:image" content="https://nothing-pilot.vercel.app/assets/og.png" />
+
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/icon-32.png" />
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+  <link rel="stylesheet" href="/assets/site.css?v=0.1.0" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Nothing Pilot",
+    "operatingSystem": "macOS 14",
+    "applicationCategory": "DeveloperApplication",
+    "url": "https://nothing-pilot.vercel.app/",
+    "license": "https://opensource.org/licenses/MIT",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div id="copyLive" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="nav-brand" href="/">
+        <img src="/assets/icon.svg" width="24" height="24" alt="" />
+        <span class="nav-brand-name">NOTHING PILOT</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a class="nav-link" href="#how">HOW IT WORKS</a>
+        <a class="nav-link" href="#safety">SAFETY</a>
+        <a class="nav-link" href="#devices">DEVICES</a>
+        <a class="nav-link" href="#install">INSTALL</a>
+        <a class="nav-link" href="https://github.com/shivambhotika/nothing-pilot" rel="noopener">GITHUB<span id="ghStars"></span></a>
+        <button class="theme-btn" type="button" data-theme-toggle aria-label="Toggle color theme">[ DARK ]</button>
+        <a class="btn btn-primary btn-sm" href="#install">DOWNLOAD</a>
+      </nav>
+
+      <button class="mobile-menu-btn" id="mobileMenuBtn" type="button" aria-expanded="false" aria-controls="mobileOverlay">MENU</button>
+    </div>
+  </header>
+
+  <div class="mobile-overlay" id="mobileOverlay" role="dialog" aria-modal="true" aria-label="Navigation menu" hidden>
+    <div>
+      <div class="mobile-overlay-top">
+        <span class="nav-brand-name">NOTHING PILOT</span>
+        <button class="mobile-menu-btn" id="mobileCloseBtn" type="button" aria-label="Close menu">CLOSE</button>
+      </div>
+      <nav class="mobile-overlay-links" aria-label="Mobile">
+        <a href="#how">How it works</a>
+        <a href="#safety">Safety</a>
+        <a href="#devices">Devices</a>
+        <a href="#install">Install</a>
+        <a href="https://github.com/shivambhotika/nothing-pilot" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+    <div class="nav-inner">
+      <button class="theme-btn" type="button" data-theme-toggle aria-label="Toggle color theme">[ DARK ]</button>
+      <a class="btn btn-primary" href="#install">DOWNLOAD</a>
+    </div>
+  </div>
+
+  <main id="main">
+    <!-- 3.2 Hero -->
+    <section class="hero-section" aria-labelledby="hero-heading">
+      <div class="container">
+        <div class="hero-grid">
+          <div class="hero-left">
+            <span class="mono-label">FREE · OPEN SOURCE · MACOS 14+</span>
+            <h1 id="hero-heading" class="hero-title">YOUR AGENTS,<br />IN YOUR EARS.</h1>
+            <p class="hero-sub">Pilot lives in your Mac's notch. When Claude Code, Codex or Cursor needs you, you hear it in your Nothing buds. Pinch or tap to approve the safe stuff. Anything risky waits for your eyes.</p>
+
+            <div class="hero-cta-row">
+              <a class="btn btn-primary" id="heroPrimaryCta" href="/download">DOWNLOAD FOR MAC</a>
+              <a class="btn" id="heroSecondaryCta" href="https://github.com/shivambhotika/nothing-pilot" rel="noopener" hidden>STAR ON GITHUB</a>
+
+              <div class="cmd-block-wrap" id="heroCmdWrap">
+                <div class="cmd-block">
+                  <code id="heroInstallCmd">$ curl -fsSL https://nothing-pilot.vercel.app/install | bash</code>
+                  <button class="copy-btn" type="button" data-copy-target="heroInstallCmd" aria-label="Copy install command">COPY</button>
+                </div>
+                <a class="script-link" href="/install.sh">READ THE SCRIPT →</a>
+              </div>
+            </div>
+            <p class="hero-note" id="heroVisitorNote" hidden></p>
+          </div>
+
+          <div class="hero-right">
+            <div class="demo-stage-wrap">
+              <div class="sr-only">
+                Interactive demonstration of Nothing Pilot cycling through four states:
+                1. Dormant notch pill showing earbud battery levels L 82 and R 79.
+                2. Expanded approval request from Claude Code in nothing-pilot to run tests, marked SAFE, heard in your buds.
+                3. Approved via double-pinch or double-tap on your earbuds.
+                4. Critical command rm -rf ./dist marked CRITICAL with earbud pinch disabled, requiring screen review.
+              </div>
+
+              <div class="demo-screen" id="notchDemo" aria-hidden="true">
+                <div class="demo-bezel-top"></div>
+                <div class="demo-notch" id="demoNotch">
+                  <div class="demo-notch-bar">
+                    <span class="demo-notch-left">
+                      <span class="demo-red-dot" id="demoRedDot" hidden></span>
+                      <img src="/assets/icon.svg" width="14" height="14" alt="" />
+                    </span>
+                    <span class="demo-camera"></span>
+                    <span>L 82 · R 79</span>
+                  </div>
+
+                  <div class="demo-card" id="demoCard" hidden>
+                    <div class="demo-card-head">
+                      <span id="demoAgent">CLAUDE CODE · nothing-pilot</span>
+                      <span class="demo-chip" id="demoChip">SAFE</span>
+                    </div>
+                    <div class="demo-msg" id="demoMsg">Wants to run the tests.</div>
+                    <div class="demo-bud-row">
+                      <span class="demo-bud-indicator">
+                        <span class="demo-bud-ring" id="demoBudRing">
+                          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="6" r="3"/><path d="M8 9v5"/></svg>
+                        </span>
+                        <span id="demoBudText">HEARD IN YOUR BUDS</span>
+                      </span>
+                      <span id="demoStatusText">2× PINCH / TAP</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="demo-controls">
+                <span class="mono-label">LIVE DEMO · NOT A VIDEO</span>
+                <div class="demo-dots" role="group" aria-label="Demo states">
+                  <button class="demo-step-btn" type="button" data-demo-step="0" aria-pressed="true" aria-label="State 1: Dormant"><span class="demo-step-sq"></span></button>
+                  <button class="demo-step-btn" type="button" data-demo-step="1" aria-pressed="false" aria-label="State 2: Safe approval"><span class="demo-step-sq"></span></button>
+                  <button class="demo-step-btn" type="button" data-demo-step="2" aria-pressed="false" aria-label="State 3: Approved by buds"><span class="demo-step-sq"></span></button>
+                  <button class="demo-step-btn" type="button" data-demo-step="3" aria-pressed="false" aria-label="State 4: Critical review on screen"><span class="demo-step-sq"></span></button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="fact-strip">
+          <span class="fact-item">CLAUDE CODE · CODEX <span class="beta-tag">BETA</span> · CURSOR <span class="beta-tag">BETA</span> · GEMINI CLI <span class="beta-tag">BETA</span></span>
+          <span class="fact-sep" aria-hidden="true"></span>
+          <span class="fact-item"><span data-device-count>20</span> NOTHING &amp; CMF MODELS</span>
+          <span class="fact-sep" aria-hidden="true"></span>
+          <span class="fact-item">RUNS 100% ON YOUR MAC</span>
+          <span class="fact-sep" aria-hidden="true"></span>
+          <span class="fact-item">$0 · MIT LICENSE</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3.3 How it works -->
+    <section class="section section-first reveal" id="how" aria-labelledby="how-heading">
+      <div class="container">
+        <div class="section-head">
+          <span class="mono-label">HOW IT WORKS</span>
+          <h2 id="how-heading" class="section-h2">Three beats, zero context switching.</h2>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <span class="step-num">01</span>
+            <h3 class="step-title">Your agent asks</h3>
+            <p>Claude Code wants to run a command or edit a file. Pilot catches it before it happens.</p>
+          </div>
+          <div class="step-arrow" aria-hidden="true">
+            <svg width="36" height="12" viewBox="0 0 36 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M0 6h34M29 1l5 5-5 5"/></svg>
+          </div>
+          <div class="step-card">
+            <span class="step-num">02</span>
+            <h3 class="step-title">You hear it</h3>
+            <p>A short sound in one ear, and an optional spoken line: who's asking, in which repo, and what for.</p>
+          </div>
+          <div class="step-arrow" aria-hidden="true">
+            <svg width="36" height="12" viewBox="0 0 36 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M0 6h34M29 1l5 5-5 5"/></svg>
+          </div>
+          <div class="step-card">
+            <span class="step-num">03</span>
+            <h3 class="step-title">You answer</h3>
+            <p>Pinch or tap your buds for safe steps. Say a word to steer. Risky steps open on screen or on your phone.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3.4 Features -->
+    <section class="section reveal" aria-labelledby="features-heading">
+      <div class="container">
+        <h2 id="features-heading" class="sr-only">Features</h2>
+        <div class="feature-stack">
+          <!-- Feature 1 -->
+          <div class="feature-row">
+            <div class="feature-copy">
+              <span class="mono-label">THE NOTCH COCKPIT</span>
+              <h3 class="section-h2">Everything your agents are doing, one glance up.</h3>
+              <p class="section-body">Pending approvals, running sessions and what's playing, tucked around your MacBook's camera. It hides when there's nothing to say.</p>
+              <div class="stat-list">
+                <div class="stat-list-row"><span>APPROVALS</span><span>LIVE</span></div>
+                <div class="stat-list-row"><span>SESSIONS</span><span>PER REPO</span></div>
+                <div class="stat-list-row"><span>NOW PLAYING</span><span>SPOTIFY, MUSIC, YOUTUBE</span></div>
+              </div>
+            </div>
+            <div class="feature-visual">
+              <div class="ui-fragment" aria-hidden="true">
+                <div class="frag-bar"><span>PILOT · BUDS · VOICE</span><span>[READY]</span></div>
+                <div class="frag-divider"></div>
+                <div class="frag-bar"><span>CLAUDE CODE // NOTHING-PILOT</span><span class="demo-chip">SAFE</span></div>
+                <div class="step-title">Approval 1. Wants to run tests.</div>
+                <div class="frag-bar"><span>⏎ APPROVE · ⌫ DENY · S STEER</span><span>01 PENDING</span></div>
+                <div class="frag-divider"></div>
+                <div class="frag-bar"><span>NOW PLAYING · SPOTIFY</span><span>VOL 72</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Feature 2 -->
+          <div class="feature-row flip">
+            <div class="feature-copy">
+              <span class="mono-label">HANDS-FREE</span>
+              <h3 class="section-h2">Keep your hands on your work.</h3>
+              <p class="section-body">Left ear means done. Right ear means it needs you. Both ears means stop and look. Voice runs on your Mac, so nothing you say leaves it.</p>
+              <div class="stat-list">
+                <div class="stat-list-row"><span>SOUND CUES</span><span>SPATIAL</span></div>
+                <div class="stat-list-row"><span>VOICE</span><span>ON DEVICE</span></div>
+                <div class="stat-list-row"><span>STEER</span><span>BY VOICE</span></div>
+              </div>
+            </div>
+            <div class="feature-visual">
+              <div class="ui-fragment" aria-hidden="true">
+                <div class="frag-buds-grid">
+                  <div class="frag-bud-box">
+                    <span class="mono-label">LEFT EAR · DONE</span>
+                    <div class="frag-wave">
+                      <span class="w-10"></span><span class="w-22"></span><span class="w-16"></span><span class="w-26"></span><span class="w-12"></span>
+                    </div>
+                  </div>
+                  <div class="frag-bud-box">
+                    <span class="mono-label">RIGHT EAR · NEEDS YOU</span>
+                    <div class="frag-wave">
+                      <span class="w-14"></span><span class="w-26"></span><span class="w-18"></span><span class="w-28"></span><span class="w-16"></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Feature 3 -->
+          <div class="feature-row">
+            <div class="feature-copy">
+              <span class="mono-label">AWAY FROM YOUR DESK</span>
+              <h3 class="section-h2">Step away. Your phone takes over.</h3>
+              <p class="section-body">Scan one code from the notch. Android gets the app, iPhone gets a home-screen shortcut. Approvals follow you, and your Mac goes quiet.</p>
+              <p class="small-note">Android app supports locked-phone notifications via a foreground watcher. iPhone: keep Pilot open for live alerts.</p>
+              <div class="stat-list">
+                <div class="stat-list-row"><span>PAIRING</span><span>ONE QR</span></div>
+                <div class="stat-list-row"><span>ANDROID</span><span>APP</span></div>
+                <div class="stat-list-row"><span>IPHONE</span><span>HOME SCREEN</span></div>
+              </div>
+            </div>
+            <div class="feature-visual">
+              <div class="ui-fragment" aria-hidden="true">
+                <div class="frag-phone">
+                  <div class="frag-bar"><span>PILOT</span><span>AWAY</span></div>
+                  <div class="frag-divider"></div>
+                  <span class="mono-label">CLAUDE CODE // NOTHING-PILOT</span>
+                  <div class="demo-msg">Approval 1. Wants to run tests.</div>
+                  <div class="hero-cta-row">
+                    <span class="btn btn-primary btn-sm">APPROVE</span>
+                    <span class="btn btn-sm">DENY</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Feature 4 -->
+          <div class="feature-row flip">
+            <div class="feature-copy">
+              <span class="mono-label">YOUR BUDS, FULLY</span>
+              <h3 class="section-h2">Every Nothing X control, without your phone.</h3>
+              <p class="section-body">Noise control, EQ, in-ear detection, low latency and ring, straight from the notch.</p>
+              <div class="stat-list">
+                <div class="stat-list-row"><span>ANC</span><span>ALL MODES</span></div>
+                <div class="stat-list-row"><span>EQ</span><span>PRESETS</span></div>
+                <div class="stat-list-row"><span>FIND</span><span>RING L / R</span></div>
+              </div>
+            </div>
+            <div class="feature-visual">
+              <div class="ui-fragment" aria-hidden="true">
+                <div class="frag-seg">
+                  <span class="frag-seg-item">OFF</span>
+                  <span class="frag-seg-item">TRANSPARENT</span>
+                  <span class="frag-seg-item active">ANC</span>
+                </div>
+                <div class="frag-divider"></div>
+                <div class="frag-battery-big">L 82% · R 79% · CASE 64%</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3.5 Safety -->
+    <section class="section reveal" id="safety" aria-labelledby="safety-heading">
+      <div class="container">
+        <div class="section-head">
+          <span class="mono-label">SAFETY</span>
+          <h2 id="safety-heading" class="section-h2">Risky commands always need your eyes.</h2>
+          <p class="section-body">Every action is sorted into one of four tiers by fixed rules, not AI. Earbuds and voice can only approve the low tiers. Deleting files, force-pushing, deploying and touching credentials always wait for the screen.</p>
+        </div>
+
+        <table class="safety-table">
+          <thead>
+            <tr>
+              <th scope="col">TIER</th>
+              <th scope="col">EXAMPLE</th>
+              <th scope="col">BUDS</th>
+              <th scope="col">VOICE</th>
+              <th scope="col">SCREEN / PHONE</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="tier-name">SAFE</span></td>
+              <td data-col="EXAMPLE"><code class="safety-code">swift test, ls</code></td>
+              <td data-col="BUDS"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Allowed"><path d="M2.5 7.5L5.5 10.5L11.5 3.5"/></svg></td>
+              <td data-col="VOICE"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Allowed"><path d="M2.5 7.5L5.5 10.5L11.5 3.5"/></svg></td>
+              <td data-col="SCREEN / PHONE"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Allowed"><path d="M2.5 7.5L5.5 10.5L11.5 3.5"/></svg></td>
+            </tr>
+            <tr>
+              <td><span class="tier-name">STANDARD</span></td>
+              <td data-col="EXAMPLE"><code class="safety-code">npm install zod</code></td>
+              <td data-col="BUDS"><svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-label="Not allowed"><path d="M2.5 7H9.5"/></svg></td>
+              <td data-col="VOICE"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Allowed"><path d="M2.5 7.5L5.5 10.5L11.5 3.5"/></svg></td>
+              <td data-col="SCREEN / PHONE"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Allowed"><path d="M2.5 7.5L5.5 10.5L11.5 3.5"/></svg></td>
+            </tr>
+            <tr>
+              <td><span class="tier-name">ELEVATED</span></td>
+              <td data-col="EXAMPLE"><code class="safety-code">git push origin feature</code></td>
+              <td data-col="BUDS"><svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-label="Not allowed"><path d="M2.5 7H9.5"/></svg></td>
+              <td data-col="VOICE"><svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-label="Not allowed"><path d="M2.5 7H9.5"/></svg></td>
+              <td data-col="SCREEN / PHONE"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="Allowed"><path d="M2.5 7.5L5.5 10.5L11.5 3.5"/></svg></td>
+            </tr>
+            <tr>
+              <td><span class="tier-name critical">CRITICAL</span></td>
+              <td data-col="EXAMPLE"><code class="safety-code">rm -rf, git push --force</code></td>
+              <td data-col="BUDS"><svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-label="Not allowed"><path d="M2.5 7H9.5"/></svg></td>
+              <td data-col="VOICE"><svg width="12" height="14" viewBox="0 0 12 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-label="Not allowed"><path d="M2.5 7H9.5"/></svg></td>
+              <td data-col="SCREEN / PHONE"><span class="mono-label">HOLD TO CONFIRM</span></td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="safety-facts">
+          <div class="safety-fact">
+            <span class="mono-label">MONITOR MODE</span>
+            <p>Never auto-approves. Claude's own prompts stay in charge.</p>
+          </div>
+          <div class="safety-fact">
+            <span class="mono-label">LOCAL ONLY</span>
+            <p>Your code, commands and voice never leave your Mac and phone.</p>
+          </div>
+          <div class="safety-fact">
+            <span class="mono-label">OPEN SOURCE</span>
+            <p><a class="inline-link" href="https://github.com/shivambhotika/nothing-pilot/blob/main/macos/AgentBridge/Sources/AgentBridge/RiskClassifier.swift" rel="noopener">Read every rule on GitHub.</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3.6 Devices -->
+    <section class="section reveal" id="devices" aria-labelledby="devices-heading">
+      <div class="container">
+        <div class="section-head">
+          <span class="mono-label">WORKS WITH</span>
+          <h2 id="devices-heading" class="section-h2">Your agents and your buds.</h2>
+        </div>
+
+        <div class="devices-grid">
+          <div class="agents-col">
+            <span class="mono-label">AGENTS</span>
+            <div class="agent-row">
+              <span class="agent-name">Claude Code</span>
+              <span class="agent-meta"><span>FULL</span><span>·</span><span>HOOKS</span></span>
+            </div>
+            <div class="agent-row">
+              <span class="agent-name">Cursor</span>
+              <span class="agent-meta"><span>BETA</span><span>·</span><span>MCP</span></span>
+            </div>
+            <div class="agent-row">
+              <span class="agent-name">OpenAI Codex</span>
+              <span class="agent-meta"><span>BETA</span><span>·</span><span>MCP</span></span>
+            </div>
+            <div class="agent-row">
+              <span class="agent-name">Gemini CLI</span>
+              <span class="agent-meta"><span>BETA</span><span>·</span><span>MCP</span></span>
+            </div>
+            <div class="agent-row">
+              <span class="agent-name">Devin / CI</span>
+              <span class="agent-meta"><span>BETA</span><span>·</span><span>WEBHOOK</span></span>
+            </div>
+          </div>
+
+          <div class="buds-col">
+            <span class="mono-label">NOTHING &amp; CMF AUDIO (<span data-device-count>20</span> MODELS)</span>
+            <table class="device-table">
+              <thead>
+                <tr>
+                  <th scope="col">MODEL</th>
+                  <th scope="col">GESTURE</th>
+                  <th scope="col">ANC</th>
+                  <th scope="col">EQ</th>
+                  <th scope="col">RING</th>
+                  <th scope="col">IN-EAR</th>
+                </tr>
+              </thead>
+              <tbody id="deviceTableBody"></tbody>
+            </table>
+            <p class="small-note">Other Bluetooth earbuds: Pilot still works on screen, phone and voice. Hardware controls (ANC, EQ, Ring, Shoulder Tap) need a supported Nothing or CMF model.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3.7 Free and Local Stat Band -->
+    <section class="section reveal" aria-label="Key facts">
+      <div class="container">
+        <div class="stat-band">
+          <div class="stat-big">
+            <span class="stat-big-val">$0</span>
+            <span class="mono-label">PRICE</span>
+          </div>
+          <div class="stat-big">
+            <span class="stat-big-val">0</span>
+            <span class="mono-label">ACCOUNTS</span>
+          </div>
+          <div class="stat-big">
+            <span class="stat-big-val">100%</span>
+            <span class="mono-label">ON-DEVICE VOICE</span>
+          </div>
+          <div class="stat-big">
+            <span class="stat-big-val">MIT</span>
+            <span class="mono-label">LICENSE</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3.8 Install -->
+    <section class="section reveal" id="install" aria-labelledby="install-heading">
+      <div class="container">
+        <div class="section-head">
+          <span class="mono-label">INSTALL</span>
+          <h2 id="install-heading" class="section-h2">Get Pilot running in a minute.</h2>
+        </div>
+
+        <div class="tablist" role="tablist" aria-label="Install methods">
+          <button class="tab-btn" role="tab" id="tab-oneline" aria-selected="true" aria-controls="panel-oneline" tabindex="0">ONE LINE · RECOMMENDED</button>
+          <button class="tab-btn" role="tab" id="tab-download" aria-selected="false" aria-controls="panel-download" tabindex="-1">DOWNLOAD</button>
+          <button class="tab-btn" role="tab" id="tab-homebrew" aria-selected="false" aria-controls="panel-homebrew" tabindex="-1">HOMEBREW</button>
+          <button class="tab-btn" role="tab" id="tab-source" aria-selected="false" aria-controls="panel-source" tabindex="-1">FROM SOURCE</button>
+        </div>
+
+        <div class="tab-panel" role="tabpanel" id="panel-oneline" aria-labelledby="tab-oneline">
+          <div id="tabOneLineWrap">
+            <div class="cmd-block">
+              <code id="installCmdOneLine">curl -fsSL https://nothing-pilot.vercel.app/install | bash</code>
+              <button class="copy-btn" type="button" data-copy-target="installCmdOneLine" aria-label="Copy one-line installer command">COPY</button>
+            </div>
+            <p class="small-note">Downloads the latest release, checks its fingerprint, moves it to Applications and opens it. No password needed. <a class="inline-link" href="/install.sh">READ THE SCRIPT →</a></p>
+          </div>
+          <div id="privateReleaseNotice" hidden>
+            <p>Releases open soon. Watch the repository on GitHub to get notified when the first macOS release is published.</p>
+            <div class="hero-cta-row">
+              <a class="btn btn-primary" href="https://github.com/shivambhotika/nothing-pilot/releases" rel="noopener">GET NOTIFIED ON GITHUB</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-panel" role="tabpanel" id="panel-download" aria-labelledby="tab-download" hidden>
+          <div class="hero-cta-row">
+            <a class="btn btn-primary" id="downloadZipBtn" href="/download">DOWNLOAD .ZIP</a>
+          </div>
+          <div class="cmd-block" id="downloadShaWrap" hidden>
+            <code id="downloadSha"></code>
+            <button class="copy-btn" type="button" data-copy-target="downloadSha" aria-label="Copy SHA-256 checksum">COPY</button>
+          </div>
+          <div class="first-launch-box">
+            <span class="mono-label">FIRST LAUNCH</span>
+            <p>Pilot isn't notarized by Apple yet. That needs a paid developer account. The first time you open it:</p>
+            <ol>
+              <li>Open Pilot. macOS will say it can't verify it. Click Done.</li>
+              <li>Open System Settings → Privacy &amp; Security.</li>
+              <li>Scroll down and click Open Anyway, then Open.</li>
+            </ol>
+            <p class="small-note">You only do this once. The one-line install skips it.</p>
+          </div>
+        </div>
+
+        <div class="tab-panel" role="tabpanel" id="panel-homebrew" aria-labelledby="tab-homebrew" hidden>
+          <div class="cmd-block" id="brewCmdWrap" hidden>
+            <code id="brewCmd">brew install --cask shivambhotika/tap/nothing-pilot</code>
+            <button class="copy-btn" type="button" data-copy-target="brewCmd" aria-label="Copy Homebrew command">COPY</button>
+          </div>
+          <p class="small-note" id="brewSoon">Coming soon.</p>
+        </div>
+
+        <div class="tab-panel" role="tabpanel" id="panel-source" aria-labelledby="tab-source" hidden>
+          <div id="sourceCmdWrap">
+            <div class="cmd-block">
+              <code id="sourceCmd">git clone https://github.com/shivambhotika/nothing-pilot &amp;&amp; cd nothing-pilot &amp;&amp; ./macos/NothingPilotApp/scripts/build-app.sh</code>
+              <button class="copy-btn" type="button" data-copy-target="sourceCmd" aria-label="Copy build from source command">COPY</button>
+            </div>
+            <p class="small-note">Needs Xcode command line tools. Apps you build yourself open without any warning.</p>
+          </div>
+          <p class="small-note" id="sourceSoon" hidden>Releases open soon.</p>
+        </div>
+
+        <div class="after-strip">
+          <span>01 CONNECT YOUR BUDS IN BLUETOOTH</span>
+          <span>→</span>
+          <span>02 RUN SETUP FOR YOUR AGENTS (IN-APP OR ./tools/pilot-setup.sh)</span>
+          <span>→</span>
+          <span>03 SCAN THE QR FOR YOUR PHONE</span>
+        </div>
+
+        <p class="small-note">Your phone is set up from the Mac. Click the QR icon in the notch and scan it. <a class="inline-link" id="releaseApkLink" href="#" hidden>ANDROID APK</a></p>
+      </div>
+    </section>
+
+    <!-- 3.9 FAQ -->
+    <section class="section reveal" id="faq" aria-labelledby="faq-heading">
+      <div class="container">
+        <div class="section-head">
+          <span class="mono-label">FAQ</span>
+          <h2 id="faq-heading" class="section-h2">Common questions.</h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item">
+            <summary>Do I need Nothing earbuds? <span class="faq-marker" aria-hidden="true"></span></summary>
+            <p class="faq-answer">No. The notch, sound cues and phone approvals work without them. Earbud gestures and hardware controls need a supported Nothing or CMF model.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Can it approve something dangerous by accident? <span class="faq-marker" aria-hidden="true"></span></summary>
+            <p class="faq-answer">Earbuds and voice can only approve the two lowest tiers. Deleting, force-pushing, deploying and credential access always need the screen, with a hold to confirm.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Does it send my code anywhere? <span class="faq-marker" aria-hidden="true"></span></summary>
+            <p class="faq-answer">No. Everything runs on your Mac. Your phone talks to your Mac over your Wi-Fi with signed requests. There's no account and no cloud.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Why does macOS warn me when I open it? <span class="faq-marker" aria-hidden="true"></span></summary>
+            <p class="faq-answer">It isn't notarized yet, which needs a paid Apple account. The one-line installer handles it, or use Open Anyway once in Privacy &amp; Security.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Which agents work? <span class="faq-marker" aria-hidden="true"></span></summary>
+            <p class="faq-answer">Claude Code has full PreToolUse, Notification and Stop hook support. Cursor, OpenAI Codex and Gemini CLI connect in beta via our local MCP server, and Devin/CI can send webhooks via the optional relay.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Does it cost anything? <span class="faq-marker" aria-hidden="true"></span></summary>
+            <p class="faq-answer">No. It's free and MIT-licensed. Voice and speech run on your Mac.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Is this made by Nothing? <span class="faq-marker" aria-hidden="true"></span></summary>
+            <p class="faq-answer">No. It's an independent open-source project made for Nothing and CMF owners.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Will it slow my Mac down? <span class="faq-marker" aria-hidden="true"></span></summary>
+            <p class="faq-answer">Pilot stays idle when the notch is collapsed, runs media checks on a background queue with adaptive 10-second idle polling, and only wakes speech recognition when you trigger it.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 3.10 Footer -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <img src="/assets/icon.svg" width="48" height="48" alt="Nothing Pilot" />
+          <span class="nav-brand-name">NOTHING PILOT</span>
+          <span class="mono-label" id="footerVersion">v0.1.0</span>
+        </div>
+        <div class="footer-col">
+          <span class="mono-label">PRODUCT</span>
+          <a href="#how">How it works</a>
+          <a href="#safety">Safety</a>
+          <a href="#devices">Devices</a>
+          <a href="#install">Install</a>
+        </div>
+        <div class="footer-col">
+          <span class="mono-label">PROJECT</span>
+          <a href="https://github.com/shivambhotika/nothing-pilot" rel="noopener">GitHub</a>
+          <a href="https://github.com/shivambhotika/nothing-pilot/releases" rel="noopener">Releases</a>
+          <a href="https://github.com/shivambhotika/nothing-pilot/issues" rel="noopener">Issues</a>
+          <a href="https://github.com/shivambhotika/nothing-pilot/blob/main/LICENSE" rel="noopener">License</a>
+        </div>
+        <div class="footer-col">
+          <span class="mono-label">LEGAL</span>
+          <a href="/privacy">Privacy</a>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <p>Protocol work builds on <a class="inline-link" href="https://github.com/radiance-project/ear-web" rel="noopener">ear-web</a> and <a class="inline-link" href="https://github.com/daliansky/nothing-x-mac" rel="noopener">nothing-x-mac</a>. Design language from <a class="inline-link" href="https://github.com/dominikmartn/nothing-design-skill" rel="noopener">nothing-design-skill</a>.</p>
+        <p class="footer-trademark">Not affiliated with or endorsed by Nothing Technology Limited. Nothing and CMF are trademarks of their respective owners.</p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/assets/site.js?v=0.1.0" defer></script>
+</body>
+</html>
