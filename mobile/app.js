@@ -49,6 +49,12 @@ const headerFeedbackEl = document.getElementById("headerFeedback");
 const offlineBannerEl = document.getElementById("offlineBanner");
 const liveAnnouncerEl = document.getElementById("liveAnnouncer");
 const thumbBarEl = document.getElementById("thumbBar");
+const pushToggleEl = document.getElementById("pushToggle");
+const macSwitcherEl = document.getElementById("macSwitcher");
+const pairAnotherMacBtnEl = document.getElementById("pairAnotherMacBtn");
+const inboxInputEl = document.getElementById("inboxInput");
+const inboxSendBtnEl = document.getElementById("inboxSendBtn");
+const inboxListEl = document.getElementById("inboxList");
 let currentPendingCount = 0;
 let lastSyncAt = 0;
 let consecutiveFailures = 0;
@@ -139,6 +145,20 @@ function sha256Bytes(bytes) {
   const odv = new DataView(out.buffer);
   [h0,h1,h2,h3,h4,h5,h6,h7].forEach((v, i) => odv.setUint32(i * 4, v, false));
   return out;
+}
+
+function sha256HexStr(str) {
+  const bytes = new TextEncoder().encode(str);
+  return Array.from(sha256Bytes(bytes)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function computeShownDigest(a) {
+  if (!a) return undefined;
+  const base = `${a.riskTier || ""}|${a.humanizedSummary || ""}|${a.rawCommand || ""}`;
+  if (a.diffPreview && a.diffPreview.length > 0) {
+    return sha256HexStr(`${base}|${a.diffPreview}`);
+  }
+  return sha256HexStr(base);
 }
 
 function hmacSha256Hex(keyStr, msgStr) {
@@ -253,7 +273,13 @@ async function decide(id, resolution) {
   const effectiveChannel = isNativeAndroidWebView ? "app" : (isSecureWeb ? "app" : "web");
 
   const path = `/v1/approvals/${encodeURIComponent(id)}/decide`;
-  const bodyStr = JSON.stringify({ resolution: effectiveResolution, steerMessage, decidedBy: effectiveChannel === "web" ? "web" : "phone" });
+  const targetApproval = (lastRenderedSnapshot && Array.isArray(lastRenderedSnapshot.pendingApprovals))
+    ? lastRenderedSnapshot.pendingApprovals.find((item) => item.id === id)
+    : null;
+  const shown = computeShownDigest(targetApproval);
+  const bodyObj = { resolution: effectiveResolution, steerMessage, decidedBy: effectiveChannel === "web" ? "web" : "phone" };
+  if (shown) bodyObj.shown = shown;
+  const bodyStr = JSON.stringify(bodyObj);
   const reqHeaders = signedHeaders("POST", path, bodyStr, effectiveChannel);
   const [res] = await Promise.all([
     fetch(`${API_BASE}${path}`, {
@@ -353,6 +379,10 @@ function renderThumbBar(approvals) {
 
 function render(snapshot) {
   lastRenderedSnapshot = snapshot;
+  if (snapshot.macName) {
+    recordPairedMac(window.location.origin, PAIRING_KEY, snapshot.macName);
+  }
+  refreshMacSwitcherUI(snapshot.macName);
   const approvals = snapshot.pendingApprovals || [];
   const sessions = snapshot.sessions || [];
   const presence = snapshot.presence || "AT DESK";
@@ -422,6 +452,7 @@ function render(snapshot) {
               ${cmdExpanded ? "HIDE COMMAND [-]" : "SHOW COMMAND [+]"}
             </button>
             <pre class="cmd-box" ${cmdExpanded ? "" : "hidden"}>${escapeHTML(a.rawCommand)}</pre>
+            ${renderDiffBox(a.diffPreview)}
             <div class="btn-row">
               ${approveBtn}
               <button class="btn danger" type="button" aria-label="Deny" onclick="window.__pilotDecide('${safeID}', 'deny')">DENY</button>
@@ -459,6 +490,186 @@ function render(snapshot) {
       `).join("");
     }
   }
+
+  if (inboxListEl) {
+    const inboxItems = snapshot.inboxItems || [];
+    inboxListEl.innerHTML = inboxItems.map((item) => `
+      <div class="session-row">
+        <div class="session-info">
+          <div class="session-summary">[${escapeHTML(String(item.from || "phone").toUpperCase())}] ${escapeHTML(item.text || "")}</div>
+        </div>
+      </div>
+    `).join("");
+  }
+}
+
+function renderDiffBox(diffText) {
+  if (!diffText || typeof diffText !== "string") return "";
+  const lines = diffText.split("\n").slice(0, 14).map((line) => {
+    const cls = line.startsWith("+") ? "diff-add" : (line.startsWith("-") ? "diff-del" : "diff-ctx");
+    return `<div class="diff-line ${cls}">${escapeHTML(line)}</div>`;
+  }).join("");
+  return `<div class="diff-box">${lines}</div>`;
+}
+
+// Multi-Mac Registry (Web / PWA + Android JS bridge)
+function loadSavedMacs() {
+  try {
+    const raw = localStorage.getItem("np_paired_macs");
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch { return []; }
+}
+
+function recordPairedMac(origin, key, macName) {
+  if (!origin || !key) return;
+  try {
+    const list = loadSavedMacs().filter((m) => m && m.origin !== origin);
+    list.unshift({ origin, key, name: macName || origin.replace(/^https?:\/\//, "") });
+    localStorage.setItem("np_paired_macs", JSON.stringify(list.slice(0, 6)));
+  } catch {}
+}
+
+function refreshMacSwitcherUI(activeName) {
+  if (!macSwitcherEl) return;
+  if (window.AndroidPilot && typeof window.AndroidPilot.getPairedMacCount === "function") {
+    try {
+      const n = Number(window.AndroidPilot.getPairedMacCount());
+      if (n >= 2) {
+        macSwitcherEl.textContent = `${(activeName || "MAC").toUpperCase().slice(0, 12)} ▾`;
+        macSwitcherEl.hidden = false;
+        return;
+      }
+    } catch {}
+  }
+  const list = loadSavedMacs();
+  if (list.length >= 2) {
+    macSwitcherEl.textContent = `${(activeName || list[0].name || "MAC").toUpperCase().slice(0, 12)} ▾`;
+    macSwitcherEl.hidden = false;
+  } else {
+    macSwitcherEl.hidden = true;
+  }
+}
+
+if (macSwitcherEl) {
+  macSwitcherEl.addEventListener("click", () => {
+    if (window.AndroidPilot && typeof window.AndroidPilot.switchNextMac === "function") {
+      try { window.AndroidPilot.switchNextMac(); return; } catch {}
+    }
+    const list = loadSavedMacs();
+    if (list.length < 2) return;
+    const idx = list.findIndex((m) => m.origin === window.location.origin);
+    const next = list[(idx + 1) % list.length];
+    if (next && next.origin) {
+      window.location.href = `${next.origin}/mobile#key=${encodeURIComponent(next.key)}`;
+    }
+  });
+}
+
+if (pairAnotherMacBtnEl) {
+  pairAnotherMacBtnEl.addEventListener("click", () => {
+    if (window.AndroidPilot && typeof window.AndroidPilot.openPairAnotherMac === "function") {
+      try { window.AndroidPilot.openPairAnotherMac(); return; } catch {}
+    }
+    showPairScreen();
+  });
+}
+
+// Next-Turn Session Inbox
+async function sendInboxNote() {
+  if (!inboxInputEl) return;
+  const text = inboxInputEl.value.trim();
+  if (!text) return;
+  inboxInputEl.value = "";
+  const path = "/v1/inbox";
+  const bodyStr = JSON.stringify({ text, from: "phone" });
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      headers: signedHeaders("POST", path, bodyStr, "app"),
+      body: bodyStr,
+    });
+    if (res.ok) {
+      flashHeaderFeedback("[QUEUED FOR NEXT TURN]");
+      await poll();
+    }
+  } catch {
+    flashHeaderFeedback("[OFFLINE]");
+  }
+}
+
+if (inboxSendBtnEl) inboxSendBtnEl.addEventListener("click", sendInboxNote);
+if (inboxInputEl) {
+  inboxInputEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); sendInboxNote(); }
+  });
+}
+
+// Web Push (iPhone Home-Screen PWA over Tailscale HTTPS & Browsers)
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; ++i) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+async function initWebPushUI() {
+  if (!pushToggleEl) return;
+  const isAndroidWV = !!(window.AndroidPilot && typeof window.AndroidPilot.getAppVersion === "function");
+  if (isAndroidWV || !("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  if (window.location.protocol !== "https:" && window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1") return;
+  try {
+    const reg = await navigator.serviceWorker.register("/mobile/sw.js", { scope: "/" });
+    const existing = await reg.pushManager.getSubscription();
+    pushToggleEl.textContent = existing ? "PUSH ON" : "PUSH OFF";
+    pushToggleEl.hidden = false;
+    pushToggleEl.onclick = async () => {
+      try {
+        const cur = await reg.pushManager.getSubscription();
+        if (cur) {
+          const endpoint = cur.endpoint;
+          await cur.unsubscribe();
+          const bodyStr = JSON.stringify({ endpoint });
+          await fetch(`${API_BASE}/v1/push/subscribe`, {
+            method: "DELETE",
+            headers: signedHeaders("DELETE", "/v1/push/subscribe", bodyStr, "app"),
+            body: bodyStr,
+          });
+          pushToggleEl.textContent = "PUSH OFF";
+          flashHeaderFeedback("[PUSH OFF]");
+        } else {
+          const perm = await Notification.requestPermission();
+          if (perm !== "granted") {
+            flashHeaderFeedback("[ALLOW NOTIFICATIONS FIRST]");
+            return;
+          }
+          const keyRes = await fetch(`${API_BASE}/v1/push/vapid-key`, {
+            headers: signedHeaders("GET", "/v1/push/vapid-key"),
+          });
+          if (!keyRes.ok) return;
+          const { publicKey } = await keyRes.json();
+          const sub = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(publicKey),
+          });
+          const subStr = JSON.stringify(sub.toJSON());
+          const saveRes = await fetch(`${API_BASE}/v1/push/subscribe`, {
+            method: "POST",
+            headers: signedHeaders("POST", "/v1/push/subscribe", subStr, "app"),
+            body: subStr,
+          });
+          if (saveRes.ok) {
+            pushToggleEl.textContent = "PUSH ON";
+            flashHeaderFeedback("[PUSH ENABLED ✓]");
+          }
+        }
+      } catch {
+        flashHeaderFeedback("[PUSH SETUP FAILED]");
+      }
+    };
+  } catch {}
 }
 
 // Session states arrive as enum names ("waitingApproval"); show them as words
@@ -864,6 +1075,7 @@ async function poll() {
     showScreen("dashboard");
   }
   await poll();
+  initWebPushUI();
   maybeCheckAndroidUpdate();
   if (PAIRING_KEY && activeView !== "pair") {
     startPolling();

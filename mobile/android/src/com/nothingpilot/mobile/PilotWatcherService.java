@@ -247,6 +247,30 @@ public class PilotWatcherService extends Service {
                 String rawPayload = BridgeCryptoV2.decryptBase64(sb.toString(), schedule);
                 JSONObject json = new JSONObject(rawPayload);
 
+                // Part 2.6: Update Multi-Mac Registry with Mac's live display name & device credentials
+                String macName = json.optString("macName", "");
+                if (!macName.isEmpty()) {
+                    prefs.edit().putString("cache_mac_name", macName).apply();
+                    PairedMacPolicy.RegistryState reg = PairedMacPolicy.decode(KeystoreSecretStore.getSecret(this, "paired_macs_blob"));
+                    PairedMacPolicy.MacEntry updatedEntry = new PairedMacPolicy.MacEntry(
+                            PairedMacPolicy.macIdForKey(masterKey),
+                            macName,
+                            host,
+                            masterKey,
+                            prefs.getString("device_id", ""),
+                            KeystoreSecretStore.getSecret(this, "device_key")
+                    );
+                    KeystoreSecretStore.putSecret(this, "paired_macs_blob", PairedMacPolicy.encode(PairedMacPolicy.upsert(reg, updatedEntry)));
+                }
+
+                // Part 4: Execute remote phone media command sent from Mac notch (playPause / next / previous)
+                String mediaCmd = json.optString("pendingPhoneMediaCommand", "");
+                if (!mediaCmd.isEmpty()) {
+                    PilotMediaSessionListener.executeMediaCommand(this, mediaCmd);
+                    lastReportedMediaSignature = "";
+                    reportPhoneMediaIfChanged(base, activeKey, deviceId);
+                }
+
                 // S8 Step 2: Persist issued per-device key (AndroidKeyStore-wrapped) for subsequent requests
                 JSONObject mig = json.optJSONObject("deviceMigration");
                 if (mig != null) {
@@ -302,6 +326,7 @@ public class PilotWatcherService extends Service {
                         .putString("cache_current_risk", firstApproval != null ? firstApproval.optString("riskTier", "") : "")
                         .putString("cache_current_summary", firstApproval != null ? firstApproval.optString("humanizedSummary", "") : "")
                         .putString("cache_current_raw_cmd", firstApproval != null ? firstApproval.optString("rawCommand", "") : "")
+                        .putString("cache_current_diff", firstApproval != null ? firstApproval.optString("diffPreview", "") : "")
                         .apply();
                 PilotWidgetProvider.refreshAll(this);
                 PilotTileService.requestRefresh(this);
@@ -360,15 +385,22 @@ public class PilotWatcherService extends Service {
         }
     }
 
+    private String lastReportedMediaSignature = "";
+
     private void reportPhoneMediaIfChanged(String baseUrl, String activeKey, String deviceId) {
         try {
-            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
-            boolean playing = am != null && am.isMusicActive();
-            if (lastReportedPhonePlaying != null && lastReportedPhonePlaying == playing) return;
-            lastReportedPhonePlaying = playing;
+            PilotMediaSessionListener.MediaSnapshot snap = PilotMediaSessionListener.readCurrentMedia(this);
+            String sigKey = snap.isPlaying + "|" + snap.title + "|" + snap.artist + "|" + snap.app;
+            if (sigKey.equals(lastReportedMediaSignature)) return;
+            lastReportedMediaSignature = sigKey;
 
             String path = "/v1/phone/media";
-            String plainBody = "{\"isPlaying\":" + playing + ",\"title\":\"Playing on Phone\",\"artist\":\"Dual Link\",\"app\":\"Phone\"}";
+            JSONObject obj = new JSONObject();
+            obj.put("isPlaying", snap.isPlaying);
+            obj.put("title", snap.title);
+            obj.put("artist", snap.artist);
+            obj.put("app", snap.app);
+            String plainBody = obj.toString();
             BridgeCryptoV2.KeySchedule schedule = new BridgeCryptoV2.KeySchedule(activeKey);
             String body = BridgeCryptoV2.encryptBase64(plainBody, schedule);
             byte[] bodyBytes = body.getBytes(StandardCharsets.UTF_8);
@@ -453,8 +485,13 @@ public class PilotWatcherService extends Service {
         openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent openPi = PendingIntent.getActivity(this, notifId, openIntent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
+        SharedPreferences prefs = getSharedPreferences("nothing_pilot_prefs", MODE_PRIVATE);
+        String macName = prefs.getString("cache_mac_name", "");
+        int macCount = PairedMacPolicy.decode(KeystoreSecretStore.getSecret(this, "paired_macs_blob")).macs.size();
+        String title = PairedMacPolicy.formatNotificationTitle(agent, repo, risk.toUpperCase(), macName, macCount);
+
         Notification.Builder builder = new Notification.Builder(this, channel)
-                .setContentTitle(agent + " · " + repo + " [" + risk.toUpperCase() + "]")
+                .setContentTitle(title)
                 .setContentText(NotificationPolicy.formatBody(summary, risk))
                 .setSmallIcon(android.R.drawable.ic_dialog_alert)
                 .setCategory(Notification.CATEGORY_MESSAGE)

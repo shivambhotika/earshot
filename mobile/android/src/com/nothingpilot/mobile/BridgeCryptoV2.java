@@ -166,9 +166,16 @@ public final class BridgeCryptoV2 {
     }
 
     public static String shownDigest(String riskTier, String humanizedSummary, String rawCommand) throws Exception {
+        return shownDigest(riskTier, humanizedSummary, rawCommand, null);
+    }
+
+    public static String shownDigest(String riskTier, String humanizedSummary, String rawCommand, String diffPreview) throws Exception {
         String r = riskTier == null ? "" : riskTier;
         String s = humanizedSummary == null ? "" : humanizedSummary;
         String c = rawCommand == null ? "" : rawCommand;
+        if (diffPreview != null && !diffPreview.isEmpty()) {
+            return sha256Hex(r + "|" + s + "|" + c + "|" + diffPreview);
+        }
         return sha256Hex(r + "|" + s + "|" + c);
     }
 }

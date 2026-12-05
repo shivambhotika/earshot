@@ -55,7 +55,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 return info.versionName;
             }
         } catch (Exception ignored) {}
-        return "0.2.4";
+        return "0.3.0";
     }
 
     public static int resolveVersionCode(Context ctx) {
@@ -66,7 +66,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             }
             return info.versionCode;
         } catch (Exception ignored) {}
-        return 7;
+        return 8;
     }
 
     @Override
@@ -372,8 +372,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 if (host == null || host.isEmpty() || key.isEmpty()) return false;
                 String combined = host + ":" + port;
                 SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-                prefs.edit().putString(KEY_HOST, combined).apply();
+                prefs.edit().putString(KEY_HOST, combined).remove("device_id").apply();
                 KeystoreSecretStore.putSecret(MainActivity.this, KEY_PAIRING, key);
+                KeystoreSecretStore.putSecret(MainActivity.this, "device_key", "");
+                saveMacToRegistry(combined, key);
                 runOnUiThread(() -> routeCurrentState(prefs));
                 return true;
             } catch (Exception ignored) {
@@ -386,7 +388,52 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
             if (host != null && !host.isEmpty()) prefs.edit().putString(KEY_HOST, host).apply();
             if (key != null && !key.isEmpty()) KeystoreSecretStore.putSecret(MainActivity.this, KEY_PAIRING, key);
+            if (host != null && !host.isEmpty() && key != null && !key.isEmpty()) {
+                saveMacToRegistry(host, key);
+            }
             maybeStartWatcher(prefs);
         }
+
+        @JavascriptInterface
+        public int getPairedMacCount() {
+            return PairedMacPolicy.decode(KeystoreSecretStore.getSecret(MainActivity.this, "paired_macs_blob")).macs.size();
+        }
+
+        @JavascriptInterface
+        public void switchNextMac() {
+            PairedMacPolicy.RegistryState cur = PairedMacPolicy.decode(KeystoreSecretStore.getSecret(MainActivity.this, "paired_macs_blob"));
+            if (cur.macs.size() < 2) return;
+            PairedMacPolicy.RegistryState next = PairedMacPolicy.switchNext(cur);
+            KeystoreSecretStore.putSecret(MainActivity.this, "paired_macs_blob", PairedMacPolicy.encode(next));
+            PairedMacPolicy.MacEntry active = next.active();
+            if (active == null) return;
+            SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+            prefs.edit()
+                    .putString(KEY_HOST, active.host)
+                    .putString("device_id", active.deviceId)
+                    .putString("cache_mac_name", active.name)
+                    .apply();
+            KeystoreSecretStore.putSecret(MainActivity.this, KEY_PAIRING, active.pairingKey);
+            KeystoreSecretStore.putSecret(MainActivity.this, "device_key", active.deviceKey);
+            runOnUiThread(() -> routeCurrentState(prefs));
+        }
+
+        @JavascriptInterface
+        public void openPairAnotherMac() {
+            runOnUiThread(() -> showFirstLaunchPairScreen());
+        }
+    }
+
+    private void saveMacToRegistry(String host, String key) {
+        PairedMacPolicy.RegistryState cur = PairedMacPolicy.decode(KeystoreSecretStore.getSecret(this, "paired_macs_blob"));
+        PairedMacPolicy.MacEntry entry = new PairedMacPolicy.MacEntry(
+                PairedMacPolicy.macIdForKey(key),
+                host,
+                host,
+                key,
+                "",
+                ""
+        );
+        KeystoreSecretStore.putSecret(this, "paired_macs_blob", PairedMacPolicy.encode(PairedMacPolicy.upsert(cur, entry)));
     }
 }

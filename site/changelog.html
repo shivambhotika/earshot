@@ -33,6 +33,30 @@
       <h1>Changelog</h1>
       <p>Every release of Nothing Pilot for macOS and Android, including hardware safety notes.</p>
       <p>All notable changes to Nothing Pilot are documented here.</p>
+<section class="cl-release" id="v0-3-0"><h2>v0.3.0 — Universal Multi-Agent Hooks, iPhone Web Push, Multi-Mac &amp; Notch UX Overhaul (2026-12-06)</h2>
+<h3>Universal Agent Workflows &amp; Rich Context</h3>
+<ul>
+<li><strong>Native Swift MCP Server (<code>pilot mcp</code>):</strong> Replaced Python startup overhead with a compiled Swift JSON-RPC 2.0 stdio MCP server (<code>&lt;5 ms</code> cold start, zero Python dependency) for Claude Code, Cursor, OpenAI Codex, Gemini CLI, Windsurf, and Zed.</li>
+<li><strong>Deterministic Hooks for Claude Code, Cursor, Codex &amp; Gemini CLI (<code>pilot hooks install --agent all</code>):</strong> Added first-class lifecycle hook runners (<code>pilot hook &lt;claude|cursor|codex|gemini&gt; &lt;event&gt;</code>) and non-destructive config installers with timestamped backups (<code>--project</code> or <code>--global</code>).</li>
+<li><strong>Syntax-Tinted Diff Previews (<code>diffPreview</code>):</strong> File-edit approvals (<code>Edit</code>, <code>MultiEdit</code>, <code>Write</code>) now render inline <code>-</code> / <code>+</code> code diffs in the Mac Notch and Phone Companion, cryptographically bound into the S7 <code>shown</code> approval digest.</li>
+<li><strong>1-Click <code>FOCUS SESSION</code> Window Jump:</strong> Jump straight from an approval card or active session row to the exact Ghostty, iTerm2, Warp, Terminal, Cursor, VS Code, Windsurf, or Zed window where your agent is waiting.</li>
+<li><strong>Next-Turn Queued Steering Inbox (<code>/v1/inbox</code>):</strong> Queue follow-up instructions from your Phone, Voice, or Mac Notch even when no approval is blocking — delivered automatically on the agent&#x27;s next hook or <code>pilot_check_inbox</code> check.</li>
+</ul>
+<h3>Interoperability: iPhone Parity, Multi-Mac, Media &amp; Bluetooth</h3>
+<ul>
+<li><strong>iPhone Web Push (RFC 8030 VAPID + RFC 8291 <code>aes128gcm</code>) &amp; Shortcuts:</strong> Added standards-compliant encrypted Web Push notifications directly from your Mac over Tailscale HTTPS (<code>1-click ENABLE HTTPS</code> in Settings + SSRF-hardened vendor push gateway allowlist) plus scoped Safe-only iOS Shortcut endpoints (<code>/v1/shortcuts/approve-safe</code>, <code>/v1/shortcuts/handoff</code>) for Action Button / Back Tap.</li>
+<li><strong>Two Macs, One Phone (<code>PairedMacPolicy</code>):</strong> Pair up to 6 Macs on Android or Web, switch instantly with the <code>[MAC ▾]</code> header pill, and see <code>[MacName]</code> prefixes on notifications when multiple Macs are paired.</li>
+<li><strong>Zero-AppleScript MediaRemote &amp; Bidirectional Phone Media:</strong> Added dynamic macOS <code>MediaRemote</code> Now Playing fallback (works across Firefox, Podcasts, Tidal, and browsers without Apple Events prompts) plus opt-in Android <code>MediaSessionManager</code> track/artist sync and remote Mac → Phone play/pause/skip.</li>
+<li><strong>Nothing X / Aria Coexistence &amp; Universal Bluetooth Headphones:</strong> Added 1-click RFCOMM yield with polite auto-reconnect when Nothing X / Aria opens, plus automatic CoreAudio/IORegistry detection &amp; battery display for AirPods, Sony, Bose, and any Bluetooth headphones.</li>
+</ul>
+<h3>Notch UI &amp; UX Overhaul</h3>
+<ul>
+<li><strong>Dedicated <code>⚙</code> Settings Screen:</strong> Moved one-time preferences, agent integrations, network trust, Tailscale HTTPS, Shortcuts, paired phones, and updates out of <code>BUDS</code> and <code>VOICE</code> into a clean <code>SETTINGS</code> view so all three Notch tabs stay clutter-free.</li>
+<li><strong>Multi-Approval Switcher (<code>◀ 1/N ▶</code>) &amp; <code>APPROVE ALL SAFE</code> Pill:</strong> Cycle multiple waiting approvals or clear Safe items directly from the top pinned card.</li>
+<li><strong>Tactile 1.5s Hold Progress Fill &amp; 3-Step Onboarding:</strong> Added a smooth Nothing-red progress fill + alignment haptic on Elevated/Critical holds and a dismissible 3-step first-run setup card.</li>
+</ul>
+
+</section>
 <section class="cl-release" id="v0-2-4"><h2>v0.2.4 — Mesh Security Fixes &amp; Non-Intrusive Defaults (2026-12-05)</h2>
 <h3>Security Fixes (Bridge v2)</h3>
 <ul>

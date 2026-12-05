@@ -11,6 +11,7 @@ import com.nothingpilot.mobile.UpdateVersionPolicy;
 import com.nothingpilot.mobile.WidgetAndChannelPolicy;
 import com.nothingpilot.mobile.PilotCrypto;
 import com.nothingpilot.mobile.BridgeCryptoV2;
+import com.nothingpilot.mobile.PairedMacPolicy;
 import com.sun.net.httpserver.HttpServer;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -130,7 +131,35 @@ public class AndroidPolicyTests {
             throw new AssertionError("BridgeCryptoV2 / S1 test failed: " + e.getMessage());
         }
 
-        System.out.println("✓ AndroidPolicyTests passed (NotificationPolicy + GlyphPatternPolicy + UpdateVersionPolicy + WidgetAndChannelPolicy + PilotCrypto + BridgeCryptoV2 cross-language vectors + S1 rogue server rejection)");
+        // v0.3.0: PairedMacPolicy (Two Macs, One Phone) & shownDigest with diffPreview
+        try {
+            String dBase = BridgeCryptoV2.shownDigest("standard", "Edit foo.swift", "Edit foo.swift", null);
+            String dDiff = BridgeCryptoV2.shownDigest("standard", "Edit foo.swift", "Edit foo.swift", "- let x = 1\n+ let x = 2");
+            check(!dBase.equals(dDiff), "shownDigest binds diffPreview when present");
+
+            PairedMacPolicy.RegistryState empty = PairedMacPolicy.decode("");
+            PairedMacPolicy.MacEntry macA = new PairedMacPolicy.MacEntry("np-aaaa1111", "Work M3 Max", "192.168.1.10:47321", "keyA", "dev1", "dk1");
+            PairedMacPolicy.MacEntry macB = new PairedMacPolicy.MacEntry("np-bbbb2222", "Home Air", "100.88.1.2:47321", "keyB", "dev2", "dk2");
+            PairedMacPolicy.RegistryState s1 = PairedMacPolicy.upsert(empty, macA);
+            check(s1.macs.size() == 1 && "Claude · repo [SAFE]".equals(
+                PairedMacPolicy.formatNotificationTitle("Claude", "repo", "SAFE", "Work M3 Max", s1.macs.size())), "single Mac omits prefix");
+
+            PairedMacPolicy.RegistryState s2 = PairedMacPolicy.upsert(s1, macB);
+            check(s2.macs.size() == 2 && "np-bbbb2222".equals(s2.active().id), "second Mac becomes active");
+            check("[Home Air] Claude · repo [SAFE]".equals(
+                PairedMacPolicy.formatNotificationTitle("Claude", "repo", "SAFE", "Home Air", s2.macs.size())), "multi-Mac adds [MacName] prefix");
+
+            PairedMacPolicy.RegistryState switched = PairedMacPolicy.switchNext(s2);
+            check("np-aaaa1111".equals(switched.active().id), "switchNext cycles to other Mac");
+
+            String blob = PairedMacPolicy.encode(switched);
+            PairedMacPolicy.RegistryState roundTrip = PairedMacPolicy.decode(blob);
+            check(roundTrip.macs.size() == 2 && "np-aaaa1111".equals(roundTrip.active().id), "PairedMacPolicy encode/decode roundtrip");
+        } catch (Exception e) {
+            throw new AssertionError("PairedMacPolicy / diffPreview test failed: " + e.getMessage());
+        }
+
+        System.out.println("✓ AndroidPolicyTests passed (NotificationPolicy + GlyphPatternPolicy + UpdateVersionPolicy + WidgetAndChannelPolicy + PilotCrypto + BridgeCryptoV2 + S1 rogue rejection + PairedMacPolicy + diffPreview)");
     }
 }
 EOF
@@ -142,6 +171,7 @@ javac -d "$TMP_DIR" \
   "$SCRIPT_DIR/src/com/nothingpilot/mobile/WidgetAndChannelPolicy.java" \
   "$SCRIPT_DIR/src/com/nothingpilot/mobile/PilotCrypto.java" \
   "$SCRIPT_DIR/src/com/nothingpilot/mobile/BridgeCryptoV2.java" \
+  "$SCRIPT_DIR/src/com/nothingpilot/mobile/PairedMacPolicy.java" \
   "$TMP_DIR/AndroidPolicyTests.java"
 
 java -cp "$TMP_DIR" AndroidPolicyTests

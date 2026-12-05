@@ -57,10 +57,11 @@ public class ApprovalActionReceiver extends BroadcastReceiver {
         final String shownRisk = prefs.getString("cache_current_risk", "");
         final String shownSummary = prefs.getString("cache_current_summary", "");
         final String shownRawCmd = prefs.getString("cache_current_raw_cmd", "");
+        final String shownDiff = prefs.getString("cache_current_diff", "");
         new Thread(() -> {
             String path = "/v1/approvals/" + id + "/decide";
             String shown = "";
-            try { shown = BridgeCryptoV2.shownDigest(shownRisk, shownSummary, shownRawCmd); } catch (Exception ignored) {}
+            try { shown = BridgeCryptoV2.shownDigest(shownRisk, shownSummary, shownRawCmd, shownDiff); } catch (Exception ignored) {}
             String body = "{\"resolution\":\"" + resolution + "\",\"decidedBy\":\"android-" + ch + "\",\"shown\":\"" + shown + "\"}";
             sendSignedPost(context, host, key, devId, path, body, ch);
             PilotWidgetProvider.refreshAll(context);

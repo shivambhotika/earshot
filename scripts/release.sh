@@ -121,9 +121,9 @@ cat > "$MANIFEST_PATH" <<EOF
   },
   "homebrewTap": $([ "$CHANNEL" = "stable" ] && echo "true" || echo "false"),
   "notes": [
-    "Bridge v2 security: mutual Mac proof (S1), mandatory AES-256-GCM encryption (S2), per-device keys (S8), and Android Keystore wrapping",
-    "Non-intrusive defaults: Mic Lock, Shoulder Tap, and per-turn done sounds are off by default",
-    "Native Swift Claude hook (<=15ms p95), terminal-only hook scoping, and network trust labels"
+    "Universal Agent Hooks & Native Swift MCP (<5ms) for Claude Code, Cursor, Codex & Gemini CLI + inline code diffs",
+    "iPhone Web Push (RFC 8291 aes128gcm) + Tailscale HTTPS + iOS Shortcuts + Two Macs, One Phone switcher",
+    "Decluttered Notch Settings screen, 1/N approval switcher, FOCUS SESSION jump, MediaRemote & standard Bluetooth headphone support"
   ],
   "changelogUrl": "https://nothing-pilot.vercel.app/changelog#${ANCHOR}"
 }

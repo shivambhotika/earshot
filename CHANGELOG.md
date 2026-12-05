@@ -2,6 +2,26 @@
 
 All notable changes to Nothing Pilot are documented here.
 
+## v0.3.0 — Universal Multi-Agent Hooks, iPhone Web Push, Multi-Mac & Notch UX Overhaul (2026-12-06)
+
+### Universal Agent Workflows & Rich Context
+- **Native Swift MCP Server (`pilot mcp`):** Replaced Python startup overhead with a compiled Swift JSON-RPC 2.0 stdio MCP server (`<5 ms` cold start, zero Python dependency) for Claude Code, Cursor, OpenAI Codex, Gemini CLI, Windsurf, and Zed.
+- **Deterministic Hooks for Claude Code, Cursor, Codex & Gemini CLI (`pilot hooks install --agent all`):** Added first-class lifecycle hook runners (`pilot hook <claude|cursor|codex|gemini> <event>`) and non-destructive config installers with timestamped backups (`--project` or `--global`).
+- **Syntax-Tinted Diff Previews (`diffPreview`):** File-edit approvals (`Edit`, `MultiEdit`, `Write`) now render inline `-` / `+` code diffs in the Mac Notch and Phone Companion, cryptographically bound into the S7 `shown` approval digest.
+- **1-Click `FOCUS SESSION` Window Jump:** Jump straight from an approval card or active session row to the exact Ghostty, iTerm2, Warp, Terminal, Cursor, VS Code, Windsurf, or Zed window where your agent is waiting.
+- **Next-Turn Queued Steering Inbox (`/v1/inbox`):** Queue follow-up instructions from your Phone, Voice, or Mac Notch even when no approval is blocking — delivered automatically on the agent's next hook or `pilot_check_inbox` check.
+
+### Interoperability: iPhone Parity, Multi-Mac, Media & Bluetooth
+- **iPhone Web Push (RFC 8030 VAPID + RFC 8291 `aes128gcm`) & Shortcuts:** Added standards-compliant encrypted Web Push notifications directly from your Mac over Tailscale HTTPS (`1-click ENABLE HTTPS` in Settings + SSRF-hardened vendor push gateway allowlist) plus scoped Safe-only iOS Shortcut endpoints (`/v1/shortcuts/approve-safe`, `/v1/shortcuts/handoff`) for Action Button / Back Tap.
+- **Two Macs, One Phone (`PairedMacPolicy`):** Pair up to 6 Macs on Android or Web, switch instantly with the `[MAC ▾]` header pill, and see `[MacName]` prefixes on notifications when multiple Macs are paired.
+- **Zero-AppleScript MediaRemote & Bidirectional Phone Media:** Added dynamic macOS `MediaRemote` Now Playing fallback (works across Firefox, Podcasts, Tidal, and browsers without Apple Events prompts) plus opt-in Android `MediaSessionManager` track/artist sync and remote Mac → Phone play/pause/skip.
+- **Nothing X / Aria Coexistence & Universal Bluetooth Headphones:** Added 1-click RFCOMM yield with polite auto-reconnect when Nothing X / Aria opens, plus automatic CoreAudio/IORegistry detection & battery display for AirPods, Sony, Bose, and any Bluetooth headphones.
+
+### Notch UI & UX Overhaul
+- **Dedicated `⚙` Settings Screen:** Moved one-time preferences, agent integrations, network trust, Tailscale HTTPS, Shortcuts, paired phones, and updates out of `BUDS` and `VOICE` into a clean `SETTINGS` view so all three Notch tabs stay clutter-free.
+- **Multi-Approval Switcher (`◀ 1/N ▶`) & `APPROVE ALL SAFE` Pill:** Cycle multiple waiting approvals or clear Safe items directly from the top pinned card.
+- **Tactile 1.5s Hold Progress Fill & 3-Step Onboarding:** Added a smooth Nothing-red progress fill + alignment haptic on Elevated/Critical holds and a dismissible 3-step first-run setup card.
+
 ## v0.2.4 — Mesh Security Fixes & Non-Intrusive Defaults (2026-12-05)
 
 ### Security Fixes (Bridge v2)

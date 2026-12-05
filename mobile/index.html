@@ -18,10 +18,12 @@
   <header class="topbar">
     <div class="brand">
       <span class="signal-dot" id="connDot" aria-hidden="true"></span>
-      <span class="label brand-name">PILOT</span>
+      <span class="label brand-name" id="brandLabel">PILOT</span>
+      <button class="pill-btn" id="macSwitcher" type="button" hidden aria-label="Switch paired Mac">MAC ▾</button>
       <span class="header-feedback" id="headerFeedback" hidden></span>
     </div>
     <div class="topbar-actions">
+      <button class="pill-btn" id="pushToggle" type="button" hidden aria-label="Enable Web Push notifications">PUSH OFF</button>
       <button class="pill-btn" id="ttsToggle" type="button" aria-label="Toggle voice alerts">VOICE ON</button>
       <button class="pill-btn" id="themeToggle" type="button" aria-label="Cycle theme mode">AUTO</button>
     </div>
@@ -99,6 +101,19 @@
         <div id="sessionsList" class="stack">
           <div class="empty-state">[NO AGENTS RUNNING]</div>
         </div>
+      </section>
+
+      <!-- Layer 4: Next-Turn Queued Steering Inbox -->
+      <section class="section">
+        <div class="section-head">
+          <span class="label">NEXT-TURN INBOX</span>
+          <button class="pill-btn" id="pairAnotherMacBtn" type="button">+ ADD MAC</button>
+        </div>
+        <div class="steer-wrap">
+          <input class="steer-input" id="inboxInput" placeholder="Queue instruction for next turn (e.g. run tests next)…" autocomplete="off" aria-label="Queue note for next turn" />
+          <button class="btn" id="inboxSendBtn" type="button">QUEUE FOR NEXT TURN</button>
+        </div>
+        <div id="inboxList" class="stack"></div>
       </section>
     </div>
   </main>

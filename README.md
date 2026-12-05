@@ -10,7 +10,7 @@
   - 4-tier deterministic **Risk Classifier** (`Safe`, `Standard`, `Elevated`, `Critical`) blocking shell pipelines, redirects, subshells, `git clean -fdx`, `git push +main`, and `rm --recursive` from hands-free approval.
   - **Monitor Mode** returns `passthrough` (never synthetic `allow`) so Claude Code's normal permission prompts remain intact.
 - **100% Free & Local Audio (`AudioEngine`):** Spatial Earcons (A1), Physical ANC Tap (A2), built-in Apple Neural TTS + optional local **Kokoro-82M (int8 ONNX)**, on-device `SFSpeechRecognizer` voice steering, and Earbuds-Only output guard (checks actual macOS Bluetooth audio output).
-- **Phone AFK Companion (`mobile/`):** End-to-end **AES-256-GCM** encrypted payloads (`X-Pilot-Enc: 1`) + per-request **HMAC-SHA256** authentication over local Wi-Fi, Personal Hotspot (Bonjour `_nothingpilot._tcp.` + ARP auto-discovery), or auto-detected Tailscale WireGuard failover; encrypted Mac ↔ Android clipboard handoff; Quick Settings tile, Safe-only home-screen widget, Flip-to-Look, and 1-tap OTA Android updates (`mobile/android/dist/NothingPilot.apk`). On iOS/web, keep the page open to receive live alerts.
+- **Phone AFK Companion (`mobile/`):** End-to-end **AES-256-GCM** encrypted payloads (`X-Pilot-Enc: 1`) + mutual **Mac Proof (`X-Pilot-Proof`)** + HKDF-SHA256 per-device keys over local Wi-Fi, Personal Hotspot, or Tailscale; **Multi-Mac (`[MAC ▾]`)** switching; **iPhone Home-Screen PWA Web Push (VAPID + `aes128gcm`)** & scoped **iOS Shortcuts** over Tailscale HTTPS; Quick Settings tile, Safe-only home-screen widget, Flip-to-Look, and 1-tap OTA updates.
 
 ## Quick Start (macOS 14+)
 ```bash
@@ -20,14 +20,13 @@ brew install --cask shivambhotika/tap/nothing-pilot
 # Option B: One-line installer (no sudo, verifies SHA-256)
 curl -fsSL https://nothing-pilot.vercel.app/install | bash
 
-# Option C: Build from source
-./macos/NothingPilotApp/scripts/build-app.sh release
-open "./macos/NothingPilotApp/dist/Nothing Pilot.app"
+# Connect Claude Code, Cursor, OpenAI Codex CLI & Gemini CLI in one command:
+pilot hooks install --agent all
 ```
 
-To uninstall Claude Code hooks cleanly:
+To uninstall agent hooks cleanly:
 ```bash
-./tools/install-claude-hooks.sh --uninstall
+pilot hooks uninstall --agent all
 ```
 
 ## Updating
