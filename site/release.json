@@ -1,10 +1,23 @@
 {
-  "version": "0.1.0",
+  "schema": 2,
+  "version": "0.2.0",
   "date": "2026-12-05",
   "public": true,
-  "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.1.0/NothingPilot-0.1.0-macos.zip",
-  "sha256": "95c209aca80a6bd39aaa6c86e7211cb5ae275139bbec5b23b0ac828c7c4ee151",
-  "sizeMB": 1.9,
-  "apkUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.1.0/NothingPilot-0.1.0.apk",
-  "homebrewTap": true
+  "minMacOS": "14.0",
+  "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.2.0/NothingPilot-0.2.0-macos.zip",
+  "sha256": "bcb577d6d9101d10b22fe253bc48a306adfdbcb599b16b9147ee15acf4fa24c4",
+  "sizeMB": 2.2,
+  "apkUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.2.0/NothingPilot-0.2.0.apk",
+  "apk": {
+    "versionName": "0.2.0",
+    "versionCode": 3,
+    "sha256": "c4853d53fdd8624235242685cd01acd6c357ca94c1b38569c2e780840fb68d82"
+  },
+  "homebrewTap": true,
+  "notes": [
+    "Custom 3-band EQ, Dual Connection & Auto Noise Control",
+    "Android Quick Settings tile, Safe-only home widget & Flip-to-Look",
+    "1-click OTA updates on macOS and 1-tap OTA updates on Android"
+  ],
+  "changelogUrl": "https://nothing-pilot.vercel.app/changelog#v0-2-0"
 }
