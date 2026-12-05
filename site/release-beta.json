@@ -1,25 +1,25 @@
 {
   "schema": 2,
   "channel": "beta",
-  "publishedAt": "2026-12-05T18:25:57Z",
-  "version": "0.2.4",
-  "date": "2026-12-05",
+  "publishedAt": "2026-12-05T18:57:41Z",
+  "version": "0.3.0",
+  "date": "2026-12-06",
   "public": true,
   "minMacOS": "14.0",
-  "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.2.4/NothingPilot-0.2.4-macos.zip",
-  "sha256": "71b5a7fa0ccb0cac9221ad11bf4f99ebcbbefc8c10ca46ce63c7fdf36a0072d9",
-  "sizeMB": 2.5,
-  "apkUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.2.4/NothingPilot-0.2.4.apk",
+  "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.3.0/NothingPilot-0.3.0-macos.zip",
+  "sha256": "215e5250d72db867ce0f338e54a707c00ddd59dc28549ab028f23069707b2725",
+  "sizeMB": 2.8,
+  "apkUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.3.0/NothingPilot-0.3.0.apk",
   "apk": {
-    "versionName": "0.2.4",
-    "versionCode": 7,
-    "sha256": "ece68243fddf467ec603824ba760a5ccb0717e3df85893623df6850df6051363"
+    "versionName": "0.3.0",
+    "versionCode": 8,
+    "sha256": "ced3ddb0cc61e1da7232e2f3b53a6b840f85cd93a29068b2a1930d1e5349dc62"
   },
   "homebrewTap": false,
   "notes": [
-    "Bridge v2 security: mutual Mac proof (S1), mandatory AES-256-GCM encryption (S2), per-device keys (S8), and Android Keystore wrapping",
-    "Non-intrusive defaults: Mic Lock, Shoulder Tap, and per-turn done sounds are off by default",
-    "Native Swift Claude hook (<=15ms p95), terminal-only hook scoping, and network trust labels"
+    "Universal Agent Hooks & Native Swift MCP (<5ms) for Claude Code, Cursor, Codex & Gemini CLI + inline code diffs",
+    "iPhone Web Push (RFC 8291 aes128gcm) + Tailscale HTTPS + iOS Shortcuts + Two Macs, One Phone switcher",
+    "Decluttered Notch Settings screen, 1/N approval switcher, FOCUS SESSION jump, MediaRemote & standard Bluetooth headphone support"
   ],
-  "changelogUrl": "https://nothing-pilot.vercel.app/changelog#v0-2-4"
+  "changelogUrl": "https://nothing-pilot.vercel.app/changelog#v0-3-0"
 }
