@@ -312,14 +312,19 @@ async function loadDevices() {
         lastBrand = m.brand;
         html += `<tr class="device-group-row"><td colspan="6">${m.brand}</td></tr>`;
       }
+      const capCell = (val) => {
+        if (val === "✓" || val === true) return CHECK_SVG;
+        if (val === "VIEW ONLY") return `<span class="mono-label">VIEW ONLY</span>`;
+        return DASH_SVG;
+      };
       html += `
         <tr>
           <td>${m.model}</td>
           <td>${m.gesture}</td>
           <td>${m.anc ? CHECK_SVG : DASH_SVG}</td>
-          <td>${m.eq ? CHECK_SVG : DASH_SVG}</td>
-          <td>${m.ring ? CHECK_SVG : DASH_SVG}</td>
-          <td>${m.inEar ? CHECK_SVG : DASH_SVG}</td>
+          <td>${capCell(m.customEq)}</td>
+          <td>${capCell(m.dual)}</td>
+          <td>${capCell(m.gestures)}</td>
         </tr>
       `;
     }
@@ -365,6 +370,40 @@ async function loadRelease() {
 
     const footerVer = document.getElementById("footerVersion");
     if (footerVer && rel.version) footerVer.textContent = `v${rel.version}`;
+
+    // Hero "NEW IN X.Y →" chip driven by release.json
+    const whatsNewChip = document.getElementById("heroWhatsNewChip");
+    if (whatsNewChip && rel.version && rel.public !== false) {
+      const parts = String(rel.version).split(".");
+      const shortVer = parts.length >= 2 ? `${parts[0]}.${parts[1]}` : rel.version;
+      whatsNewChip.textContent = `NEW IN ${shortVer} →`;
+      whatsNewChip.href = rel.changelogUrl || `/changelog#v${String(rel.version).replace(/\./g, "-")}`;
+      whatsNewChip.hidden = false;
+    }
+
+    // Returning-visitor update banner (hidden for first-time visitors)
+    const banner = document.getElementById("returningVisitorBanner");
+    const bannerText = document.getElementById("returningBannerText");
+    const bannerLink = document.getElementById("returningBannerLink");
+    const dismissBtn = document.getElementById("dismissBannerBtn");
+    if (banner && rel.version && rel.public !== false) {
+      try {
+        const seen = localStorage.getItem("np_seen_version");
+        if (!seen) {
+          localStorage.setItem("np_seen_version", rel.version);
+        } else if (seen !== rel.version) {
+          if (bannerText) bannerText.textContent = `NOTHING PILOT v${rel.version} IS OUT`;
+          if (bannerLink) bannerLink.href = rel.changelogUrl || `/changelog#v${String(rel.version).replace(/\./g, "-")}`;
+          banner.hidden = false;
+          if (dismissBtn) {
+            dismissBtn.addEventListener("click", () => {
+              banner.hidden = true;
+              try { localStorage.setItem("np_seen_version", rel.version); } catch {}
+            });
+          }
+        }
+      } catch {}
+    }
 
     const heroCmdWrap = document.getElementById("heroCmdWrap");
     const tabOneLineWrap = document.getElementById("tabOneLineWrap");

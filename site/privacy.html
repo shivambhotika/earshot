@@ -37,10 +37,13 @@
       <p>This site sets no cookies and loads no third-party fonts, ad networks or tracking scripts. Fonts are self-hosted. The only optional external request is a read-only check to the GitHub API for the public star count (cached in your browser's session storage). If Vercel Web Analytics is enabled in the hosting dashboard, it operates without cookies or cross-site identifiers.</p>
 
       <h2>The Mac app</h2>
-      <p>Nothing Pilot runs entirely on your Mac. It collects no analytics, sends no crash reports, and makes no background calls home. Speech recognition and text-to-speech run on-device. Agent hooks talk strictly over localhost using a per-install token stored with <code>0600</code> permissions in your Application Support directory.</p>
+      <p>Nothing Pilot runs entirely on your Mac. It collects no analytics, sends no crash reports, and requires no account. Speech recognition and text-to-speech run on-device. Agent hooks talk strictly over localhost using a per-install token stored with <code>0600</code> permissions in your Application Support directory. Local voice notes are stored in <code>~/Library/Application Support/NothingPilot/notes/</code> (directory <code>0700</code>, files <code>0600</code>) and never leave your Mac.</p>
 
-      <h2>Phone pairing</h2>
-      <p>Your phone connects directly to your Mac over your local Wi-Fi network. Every request is authenticated with a per-request HMAC-SHA256 signature derived from the pairing key generated on your Mac. The pairing key is stored only on your Mac and your paired phone.</p>
+      <h2>Update checks</h2>
+      <p>Starting in v0.2.0, the Mac app performs an optional (on by default, toggleable in <strong>VOICE → UPDATES</strong>) plain HTTPS <code>GET</code> request to <code>/release.json</code> and its Ed25519 signature <code>/release.json.sig</code> to check for newer versions. The request uses an ephemeral session with cookies disabled and sends no device identifiers or telemetry.</p>
+
+      <h2>Phone pairing &amp; Android widget</h2>
+      <p>Your phone connects directly to your Mac over your local Wi-Fi network. Every request is authenticated with a per-request HMAC-SHA256 signature derived from the pairing key generated on your Mac, binding the originating surface (<code>X-Pilot-Channel</code>). On Android, you can enable counts-only mode on the home-screen widget so command summaries are never shown on your launcher.</p>
 
       <p><a class="inline-link" href="/">← Back home</a></p>
     </article>

@@ -200,6 +200,14 @@
 - **Battery-Safe Flip-to-Look (`GlyphController.java` + `PilotWatcherService.java`):** Registers accelerometer ONLY while `pendingCount > 0` and unregisters immediately on flip-up or resolution; Flip-to-Look re-posts a heads-up notification (never approves, never launches background activity).
 - **Build & Tests:** Reordered `build-apk.sh` (`aapt2 link --java` before `javac` for `R.java`), expanded `test-logic.sh` with `WidgetAndChannelPolicy` assertions, and verified `NothingPilot-0.2.0.apk` build.
 
+### D-037: v0.2.0 Phase 6.2 & 6.3 — Ed25519 Release Signing, Schema-2 `release.json`, Changelog & Site Updates (2026-12-05)
+- **Ed25519 Signing (`scripts/release-key.sh` + `scripts/release.sh`):** Added zero-dependency CryptoKit Ed25519 keygen/signer writing `~/.config/nothing-pilot/release-ed25519.key` (`0600`) and `macos/NothingPilotApp/Resources/release-pubkey.txt` (bundled by `build-app.sh`). Updated `release.sh` to emit schema-2 `site/release.json` (preserving all v0.1.0 fields + `minMacOS`, `apk`, `notes`, `changelogUrl`) and sign `site/release.json.sig`. Updated `site/vercel.json` with `Cache-Control: no-cache` for `/release.json` and `/release.json.sig`.
+- **Website & Changelog (`site/` + `CHANGELOG.md`):** Added `CHANGELOG.md`, `site/scripts/changelog.py` → `site/changelog.html` (`#v0-2-0`, `#v0-1-0`), `/changelog` in `site/sitemap.xml`, `CUSTOM EQ` / `DUAL` / `GESTURES` columns in `site/scripts/devices.py` → `site/assets/devices.json`, hero `NEW IN 0.2 →` chip, returning-visitor banner (`np_seen_version`), `UPDATING` tab with 0.1.0 ad-hoc permission note, two new feature cards, 4 new FAQs, and updated `site/privacy.html`.
+
+### D-038: v0.2.0 Phase 8 — Release Docs & Full Verification Pass (2026-12-05)
+- **Docs:** Updated `docs/RELEASING.md` (offline backup instructions for Mac signing cert, pinned Android keystore, and Ed25519 manifest key, plus exact 5-step publish order so live site never points at missing assets) and `README.md` (Updating section + v0.2.0 Safe-only Wear OS note).
+- **Full Verification:** Passed `NothingProtocolTests` (12/12), `AgentBridgeTests` (19/19), `AudioEngineTests` (12/12), `PilotCLITests` (4/4), `build-app.sh debug`, `AndroidPolicyTests`, `NothingPilot-0.2.0.apk`, `test-bundle-replace.sh`, `node --check`, and `bash -n`.
+
 ---
 
 ## Open Items / Blockers

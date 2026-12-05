@@ -86,19 +86,40 @@ SIZE_BYTES="$(stat -f%z "$ZIP_OUT")"
 SIZE_MB="$(awk -v b="$SIZE_BYTES" 'BEGIN { printf "%.1f", b / (1024 * 1024) }')"
 TODAY="$(date +%Y-%m-%d)"
 
-# 5. Update site/release.json
+APK_SHA256="$(shasum -a 256 "$APK_OUT" | awk '{print $1}')"
+APK_VC="$(sed -n 's/.*android:versionCode="\([^"]*\)".*/\1/p' "$REPO_ROOT/mobile/android/AndroidManifest.xml" | head -n 1)"
+APK_VC="${APK_VC:-3}"
+ANCHOR="v${VERSION//./-}"
+
+# 5. Update site/release.json (schema 2 — keeps all v0.1.0 fields intact)
 cat > "$REPO_ROOT/site/release.json" <<EOF
 {
+  "schema": 2,
   "version": "${VERSION}",
   "date": "${TODAY}",
   "public": true,
+  "minMacOS": "14.0",
   "macZipUrl": "https://github.com/${OWNER}/${REPO}/releases/download/v${VERSION}/${ZIP_NAME}",
   "sha256": "${SHA256}",
   "sizeMB": ${SIZE_MB},
   "apkUrl": "https://github.com/${OWNER}/${REPO}/releases/download/v${VERSION}/NothingPilot-${VERSION}.apk",
-  "homebrewTap": true
+  "apk": {
+    "versionName": "${VERSION}",
+    "versionCode": ${APK_VC},
+    "sha256": "${APK_SHA256}"
+  },
+  "homebrewTap": true,
+  "notes": "Custom 3-band EQ, Dual Connection, Auto Noise Control, Android Quick Settings tile & home widget, voice notes, and signed in-app updates.",
+  "changelogUrl": "https://nothing-pilot.vercel.app/changelog#${ANCHOR}"
 }
 EOF
+
+# 5b. Sign site/release.json with Ed25519 if private key exists
+if [ -f "${NP_RELEASE_KEY:-$HOME/.config/nothing-pilot/release-ed25519.key}" ]; then
+  "$SCRIPT_DIR/release-key.sh" --sign "$REPO_ROOT/site/release.json"
+else
+  echo "⚠️  NOTE: Ed25519 release key not found — run ./scripts/release-key.sh --init to sign site/release.json.sig." >&2
+fi
 
 echo ""
 echo "✓ Artifacts ready in $OUT_DIR"

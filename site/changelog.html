@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#000000" />
+  <title>Changelog — Nothing Pilot</title>
+  <meta name="description" content="Release history and safety notes for Nothing Pilot on macOS and Android." />
+  <link rel="canonical" href="https://nothing-pilot.vercel.app/changelog" />
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/icon-32.png" />
+  <link rel="stylesheet" href="/assets/site.css?v=0.2.0" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-nav">
+    <div class="container nav-inner">
+      <a class="nav-brand" href="/">
+        <img src="/assets/icon.svg" width="24" height="24" alt="" />
+        <span class="nav-brand-name">NOTHING PILOT</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a class="nav-link" href="/">HOME</a>
+        <a class="nav-link" href="/changelog" aria-current="page">CHANGELOG</a>
+        <a class="nav-link" href="/privacy">PRIVACY</a>
+        <button class="theme-btn" type="button" data-theme-toggle aria-label="Toggle color theme">[ DARK ]</button>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="container">
+    <article class="prose-page">
+      <span class="mono-label">RELEASE HISTORY</span>
+      <h1>Changelog</h1>
+      <p>Every release of Nothing Pilot for macOS and Android, including hardware safety notes.</p>
+      <p>All notable changes to Nothing Pilot are documented here.</p>
+<section class="cl-release" id="v0-2-0"><h2>v0.2.0 — Nothing-Native Update (2026-12-05)</h2>
+<h3>Buds &amp; Hardware Controls (Mac)</h3>
+<ul>
+<li><strong>Custom 3-band EQ:</strong> Dot-track BASS, MID, and TREBLE sliders (−6 to +6 dB) with 300 ms write throttling, read-back verification (<code>[SAVED]</code>), hold-to-compare <code>FLAT</code> (with 10 s failsafe), local <code>eq-presets.json</code> (<code>VOICE</code>, <code>FOCUS</code>, <code>FLAT</code> + up to 20 user presets), and strict <code>np-eq:1:</code> share/import strings.</li>
+<li><strong>Dual Connection:</strong> Toggle dual connection (with restart warning) and view/connect/disconnect paired devices on verified CMF models (<code>THIS MAC</code> is never disconnectable).</li>
+<li><strong>Bud Gestures (View Only):</strong> Inspect current pinch/tap mappings read-only on verified CMF models; writes remain disabled until captured on physical hardware.</li>
+<li><strong>Save &amp; Restore Setup:</strong> One-click snapshot of your current noise mode, EQ preset, custom bands, Ultra Bass, low-latency, and in-ear detection.</li>
+<li><strong>Auto Noise Control (Off by Default):</strong> Optional automatic ANC rules (<code>MEETING</code> &gt; <code>FOCUS</code> 25/50/90m &gt; <code>LONG RUN</code>) with strict user-always-wins override, 30 s rate limit, TTS/recording deferral, and exact mode restore.</li>
+<li><strong>CLI Parity:</strong> Added <code>pilot buds eq</code>, <code>pilot buds gestures</code>, <code>pilot notes</code>, and <code>pilot --version</code>.</li>
+</ul>
+<h3>Phone &amp; Android Companion</h3>
+<ul>
+<li><strong>Quick Settings Tile:</strong> One-glance status (<code>N waiting</code>, <code>Clear</code>, <code>Snoozed 30m</code>, <code>Mac offline</code>) that opens Pilot safely with lock-screen <code>unlockAndRun</code> — never approves or denies.</li>
+<li><strong>Home-Screen Widget (2×2 &amp; 4×2):</strong> Shows presence, buds battery, active agents, pending count, stale badge (<code>UPDATED Xm AGO</code>), <code>OPEN</code>, <code>SNOOZE 30M</code>, and <code>APPROVE</code> strictly for Safe items with summary visible (hidden in counts-only privacy mode).</li>
+<li><strong>Flip-to-Look:</strong> Battery-safe accelerometer watcher active only while approvals are pending; flipping face-up re-posts a heads-up notification (never approves).</li>
+<li><strong>Android Version Continuity:</strong> Aligned <code>versionName</code> to <code>0.2.0</code> (<code>versionCode</code> 3) with pure <code>versionCode</code> update checks and pinned APK signing certificate checks in <code>release.sh</code>.</li>
+</ul>
+<h3>Mac Extras &amp; Updates</h3>
+<ul>
+<li><strong>Voice Notes:</strong> Local <code>~/Library/Application Support/NothingPilot/notes/YYYY-MM-DD.md</code> (<code>0600</code>) capture — guaranteed never to approve or deny even if you say &quot;approve&quot; or &quot;yes&quot;.</li>
+<li><strong>Earcon Packs:</strong> Choose <code>PILOT</code>, <code>CLASSIC</code>, or <code>OFF</code> synthesized sound cues.</li>
+<li><strong>Signed In-App Updates:</strong> Opt-in-by-default plain GET check for <code>release.json</code> + Ed25519 <code>release.json.sig</code> (no identifiers, Homebrew-aware, SHA-256 + signer continuity verified before swap).</li>
+<li><strong>Single-Instance Guard:</strong> Prevents duplicate menu bar icons when launching a second copy.</li>
+<li><strong>Note for v0.1.0 updaters:</strong> Because v0.1.0 was ad-hoc signed, macOS will re-prompt once for Bluetooth, Microphone, and Speech permissions when upgrading to 0.2.0.</li>
+</ul>
+<h3>Safety</h3>
+<ul>
+<li>Every non-screen surface (<code>notification</code>, <code>widget</code>, <code>tile</code>, <code>watch</code>, <code>glyph</code>) is server-enforced via HMAC-bound <code>X-Pilot-Channel</code> headers: Elevated and Critical approvals can only be approved on screen in the Mac notch or the phone app&#x27;s full approval card (<code>403 needs_screen</code> otherwise).</li>
+<li>Every buds write opcode cites <code>nothing-x-mac</code> or <code>ear-web</code> and is gated per model by a capability flag defaulting to <code>false</code>.</li>
+</ul>
+
+</section>
+<section class="cl-release" id="v0-1-0"><h2>v0.1.0 — Initial Public Release (2026-12-05)</h2>
+<ul>
+<li><strong>Mac Notch Cockpit:</strong> Native macOS SwiftUI notch overlay (<code>PILOT</code> / <code>BUDS</code> / <code>VOICE</code> tabs), menu bar controls, live media bar, and <code>MicLockManager</code>.</li>
+<li><strong>Agent Approvals &amp; Voice:</strong> Claude Code, Codex, and MCP hooks with Safe / Standard / Elevated / Critical risk classification, Touch ID for Critical, local TTS/STT, spatial earcons, and earbud tap/pinch approvals.</li>
+<li><strong>Nothing &amp; CMF Buds:</strong> Native IOBluetooth RFCOMM transport for battery, ANC/Transparency, EQ presets, Ultra Bass, low-latency, in-ear detection, and ring-to-find.</li>
+<li><strong>Phone Companion &amp; CLI:</strong> QR-paired HMAC-SHA256 local bridge (<code>/v1/wait</code> long-poll), Android APK with foreground watcher &amp; Glyph reflection support, standalone <code>pilot</code> CLI, and Homebrew tap (<code>shivambhotika/tap/nothing-pilot</code>).</li>
+</ul>
+</section>
+
+      <p><a class="inline-link" href="/">← Back home</a></p>
+    </article>
+  </main>
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-bottom">
+        <p class="footer-trademark">Not affiliated with Nothing Technology Ltd. Nothing and CMF are trademarks of their respective owners.</p>
+      </div>
+    </div>
+  </footer>
+  <script src="/assets/site.js?v=0.2.0" defer></script>
+</body>
+</html>

@@ -32,6 +32,30 @@ for raw in entries:
     ring_style = field("ringStyle", ".buds").lstrip(".")
     has_dial = field("hasSmartDial", "false") == "true"
     explicit_ctrl = field("controlStyle")
+    eq_profile = field("eq", ".nothingStandard").lstrip(".")
+
+    dual_list = field("dualListVerified", "false") == "true"
+    dual_connect = field("dualConnectVerified", "false") == "true"
+    gesture_read = field("gestureReadVerified", "false") == "true"
+    gesture_write = field("gestureWriteVerified", "false") == "true"
+
+    # Custom 3-band EQ exists only for profiles with a customPresetID
+    has_custom_eq = eq_profile not in ("nothingNoCustom", "cmfNoDirac")
+    custom_eq_label = "✓" if has_custom_eq else "—"
+
+    if dual_list and dual_connect:
+        dual_label = "✓"
+    elif dual_list:
+        dual_label = "VIEW ONLY"
+    else:
+        dual_label = "—"
+
+    if gesture_read and gesture_write:
+        gestures_label = "✓"
+    elif gesture_read:
+        gestures_label = "VIEW ONLY"
+    else:
+        gestures_label = "—"
 
     if explicit_ctrl:
         gesture = explicit_ctrl.lstrip(".")
@@ -57,6 +81,9 @@ for raw in entries:
         "gesture": gesture_label,
         "anc": anc,
         "eq": True,
+        "customEq": custom_eq_label,
+        "dual": dual_label,
+        "gestures": gestures_label,
         "ring": ring_style != "none",
         "inEar": in_ear,
     })

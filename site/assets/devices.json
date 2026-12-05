@@ -7,6 +7,9 @@
       "gesture": "Button",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2014",
+      "gestures": "\u2014",
       "ring": true,
       "inEar": true
     },
@@ -16,6 +19,9 @@
       "gesture": "Button",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2014",
+      "gestures": "\u2014",
       "ring": true,
       "inEar": true
     },
@@ -25,6 +31,9 @@
       "gesture": "Button",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2014",
+      "gestures": "\u2014",
       "ring": true,
       "inEar": false
     },
@@ -34,6 +43,9 @@
       "gesture": "Pinch",
       "anc": false,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2014",
+      "gestures": "\u2014",
       "ring": true,
       "inEar": false
     },
@@ -43,6 +55,9 @@
       "gesture": "Pinch",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2014",
+      "gestures": "\u2014",
       "ring": true,
       "inEar": true
     },
@@ -52,6 +67,9 @@
       "gesture": "Pinch",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2014",
+      "gestures": "\u2014",
       "ring": true,
       "inEar": true
     },
@@ -61,6 +79,9 @@
       "gesture": "Pinch",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2014",
+      "gestures": "\u2014",
       "ring": true,
       "inEar": true
     },
@@ -70,6 +91,9 @@
       "gesture": "Pinch",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2014",
+      "gestures": "\u2014",
       "ring": true,
       "inEar": true
     },
@@ -79,6 +103,9 @@
       "gesture": "Pinch",
       "anc": false,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2014",
+      "gestures": "\u2014",
       "ring": true,
       "inEar": true
     },
@@ -88,6 +115,9 @@
       "gesture": "Pinch",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2014",
+      "gestures": "\u2014",
       "ring": true,
       "inEar": true
     },
@@ -97,6 +127,9 @@
       "gesture": "Pinch",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2014",
+      "gestures": "\u2014",
       "ring": true,
       "inEar": true
     },
@@ -106,6 +139,9 @@
       "gesture": "Button",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2014",
+      "gestures": "\u2014",
       "ring": true,
       "inEar": false
     },
@@ -115,6 +151,9 @@
       "gesture": "Tap",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2713",
+      "gestures": "VIEW ONLY",
       "ring": true,
       "inEar": true
     },
@@ -124,6 +163,9 @@
       "gesture": "Tap / Dial",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2713",
+      "gestures": "VIEW ONLY",
       "ring": true,
       "inEar": true
     },
@@ -133,6 +175,9 @@
       "gesture": "Tap",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2014",
+      "gestures": "\u2014",
       "ring": true,
       "inEar": false
     },
@@ -142,6 +187,9 @@
       "gesture": "Tap / Dial",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2014",
+      "gestures": "\u2014",
       "ring": true,
       "inEar": false
     },
@@ -151,6 +199,9 @@
       "gesture": "Tap",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2014",
+      "gestures": "\u2014",
       "ring": true,
       "inEar": false
     },
@@ -160,6 +211,9 @@
       "gesture": "Tap",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2713",
+      "gestures": "VIEW ONLY",
       "ring": true,
       "inEar": true
     },
@@ -169,6 +223,9 @@
       "gesture": "Tap",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2713",
+      "gestures": "VIEW ONLY",
       "ring": true,
       "inEar": true
     },
@@ -178,6 +235,9 @@
       "gesture": "Tap",
       "anc": true,
       "eq": true,
+      "customEq": "\u2713",
+      "dual": "\u2014",
+      "gestures": "\u2014",
       "ring": true,
       "inEar": true
     }

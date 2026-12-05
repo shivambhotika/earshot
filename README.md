@@ -30,12 +30,19 @@ To uninstall Claude Code hooks cleanly:
 ./tools/install-claude-hooks.sh --uninstall
 ```
 
+## Updating
+- **In-app (v0.2.0+):** Open **VOICE → UPDATES** or click the `UPDATE` chip in the notch. Updates are Ed25519-signed and SHA-256 verified before replacing the app bundle.
+- **Homebrew:** `brew upgrade --cask nothing-pilot`
+- **One-line installer:** Re-run `curl -fsSL https://nothing-pilot.vercel.app/install | bash`
+- **Android APK:** Install the newer `NothingPilot-0.2.0.apk` over your existing app; phone pairing is preserved.
+- **Note for v0.1.0 users:** v0.1.0 was ad-hoc signed, so macOS will re-prompt once for Bluetooth, Microphone, and Speech permissions when upgrading to v0.2.0. Your hooks, `~/.local/bin/pilot` symlink, pairing key, and settings stay intact.
+
 ## Icons
 Run `python3 brand/make-icons.py` to regenerate every Mac, Android, iOS, and web icon from `brand/` (needs Pillow; `iconutil` on macOS).
 
 ## Remote Access (Tailscale) & Smartwatch Notifications
 - **Tailscale (optional, free, zero cloud):** If both your Mac and phone are on the same Tailscale tailnet, enter your Mac's `100.x.y.z` or MagicDNS address under **VOICE → TAILSCALE ADDRESS** so QR pairing and instant `/v1/wait` notifications work away from home Wi-Fi.
-- **Wear OS & CMF Watch:** Android notifications use per-tier channels (`pilot_safe`, `pilot_standard`, `pilot_risky`, `pilot_done`) with `setLocalOnly(false)` so Wear OS watches mirror them automatically (`APPROVE`/`DENY` for Safe/Standard; `DENY`/`OPEN` only for Elevated/Critical). **CMF Watch caveat:** CMF Watch (RTOS) mirrors notification text from the phone via the CMF Watch app, but does not support interactive Android notification action buttons—use your phone or Mac to approve/deny.
+- **Wear OS & CMF Watch:** Android notifications use per-tier channels (`pilot_safe`, `pilot_standard`, `pilot_risky`, `pilot_done`) with `setLocalOnly(false)` so Wear OS watches mirror them automatically (`APPROVE`/`DENY` for Safe only; `DENY`/`OPEN` only for Standard/Elevated/Critical, enforced on the Mac bridge via `X-Pilot-Channel`). **CMF Watch caveat:** CMF Watch (RTOS) mirrors notification text from the phone via the CMF Watch app, but does not support interactive Android notification action buttons—use your phone or Mac to approve/deny.
 
 ## Protocol Attribution
 Bluetooth RFCOMM framing (`0x55 0x60`, CRC-16/Modbus, UUID `aeac4a03-dff5-498f-843a-34487cf133eb`) and model capability tables reference the open-source community projects [ear-web](https://github.com/radiance-project/ear-web) and [nothing-x-mac](https://github.com/yashraut362/nothing-x-mac). UI design system references [nothing-design-skill](https://github.com/dominikmartn/nothing-design-skill).

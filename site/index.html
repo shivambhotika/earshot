@@ -89,12 +89,25 @@
   </div>
 
   <main id="main">
+    <div class="update-banner" id="returningVisitorBanner" hidden>
+      <div class="container nav-inner">
+        <span class="mono-label" id="returningBannerText">NEW RELEASE AVAILABLE</span>
+        <div>
+          <a class="inline-link" id="returningBannerLink" href="/changelog">WHAT'S NEW →</a>
+          <button class="theme-btn" id="dismissBannerBtn" type="button" aria-label="Dismiss update banner">×</button>
+        </div>
+      </div>
+    </div>
+
     <!-- 3.2 Hero -->
     <section class="hero-section" aria-labelledby="hero-heading">
       <div class="container">
         <div class="hero-grid">
           <div class="hero-left">
-            <span class="mono-label">FREE · OPEN SOURCE · MACOS 14+</span>
+            <div class="hero-eyebrow-row">
+              <span class="mono-label">FREE · OPEN SOURCE · MACOS 14+</span>
+              <a class="inline-link mono-label" id="heroWhatsNewChip" href="/changelog" hidden>NEW IN 0.2 →</a>
+            </div>
             <h1 id="hero-heading" class="hero-title">YOUR AGENTS,<br />IN YOUR EARS.</h1>
             <p class="hero-sub">Pilot lives in your Mac's notch. When Claude Code, Codex or Cursor needs you, you hear it in your Nothing buds. Pinch or tap to approve the safe stuff. Anything risky waits for your eyes.</p>
 
@@ -307,13 +320,13 @@
           <!-- Feature 4 -->
           <div class="feature-row flip">
             <div class="feature-copy">
-              <span class="mono-label">YOUR BUDS, FULLY</span>
-              <h3 class="section-h2">Every Nothing X control, without your phone.</h3>
-              <p class="section-body">Noise control, EQ, in-ear detection, low latency and ring, straight from the notch.</p>
+              <span class="mono-label">BUDS, FULLY YOURS</span>
+              <h3 class="section-h2">Custom 3-band EQ, Dual Connection, and Auto Noise Control.</h3>
+              <p class="section-body">Tune BASS, MID and TREBLE with live readback and hold-to-compare FLAT, switch paired devices without leaving your Mac, save and restore your setup, or let Auto Noise Control quiet your room during meetings and Focus sessions.</p>
               <div class="stat-list">
-                <div class="stat-list-row"><span>ANC</span><span>ALL MODES</span></div>
-                <div class="stat-list-row"><span>EQ</span><span>PRESETS</span></div>
-                <div class="stat-list-row"><span>FIND</span><span>RING L / R</span></div>
+                <div class="stat-list-row"><span>CUSTOM EQ</span><span>3-BAND · SHAREABLE</span></div>
+                <div class="stat-list-row"><span>DUAL LINK</span><span>VERIFIED CMF MODELS</span></div>
+                <div class="stat-list-row"><span>AUTO ANC</span><span>OFF BY DEFAULT</span></div>
               </div>
             </div>
             <div class="feature-visual">
@@ -325,6 +338,28 @@
                 </div>
                 <div class="frag-divider"></div>
                 <div class="frag-battery-big">L 82% · R 79% · CASE 64%</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Feature 5 -->
+          <div class="feature-row">
+            <div class="feature-copy">
+              <span class="mono-label">YOUR PHONE, FROM ACROSS THE ROOM</span>
+              <h3 class="section-h2">Quick Settings tile, home-screen widget, and Flip-to-Look.</h3>
+              <p class="section-body">Check live agent counts from Quick Settings or a 2×2 / 4×2 widget without unlocking into a browser. Safe approvals can be tapped one at a time when the summary is visible; Elevated and Critical always wait for the full approval card.</p>
+              <div class="stat-list">
+                <div class="stat-list-row"><span>QS TILE</span><span>LIVE STATUS</span></div>
+                <div class="stat-list-row"><span>WIDGET</span><span>SAFE ONLY · PRIVACY MODE</span></div>
+                <div class="stat-list-row"><span>FLIP-TO-LOOK</span><span>BATTERY SAFE</span></div>
+              </div>
+            </div>
+            <div class="feature-visual">
+              <div class="ui-fragment" aria-hidden="true">
+                <div class="frag-bar"><span>PILOT · AWAY</span><span>BUDS 82%</span></div>
+                <div class="frag-divider"></div>
+                <div class="step-title">01 WAITING · SAFE</div>
+                <div class="frag-bar"><span>OPEN · SNOOZE 30M</span><span class="demo-chip">APPROVE</span></div>
               </div>
             </div>
           </div>
@@ -441,9 +476,9 @@
                   <th scope="col">MODEL</th>
                   <th scope="col">GESTURE</th>
                   <th scope="col">ANC</th>
-                  <th scope="col">EQ</th>
-                  <th scope="col">RING</th>
-                  <th scope="col">IN-EAR</th>
+                  <th scope="col">CUSTOM EQ</th>
+                  <th scope="col">DUAL</th>
+                  <th scope="col">GESTURES</th>
                 </tr>
               </thead>
               <tbody id="deviceTableBody"></tbody>
@@ -491,6 +526,7 @@
           <button class="tab-btn" role="tab" id="tab-download" aria-selected="false" aria-controls="panel-download" tabindex="-1">DOWNLOAD</button>
           <button class="tab-btn" role="tab" id="tab-homebrew" aria-selected="false" aria-controls="panel-homebrew" tabindex="-1">HOMEBREW</button>
           <button class="tab-btn" role="tab" id="tab-source" aria-selected="false" aria-controls="panel-source" tabindex="-1">FROM SOURCE</button>
+          <button class="tab-btn" role="tab" id="tab-updating" aria-selected="false" aria-controls="panel-updating" tabindex="-1">UPDATING</button>
         </div>
 
         <div class="tab-panel" role="tabpanel" id="panel-oneline" aria-labelledby="tab-oneline">
@@ -548,6 +584,37 @@
           <p class="small-note" id="sourceSoon" hidden>Releases open soon.</p>
         </div>
 
+        <div class="tab-panel" role="tabpanel" id="panel-updating" aria-labelledby="tab-updating" hidden>
+          <p class="small-note">From 0.2.0 onward, Nothing Pilot checks for signed updates inside the app (VOICE tab → UPDATES) and shows an UPDATE badge in the notch.</p>
+          <table class="safety-table">
+            <thead>
+              <tr>
+                <th scope="col">INSTALL METHOD</th>
+                <th scope="col">HOW TO UPDATE</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Homebrew</strong></td>
+                <td><code class="safety-code">brew upgrade --cask nothing-pilot</code></td>
+              </tr>
+              <tr>
+                <td><strong>One-line installer</strong></td>
+                <td>Re-run <code class="safety-code">curl -fsSL https://nothing-pilot.vercel.app/install | bash</code></td>
+              </tr>
+              <tr>
+                <td><strong>Direct .zip</strong></td>
+                <td>Use the in-app updater (0.2.0+) or replace <code>/Applications/Nothing Pilot.app</code>.</td>
+              </tr>
+              <tr>
+                <td><strong>Android APK</strong></td>
+                <td>Install the newer APK over your existing app — pairing is preserved.</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="small-note"><strong>Note for 0.1.0 users:</strong> v0.1.0 was ad-hoc signed, so macOS will ask once for Bluetooth, Microphone and Speech permissions after upgrading to 0.2.0. Your hooks, CLI symlink, pairing key and settings stay intact.</p>
+        </div>
+
         <div class="after-strip">
           <span>01 CONNECT YOUR BUDS IN BLUETOOTH</span>
           <span>→</span>
@@ -596,6 +663,22 @@
           <details class="faq-item">
             <summary>Is this made by Nothing? <span class="faq-marker" aria-hidden="true"></span></summary>
             <p class="faq-answer">No. It's an independent open-source project made for Nothing and CMF owners.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Does updating keep my hooks and phone pairing? <span class="faq-marker" aria-hidden="true"></span></summary>
+            <p class="faq-answer">Yes. Your pairing key, agent token, EQ presets, and hooks live in Application Support and ~/.local/bin, so replacing the app bundle preserves everything.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Do custom EQ or Dual Connection changes persist on the buds? <span class="faq-marker" aria-hidden="true"></span></summary>
+            <p class="faq-answer">Yes — they are written directly to your buds' settings (compatible with Nothing X settings) and verified by readback. Bud gesture remapping is currently view-only until verified on physical hardware.</p>
+          </details>
+          <details class="faq-item">
+            <summary>How do Nothing Phone Glyph lights work? <span class="faq-marker" aria-hidden="true"></span></summary>
+            <p class="faq-answer">Nothing's Glyph Developer Kit does not include a redistribution license, so Pilot does not bundle its proprietary AAR. On Nothing Phones running Android 14–15, enabling Glyph debug requires <code>adb shell settings put global nt_glyph_interface_debug_enable 1</code> (lifted on Android 16+). Non-Nothing phones work normally without it.</p>
+          </details>
+          <details class="faq-item">
+            <summary>What does the update check send? <span class="faq-marker" aria-hidden="true"></span></summary>
+            <p class="faq-answer">Nothing identifying. It performs a plain GET for <code>/release.json</code> and its Ed25519 signature <code>/release.json.sig</code> with no cookies or device IDs, and you can turn it off in VOICE → UPDATES.</p>
           </details>
           <details class="faq-item">
             <summary>Will it slow my Mac down? <span class="faq-marker" aria-hidden="true"></span></summary>
