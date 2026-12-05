@@ -77,6 +77,8 @@ private struct AppleScriptResult {
 public final class MediaControlManager {
     public var state = NowPlayingState()
     public var cachedArtwork: NSImage? = nil
+    /// Fired just before posting a synthetic HID media key so PinchApprovalController can ignore it.
+    public var onBeforeSystemMediaKey: (() -> Void)? = nil
     public var isNotchExpanded: Bool = false {
         didSet {
             if isNotchExpanded && !oldValue && isRunning {
@@ -135,10 +137,10 @@ public final class MediaControlManager {
         }
     }
 
-    private func scheduleNextPoll() {
+    private func scheduleNextPoll(intervalOverride: TimeInterval? = nil) {
         guard isRunning else { return }
         pollWorkItem?.cancel()
-        let interval: TimeInterval = (isNotchExpanded || state.isPlaying) ? 2.5 : 8.0
+        let interval: TimeInterval = intervalOverride ?? ((isNotchExpanded || state.isPlaying) ? 2.5 : 8.0)
         let item = DispatchWorkItem { [weak self] in
             Task { @MainActor [weak self] in
                 self?.refresh()
@@ -150,6 +152,11 @@ public final class MediaControlManager {
 
     public func refresh() {
         guard !isRefreshing else { return }
+        // Battery optimization: skip AppleScript browser/player polling while Mac screen is locked
+        if PresenceDetector.isScreenLocked() {
+            scheduleNextPoll(intervalOverride: 15.0)
+            return
+        }
         isRefreshing = true
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         let currentApp = state.app
@@ -202,6 +209,9 @@ public final class MediaControlManager {
         let current = state
         guard current.app != .none else { return }
         state.isPlaying.toggle()
+        if current.jsBlockedBrowser != nil || current.app == .iina || current.app == .phone {
+            onBeforeSystemMediaKey?()
+        }
         scriptQueue.async { [weak self] in
             guard let self else { return }
             switch current.app {
@@ -248,6 +258,9 @@ public final class MediaControlManager {
     public func nextTrack() {
         let current = state
         guard current.app != .none else { return }
+        if current.jsBlockedBrowser != nil || current.app == .iina || current.app == .quickTime || current.app == .phone {
+            onBeforeSystemMediaKey?()
+        }
         let nextJS = "var b=document.querySelector('.ytp-next-button,.next-button,[data-testid=\"control-button-skip-forward\"],[aria-label*=\"Next\"]');if(b)b.click();"
         scriptQueue.async { [weak self] in
             guard let self else { return }
@@ -286,6 +299,9 @@ public final class MediaControlManager {
     public func previousTrack() {
         let current = state
         guard current.app != .none else { return }
+        if current.jsBlockedBrowser != nil || current.app == .iina || current.app == .quickTime || current.app == .phone {
+            onBeforeSystemMediaKey?()
+        }
         let prevJS = "var v=document.querySelector('video,audio');if(v&&v.currentTime>3){v.currentTime=0;}else{var b=document.querySelector('.ytp-prev-button,.previous-button,[data-testid=\"control-button-skip-back\"],[aria-label*=\"Previous\"]');if(b)b.click();else if(v)v.currentTime=0;}"
         scriptQueue.async { [weak self] in
             guard let self else { return }

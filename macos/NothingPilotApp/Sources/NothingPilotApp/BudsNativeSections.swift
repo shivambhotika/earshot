@@ -480,7 +480,7 @@ struct VoiceExtrasSectionsView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("UPDATES (v0.2.2)")
+                    Text("UPDATES (v0.2.3)")
                         .font(NothingType.label(9, weight: .bold))
                         .tracking(0.8)
                         .foregroundStyle(p.textSecondary)

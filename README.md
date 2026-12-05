@@ -10,7 +10,7 @@
   - 4-tier deterministic **Risk Classifier** (`Safe`, `Standard`, `Elevated`, `Critical`) blocking shell pipelines, redirects, subshells, `git clean -fdx`, `git push +main`, and `rm --recursive` from hands-free approval.
   - **Monitor Mode** returns `passthrough` (never synthetic `allow`) so Claude Code's normal permission prompts remain intact.
 - **100% Free & Local Audio (`AudioEngine`):** Spatial Earcons (A1), Physical ANC Tap (A2), built-in Apple Neural TTS + optional local **Kokoro-82M (int8 ONNX)**, on-device `SFSpeechRecognizer` voice steering, and Earbuds-Only output guard (checks actual macOS Bluetooth audio output).
-- **Phone AFK Companion (`mobile/`):** Per-request HMAC-SHA256 authenticated QR pairing (raw pairing key is never sent over LAN HTTP), hold-to-confirm on high-risk actions, zero-flicker steer input, compiled Android APK with background foreground-service notifications (`mobile/android/dist/NothingPilot.apk`), and native iOS SwiftUI app (`mobile/ios/`). On iOS/web, keep the page open to receive live alerts (background push via APNs/FCM is planned for the relay).
+- **Phone AFK Companion (`mobile/`):** End-to-end **AES-256-GCM** encrypted payloads (`X-Pilot-Enc: 1`) + per-request **HMAC-SHA256** authentication over local Wi-Fi, Personal Hotspot (Bonjour `_nothingpilot._tcp.` + ARP auto-discovery), or auto-detected Tailscale WireGuard failover; encrypted Mac ↔ Android clipboard handoff; Quick Settings tile, Safe-only home-screen widget, Flip-to-Look, and 1-tap OTA Android updates (`mobile/android/dist/NothingPilot.apk`). On iOS/web, keep the page open to receive live alerts.
 
 ## Quick Start (macOS 14+)
 ```bash

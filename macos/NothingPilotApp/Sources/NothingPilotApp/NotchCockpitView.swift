@@ -454,7 +454,6 @@ public struct NotchCockpitView: View {
 
     private var nowPlayingBar: some View {
         let media = store.media.state
-        let jsBlocked = media.jsBlockedBrowser != nil
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 // Album Artwork Thumbnail (NSCache-backed, no flicker on refresh)

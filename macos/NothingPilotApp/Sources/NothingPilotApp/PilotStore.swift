@@ -207,6 +207,8 @@ public final class PilotStore {
     var flatCompareSavedBands: CustomEQBands? = nil
     var flatCompareTimer: DispatchWorkItem? = nil
     var autoANCPolicy = AutoANCPolicy(minWriteInterval: 30.0)
+    var suppressAutoANCUntil: Date = .distantPast
+    var suppressPinchUntil: Date = .distantPast
     let voiceNoteStore = VoiceNoteStore()
 
     // Live On-Device Speech-to-Text (Apple SFSpeechRecognizer — 0 MB extra download)
@@ -506,12 +508,14 @@ public final class PilotStore {
                         self.tts.speakNow(recap, interrupt: false)
                     }
                 }
-                self.refreshLANAddress()
                 self.recomputeMeetingMode()
                 self.evaluateAutoANC()
             }
         }
         agentServer.setPresence(presenceState)
+        media.onBeforeSystemMediaKey = { [weak self] in
+            self?.suppressPinchUntil = Date().addingTimeInterval(0.35)
+        }
         agentServer.phoneMediaHandler = { [weak self] payload in
             Task { @MainActor [weak self] in
                 self?.media.updatePhoneMedia(payload)
@@ -1517,6 +1521,8 @@ public final class PilotStore {
                 earcons.play(isHighRisk ? .riskCenter : .approvalRight)
             }
             if physicalANCTapEnabled && deviceState.isConnected {
+                // Suppress AutoANCPolicy during the 1.5-2.0s Shoulder Tap pulse so it is never mistaken for a manual override
+                suppressAutoANCUntil = Date().addingTimeInterval(3.5)
                 client.triggerANCTap(duration: isHighRisk ? 2.0 : 1.5)
             }
             if audioMode == .fullTTS {
@@ -1539,6 +1545,7 @@ public final class PilotStore {
         pinch.onAction = { [weak self] action in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                if Date() < self.suppressPinchUntil { return }
                 switch action {
                 case .approveFirstTap:
                     if self.spatialEarconsEnabled { self.earcons.play(.agentDoneLeft) }

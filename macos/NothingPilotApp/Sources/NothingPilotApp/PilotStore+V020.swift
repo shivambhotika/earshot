@@ -185,6 +185,7 @@ extension PilotStore {
     }
 
     public func evaluateAutoANC(now: Date = Date()) {
+        if now < suppressAutoANCUntil { return }
         if let end = focusEndTime, end <= now {
             focusEndTime = nil
         }

@@ -34,10 +34,13 @@ import org.json.JSONObject;
 public class PilotWatcherService extends Service {
     public static final String CHANNEL_WATCH = "pilot_watch";
     private static final int FOREGROUND_ID = 1001;
-    private static final int[] NETWORK_BACKOFF_MS = new int[]{2000, 5000, 15000};
+    // Battery-friendly offline backoff up to 60s when away from Mac
+    private static final int[] NETWORK_BACKOFF_MS = new int[]{2000, 5000, 15000, 30000, 60000};
+    private static final long DISCOVERY_MIN_INTERVAL_MS = 60_000L;
 
     private volatile boolean running = false;
     private volatile boolean networkChangedFlag = false;
+    private long lastDiscoveryAtMs = 0L;
     private Thread workerThread;
     private GlyphController glyphController;
     private ConnectivityManager.NetworkCallback networkCallback;
@@ -127,10 +130,11 @@ public class PilotWatcherService extends Service {
                 continue;
             }
 
-            // If Wi-Fi switched or Hotspot changed, immediately reset backoff and try auto-rediscovery on failure
+            // If Wi-Fi switched or Hotspot changed, immediately reset backoff and allow immediate rediscovery
             if (networkChangedFlag) {
                 networkChangedFlag = false;
                 backoffIdx = 0;
+                lastDiscoveryAtMs = 0L;
             }
 
             try {
@@ -263,8 +267,10 @@ public class PilotWatcherService extends Service {
                 PilotWidgetProvider.refreshAll(this);
                 PilotTileService.requestRefresh(this);
 
-                // Seamless Wi-Fi / Hotspot continuity: after 2 failures, auto-discover Mac via mDNS + Hotspot ARP
-                if (consecutiveFailures >= 2) {
+                // Seamless Wi-Fi / Hotspot continuity: rate-limited to once per 60s (or immediate on network change)
+                long nowMs = System.currentTimeMillis();
+                if (consecutiveFailures >= 2 && (nowMs - lastDiscoveryAtMs) >= DISCOVERY_MIN_INTERVAL_MS) {
+                    lastDiscoveryAtMs = nowMs;
                     String discovered = MacDiscoveryHelper.discoverMacHost(this, key, host, fallbackHost);
                     if (discovered != null && !discovered.isEmpty()) {
                         prefs.edit().putString("mac_host", discovered).apply();

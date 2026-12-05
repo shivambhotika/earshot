@@ -221,6 +221,10 @@
 - **AES-256-GCM E2EE (`X-Pilot-Enc: 1`):** Added `BridgePayloadCipher` (Swift CryptoKit) and `PilotCrypto.java` (`AES/GCM/NoPadding`) with Encrypt-then-MAC (`X-Pilot-Sig` over Base64 ciphertext) across `/v1/state`, `/v1/wait`, `/v1/approvals/:id/decide`, `/v1/snooze`, `/v1/phone/media`, and `/v1/handoff`, while remaining backwards-compatible with non-`X-Pilot-Enc` v0.2.0/v0.2.1 clients.
 - **Auto-Tailscale & Cross-Platform Handoff:** Added `NetworkAddressHelper.tailscaleIPv4()` (`utun*` `100.64.0.0/10`), `fallback_host` persistence in Android `MainActivity`, encrypted `POST/GET /v1/handoff` (8 KB cap, never executes), and automatic Mac media pause when paired Android phone starts playing over Dual Connection.
 
+### D-042: v0.2.3 — Battery Optimizations & Feature Conflict Hardening (2026-12-05)
+- **Battery Efficiency:** Paused `MediaControlManager` AppleScript polling while Mac screen is locked (`PresenceDetector.isScreenLocked()`), removed redundant 5s `refreshLANAddress()` from `presenceTimer` (handled by `NWPathMonitor`), and extended Android `PilotWatcherService` offline backoff to 60s with 60s mDNS/ARP discovery throttling (reset immediately on network change).
+- **Conflict Guards:** Added 350 ms `suppressPinchUntil` guard in `PilotStore` when `MediaControlManager` posts HID media keys so Notch media clicks never trigger `PinchApprovalController`, and 3.5s `suppressAutoANCUntil` guard during Shoulder Tap pulses so `AutoANCPolicy` never mistakes a Shoulder Tap for a manual user override.
+
 ---
 
 ## Open Items / Blockers

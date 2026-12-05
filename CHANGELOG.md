@@ -2,6 +2,17 @@
 
 All notable changes to Nothing Pilot are documented here.
 
+## v0.2.3 — Battery Optimizations & Conflict Hardening (2026-12-05)
+
+### Battery & Resource Efficiency
+- **Mac Lock-Screen Media Poll Pause:** `MediaControlManager` now skips AppleScript polling whenever your Mac screen is locked (drops idle CPU to near-zero).
+- **Removed Redundant 5s Network Scan:** `PilotStore` now relies on event-driven `NWPathMonitor` for Wi-Fi/Hotspot IP updates instead of calling `getifaddrs` every 5 seconds.
+- **Android 60s Offline Backoff & Discovery Throttle:** `PilotWatcherService` now backs off up to 60s when away from your Mac and rate-limits mDNS/ARP discovery to once per 60s (while still triggering immediately on Wi-Fi/Hotspot switches).
+
+### Feature Conflict Hardening
+- **Notch Media Keys vs. Earbud Pinch Guard:** Explicit clicks on the Notch media bar briefly suppress `PinchApprovalController` (350 ms) so synthetic HID media keys can never accidentally trigger an earbud approval/deny while an approval is waiting.
+- **Auto Noise Control vs. Shoulder Tap Guard:** `AutoANCPolicy` pauses evaluation for 3.5s during a Shoulder Tap Transparency pulse so it is never mistaken for a manual user ANC override.
+
 ## v0.2.2 — End-to-End Encrypted Mesh & Cross-Platform Handoff (2026-12-05)
 
 ### End-to-End Encryption & Mesh Continuity
