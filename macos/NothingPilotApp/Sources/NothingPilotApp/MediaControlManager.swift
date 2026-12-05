@@ -79,6 +79,8 @@ public final class MediaControlManager {
     public var cachedArtwork: NSImage? = nil
     /// Fired just before posting a synthetic HID media key so PinchApprovalController can ignore it.
     public var onBeforeSystemMediaKey: (() -> Void)? = nil
+    /// Fired when user clicks Play/Pause/Next/Prev while Phone Dual-Link media is active.
+    public var onPhoneMediaCommand: ((String) -> Void)? = nil
     public var isNotchExpanded: Bool = false {
         didSet {
             if isNotchExpanded && !oldValue && isRunning {
@@ -101,7 +103,7 @@ public final class MediaControlManager {
     @ObservationIgnored nonisolated(unsafe) private var browserBackoffUntil: [String: Date] = [:]
     @ObservationIgnored nonisolated(unsafe) private var latestPhoneMedia: (payload: PhoneMediaPayload, updatedAt: Date)? = nil
 
-    private static let mediaURLPatterns: [String] = [
+    nonisolated private static let mediaURLPatterns: [String] = [
         "youtube.com/watch", "youtube.com/shorts", "youtube.com/live", "music.youtube.com",
         "open.spotify.com", "music.apple.com", "netflix.com/watch", "primevideo.com",
         "hotstar.com", "disneyplus.com", "twitch.tv", "soundcloud.com",
@@ -223,8 +225,10 @@ public final class MediaControlManager {
                 _ = Self.runAppleScriptSync("tell application \"VLC\" to play")
             case .quickTime:
                 _ = Self.runAppleScriptSync("tell application \"QuickTime Player\" to if (count of documents) > 0 then (if playing of document 1 then pause document 1 else play document 1)")
-            case .iina, .phone:
+            case .iina:
                 Self.sendSystemMediaKey(16) // NX_KEYTYPE_PLAY
+            case .phone:
+                Task { @MainActor [weak self] in self?.onPhoneMediaCommand?("playPause") }
             case .chrome, .arc, .brave, .edge:
                 if current.jsBlockedBrowser != nil {
                     Self.sendSystemMediaKey(16)
@@ -271,8 +275,10 @@ public final class MediaControlManager {
                 _ = Self.runAppleScriptSync("tell application \"Music\" to next track")
             case .vlc:
                 _ = Self.runAppleScriptSync("tell application \"VLC\" to next")
-            case .iina, .quickTime, .phone:
+            case .iina, .quickTime:
                 Self.sendSystemMediaKey(17) // NX_KEYTYPE_NEXT
+            case .phone:
+                Task { @MainActor [weak self] in self?.onPhoneMediaCommand?("next") }
             case .chrome, .arc, .brave, .edge:
                 if current.jsBlockedBrowser != nil {
                     Self.sendSystemMediaKey(17)
@@ -312,8 +318,10 @@ public final class MediaControlManager {
                 _ = Self.runAppleScriptSync("tell application \"Music\" to previous track")
             case .vlc:
                 _ = Self.runAppleScriptSync("tell application \"VLC\" to previous")
-            case .iina, .quickTime, .phone:
+            case .iina, .quickTime:
                 Self.sendSystemMediaKey(18) // NX_KEYTYPE_PREVIOUS
+            case .phone:
+                Task { @MainActor [weak self] in self?.onPhoneMediaCommand?("previous") }
             case .chrome, .arc, .brave, .edge:
                 if current.jsBlockedBrowser != nil {
                     Self.sendSystemMediaKey(18)
@@ -466,12 +474,26 @@ public final class MediaControlManager {
             }
         }
 
+        // Part 4 Zero-AppleScript MediaRemote Now Playing fallback (catches Firefox, Podcasts, Tidal, or denied Apple Events!)
+        if spotify == nil && music == nil && !others.contains(where: \.isPlaying),
+           let mr = NowPlayingMediaRemoteBridge.queryNowPlaying() {
+            others.append(NowPlayingState(
+                app: .iina, // generic HID-routed system media source
+                title: mr.title,
+                artist: mr.artist.isEmpty ? "Now Playing" : mr.artist,
+                artworkURL: nil,
+                isPlaying: mr.isPlaying,
+                appVolume: previousVolume
+            ))
+        }
+
         // Dual-Device Phone Media: if Android reported playing within the last 60s, include as an active candidate
         if let pm = latestPhoneMedia, pm.payload.isPlaying, now.timeIntervalSince(pm.updatedAt) < 60 {
+            let artistLine = [pm.payload.artist, pm.payload.app].filter { !$0.isEmpty }.joined(separator: " · ")
             others.append(NowPlayingState(
                 app: .phone,
                 title: pm.payload.title.isEmpty ? "Playing on Phone" : pm.payload.title,
-                artist: pm.payload.artist.isEmpty ? "Dual Link" : pm.payload.artist,
+                artist: artistLine.isEmpty ? "Dual Link" : artistLine,
                 artworkURL: nil,
                 isPlaying: true,
                 appVolume: previousApp == .phone ? previousVolume : 80

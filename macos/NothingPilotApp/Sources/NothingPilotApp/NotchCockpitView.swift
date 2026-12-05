@@ -71,7 +71,9 @@ public struct NotchCockpitView: View {
     @State private var showBrowserJSHelp = false
     @State private var confirmingNewCode = false
     @State private var pinnedHoldActive = false
+    @State private var pinnedHoldProgress: CGFloat = 0
     @State private var pinnedHoldWorkItem: DispatchWorkItem?
+    @State private var queuedSessionNoteInput: String = ""
 
     private var p: NothingPalette { store.palette }
     private var topBarHeight: CGFloat { max(34, geometry.notchHeight) }
@@ -103,6 +105,14 @@ public struct NotchCockpitView: View {
                     Rectangle().fill(p.border).frame(height: 1)
 
                     standalonePairingView
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if store.activeScreen == .settings {
+                    settingsTopBar
+                        .frame(height: topBarHeight)
+
+                    Rectangle().fill(p.border).frame(height: 1)
+
+                    PilotSettingsView(store: store, p: p)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     // Top bar sits DIRECTLY LEFT & RIGHT of the physical camera cutout (ZERO wasted vertical space!)
@@ -152,7 +162,7 @@ public struct NotchCockpitView: View {
                                         .foregroundStyle(p.accent)
                                     Spacer()
                                     Button("VIEW") {
-                                        store.selectedTab = .audio
+                                        store.activeScreen = .settings
                                     }
                                     .font(NothingType.label(9, weight: .bold))
                                     .foregroundStyle(p.textDisplay)
@@ -533,10 +543,54 @@ public struct NotchCockpitView: View {
                 }
 
                 iconButton(
+                    systemName: "gearshape",
+                    tint: store.activeScreen == .settings ? p.textDisplay : p.textSecondary,
+                    help: "Settings & Agent Integrations"
+                ) {
+                    store.refreshAgentHookStatuses()
+                    store.activeScreen = (store.activeScreen == .settings) ? .main : .settings
+                }
+
+                iconButton(
                     systemName: "chevron.up",
                     tint: p.textSecondary,
                     help: "Collapse Notch (⌥⇧Space)"
                 ) {
+                    onExpandChanged(false)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(.horizontal, 22)
+    }
+
+    private var settingsTopBar: some View {
+        HStack(spacing: 0) {
+            Button {
+                store.activeScreen = .main
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 10, weight: .semibold))
+                    Text("BACK")
+                        .font(NothingType.label(10, weight: .bold))
+                        .tracking(0.8)
+                }
+                .foregroundStyle(p.textPrimary)
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if geometry.hasHardwareNotch {
+                Spacer().frame(width: geometry.cutoutWidth)
+            }
+
+            HStack(spacing: 10) {
+                Text("SETTINGS")
+                    .font(NothingType.label(10, weight: .bold))
+                    .tracking(1.0)
+                    .foregroundStyle(p.textSecondary)
+                iconButton(systemName: "chevron.up", tint: p.textSecondary, help: "Collapse Notch") {
                     onExpandChanged(false)
                 }
             }
@@ -686,8 +740,47 @@ public struct NotchCockpitView: View {
             .padding(.bottom, 10)
             .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
 
+            // First-run 3-step onboarding card (dismissible)
+            if !store.onboardingDismissed && store.agentSnapshot.sessions.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("QUICK START (3 STEPS)")
+                            .font(NothingType.label(9, weight: .bold))
+                            .tracking(0.8)
+                            .foregroundStyle(p.textSecondary)
+                        Spacer()
+                        Button("DISMISS") { store.onboardingDismissed = true }
+                            .font(NothingType.label(8, weight: .bold))
+                            .foregroundStyle(p.textSecondary)
+                            .buttonStyle(.plain)
+                    }
+                    HStack(spacing: 6) {
+                        actionPill("1. CONNECT ALL AGENTS", filled: true) {
+                            store.installCLISymlink()
+                            store.installAgentHooks(agent: "all")
+                        }
+                        actionPill("2. PAIR PHONE", filled: false) {
+                            store.openPairingView()
+                        }
+                        actionPill("3. SETTINGS ⚙", filled: false) {
+                            store.refreshAgentHookStatuses()
+                            store.activeScreen = .settings
+                        }
+                    }
+                    if let msg = store.claudeHookSetupMessage {
+                        Text(msg)
+                            .font(NothingType.label(8))
+                            .foregroundStyle(p.success)
+                            .lineLimit(2)
+                    }
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
+            }
+
             // First-launch nudge until any phone has connected
-            if !store.hasEverPairedPhone {
+            if !store.hasEverPairedPhone && store.onboardingDismissed {
                 Button {
                     confirmingNewCode = false
                     store.openPairingView()
@@ -779,6 +872,16 @@ public struct NotchCockpitView: View {
                                     .lineLimit(1)
                             }
                             Spacer()
+                            Button("FOCUS") {
+                                store.focusAgentSession(session)
+                            }
+                            .font(NothingType.label(8, weight: .bold))
+                            .foregroundStyle(p.interactive)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                            .buttonStyle(.plain)
+
                             Text(session.status.rawValue.uppercased())
                                 .font(NothingType.label(9))
                                 .foregroundStyle(session.status == .errored ? p.accent : p.success)
@@ -788,6 +891,58 @@ public struct NotchCockpitView: View {
                     }
                 }
             }
+
+            // Queued Next-Turn Steering Inbox (works even when no approval is blocking!)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("NEXT-TURN INBOX")
+                    .font(NothingType.label(9, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(p.textSecondary)
+                HStack(spacing: 6) {
+                    TextField("Queue note for next turn (e.g. run tests next)...", text: $queuedSessionNoteInput)
+                        .textFieldStyle(.plain)
+                        .font(NothingType.body(11))
+                        .foregroundStyle(p.textPrimary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(p.black))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.borderVisible, lineWidth: 1))
+                        .onSubmit {
+                            let txt = queuedSessionNoteInput
+                            queuedSessionNoteInput = ""
+                            store.enqueueSessionNote(text: txt)
+                        }
+                    Button("QUEUE") {
+                        let txt = queuedSessionNoteInput
+                        queuedSessionNoteInput = ""
+                        store.enqueueSessionNote(text: txt)
+                    }
+                    .font(NothingType.label(8, weight: .bold))
+                    .foregroundStyle(p.textDisplay)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                    .buttonStyle(.plain)
+                }
+                if let items = store.agentSnapshot.inboxItems, !items.isEmpty {
+                    ForEach(items) { note in
+                        HStack(spacing: 6) {
+                            Text("[\(note.from.uppercased())] \(note.text)")
+                                .font(NothingType.label(8))
+                                .foregroundStyle(p.textPrimary)
+                                .lineLimit(1)
+                            Spacer()
+                            Button("×") { store.removeInboxItem(id: note.id) }
+                                .font(NothingType.label(9))
+                                .foregroundStyle(p.textSecondary)
+                                .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
 
             if !store.todaySessions.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
@@ -856,13 +1011,38 @@ public struct NotchCockpitView: View {
 
                 Spacer()
 
-                if extraCount > 0 && store.selectedTab != .agents {
-                    Button("+\(extraCount) more") {
-                        store.selectedTab = .agents
+                let totalPending = store.agentSnapshot.pendingApprovals.count
+                let safePendingCount = store.agentSnapshot.pendingApprovals.filter { $0.riskTier == .safe }.count
+                if safePendingCount > 1 {
+                    Button("APPROVE ALL SAFE (\(safePendingCount))") {
+                        _ = store.agentServer.approveAllSafe(decidedBy: "mac")
                     }
-                    .font(NothingType.label(9, weight: .bold))
-                    .foregroundStyle(p.accent)
+                    .font(NothingType.label(8, weight: .bold))
+                    .foregroundStyle(p.success)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .overlay(Capsule().stroke(p.success.opacity(0.6), lineWidth: 1))
                     .buttonStyle(.plain)
+                }
+
+                if totalPending > 1 {
+                    HStack(spacing: 4) {
+                        Button("◀") { store.cycleSelectedApproval(delta: -1) }
+                            .font(NothingType.label(8, weight: .bold))
+                            .foregroundStyle(p.textPrimary)
+                            .buttonStyle(.plain)
+                        Text("\(store.currentApprovalIndex + 1)/\(totalPending)")
+                            .font(NothingType.label(8, weight: .bold))
+                            .foregroundStyle(p.accent)
+                        Button("▶") { store.cycleSelectedApproval(delta: 1) }
+                            .font(NothingType.label(8, weight: .bold))
+                            .foregroundStyle(p.textPrimary)
+                            .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(p.black))
+                    .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                 }
             }
 
@@ -879,6 +1059,10 @@ public struct NotchCockpitView: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(p.surfaceRaised))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
                 .lineLimit(2)
+
+            if let diff = item.diffPreview, !diff.isEmpty {
+                diffPreviewBlock(diff)
+            }
 
             HStack(spacing: 8) {
                 TextField("Steer note (sends deny + instruction)...", text: Binding(
@@ -904,34 +1088,52 @@ public struct NotchCockpitView: View {
 
             HStack(spacing: 8) {
                 if isHighRisk {
-                    Text(holding ? "HOLDING 1.5S…" : "HOLD TO APPROVE")
-                        .font(NothingType.label(10, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(Color.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(Capsule().fill(p.accent))
-                        .gesture(
-                            DragGesture(minimumDistance: 0)
-                                .onChanged { _ in
-                                    guard !pinnedHoldActive else { return }
-                                    pinnedHoldActive = true
-                                    pinnedHoldWorkItem?.cancel()
-                                    let work = DispatchWorkItem {
-                                        if pinnedHoldActive {
-                                            pinnedHoldActive = false
-                                            store.approveWithCriticalGate(item, by: "mac")
-                                        }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(p.accent.opacity(0.26))
+                            Capsule()
+                                .fill(p.accent)
+                                .frame(width: geo.size.width * (store.isHoldingKeyboardApprove ? 1.0 : pinnedHoldProgress))
+                            Text(holding ? "HOLDING 1.5S…" : "HOLD TO APPROVE")
+                                .font(NothingType.label(10, weight: .bold))
+                                .tracking(0.8)
+                                .foregroundStyle(Color.white)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    }
+                    .frame(height: 30)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(p.accent, lineWidth: 1))
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { _ in
+                                guard !pinnedHoldActive else { return }
+                                pinnedHoldActive = true
+                                pinnedHoldProgress = 0
+                                withAnimation(.linear(duration: 1.5)) {
+                                    pinnedHoldProgress = 1.0
+                                }
+                                pinnedHoldWorkItem?.cancel()
+                                let work = DispatchWorkItem {
+                                    if pinnedHoldActive {
+                                        pinnedHoldActive = false
+                                        pinnedHoldProgress = 0
+                                        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                                        store.approveWithCriticalGate(item, by: "mac")
                                     }
-                                    pinnedHoldWorkItem = work
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
                                 }
-                                .onEnded { _ in
-                                    pinnedHoldActive = false
-                                    pinnedHoldWorkItem?.cancel()
-                                    pinnedHoldWorkItem = nil
+                                pinnedHoldWorkItem = work
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+                            }
+                            .onEnded { _ in
+                                pinnedHoldActive = false
+                                withAnimation(.easeOut(duration: 0.15)) {
+                                    pinnedHoldProgress = 0
                                 }
-                        )
+                                pinnedHoldWorkItem?.cancel()
+                                pinnedHoldWorkItem = nil
+                            }
+                    )
                 } else {
                     actionPill("APPROVE", filled: true) {
                         store.approve(item.id, by: "mac")
@@ -950,6 +1152,13 @@ public struct NotchCockpitView: View {
             }
 
             HStack(spacing: 12) {
+                Button("FOCUS \((item.terminalApp ?? "TERMINAL").uppercased())") {
+                    store.focusApprovalSession(item)
+                }
+                .font(NothingType.label(9, weight: .bold))
+                .foregroundStyle(p.interactive)
+                .buttonStyle(.plain)
+
                 Button(copiedCommandID == item.id ? "[COPIED]" : "COPY COMMAND") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(item.rawCommand, forType: .string)
@@ -964,7 +1173,7 @@ public struct NotchCockpitView: View {
 
                 if !item.repoPath.isEmpty {
                     Button("OPEN REPO") {
-                        RepoOpener.openInFinder(item.repoPath)
+                        RepoOpener.openInFinder(SessionWindowFocuser.cleanRepoPath(item.repoPath))
                     }
                     .font(NothingType.label(9, weight: .bold))
                     .foregroundStyle(p.textSecondary)
@@ -983,6 +1192,23 @@ public struct NotchCockpitView: View {
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(isCritical ? p.accent : p.borderVisible, lineWidth: 1))
+    }
+
+    private func diffPreviewBlock(_ diff: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(diff.split(separator: "\n", omittingEmptySubsequences: false).prefix(10).enumerated()), id: \.offset) { _, rawLine in
+                let line = String(rawLine)
+                let tint: Color = line.hasPrefix("+") ? p.success : (line.hasPrefix("-") ? p.accent : p.textSecondary)
+                Text(line)
+                    .font(.system(size: 10, weight: .regular, design: .monospaced))
+                    .foregroundStyle(tint)
+                    .lineLimit(1)
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(p.black))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
     }
 
     private func approvalCard(_ item: PendingApproval) -> some View {
@@ -1060,6 +1286,13 @@ public struct NotchCockpitView: View {
             }
 
             HStack(spacing: 12) {
+                Button("FOCUS \((item.terminalApp ?? "TERMINAL").uppercased())") {
+                    store.focusApprovalSession(item)
+                }
+                .font(NothingType.label(9, weight: .bold))
+                .foregroundStyle(p.interactive)
+                .buttonStyle(.plain)
+
                 Button(copiedCommandID == item.id ? "[COPIED]" : "COPY COMMAND") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(item.rawCommand, forType: .string)
@@ -1074,7 +1307,7 @@ public struct NotchCockpitView: View {
 
                 if !item.repoPath.isEmpty {
                     Button("OPEN REPO") {
-                        RepoOpener.openInFinder(item.repoPath)
+                        RepoOpener.openInFinder(SessionWindowFocuser.cleanRepoPath(item.repoPath))
                     }
                     .font(NothingType.label(9, weight: .bold))
                     .foregroundStyle(p.textSecondary)
@@ -1125,24 +1358,68 @@ public struct NotchCockpitView: View {
             .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
 
             if case .contention = store.deviceState.connection {
-                Text("[BUDS BUSY ON YOUR PHONE — RETRYING]")
-                    .font(NothingType.label(9))
-                    .foregroundStyle(p.warning)
+                HStack {
+                    Text("[YIELDED TO NOTHING X / ARIA — AUTO-RETRYING]")
+                        .font(NothingType.label(9, weight: .bold))
+                        .foregroundStyle(p.warning)
+                    Spacer()
+                    Button("RECONNECT NOW") { store.reconnect() }
+                        .font(NothingType.label(8, weight: .bold))
+                        .foregroundStyle(p.interactive)
+                        .buttonStyle(.plain)
+                }
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.warning.opacity(0.5), lineWidth: 1))
+            } else if store.deviceState.isConnected {
+                HStack {
+                    Text("COEXISTENCE")
+                        .font(NothingType.label(8, weight: .bold))
+                        .foregroundStyle(p.textSecondary)
+                    Spacer()
+                    Button("YIELD TO NOTHING X / ARIA") { store.yieldBudsForCoexistence() }
+                        .font(NothingType.label(8, weight: .bold))
+                        .foregroundStyle(p.textSecondary)
+                        .buttonStyle(.plain)
+                }
             }
 
             if !store.deviceState.isConnected {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Connect your Nothing or CMF buds in Bluetooth settings.")
-                        .font(NothingType.body(12))
-                        .foregroundStyle(p.textSecondary)
-                    actionPill("OPEN BLUETOOTH SETTINGS", filled: false) {
-                        store.openBluetoothSettings()
+                if let bt = store.standardBTHeadphones {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("BLUETOOTH AUDIO · \(bt.name.uppercased())")
+                                .font(NothingType.label(9, weight: .bold))
+                                .foregroundStyle(p.success)
+                            Spacer()
+                            if let pct = bt.batteryPercent ?? bt.leftBatteryPercent {
+                                Text("\(pct)%")
+                                    .font(NothingType.label(9, weight: .bold))
+                                    .foregroundStyle(p.textDisplay)
+                            }
+                        }
+                        Text("Voice commands, spatial earcons, and desk presence are active on these headphones.")
+                            .font(NothingType.body(11))
+                            .foregroundStyle(p.textSecondary)
                     }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.success.opacity(0.45), lineWidth: 1))
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Connect your Nothing / CMF buds or any Bluetooth headphones.")
+                            .font(NothingType.body(12))
+                            .foregroundStyle(p.textSecondary)
+                        actionPill("OPEN BLUETOOTH SETTINGS", filled: false) {
+                            store.openBluetoothSettings()
+                        }
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
                 }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
             }
 
             VStack(alignment: .leading, spacing: 14) {
@@ -1278,37 +1555,14 @@ public struct NotchCockpitView: View {
             .disabled(!store.deviceState.isConnected)
 
             BudsNativeSectionsView(store: store, p: p)
-
-            VStack(spacing: 8) {
-                settingRow("AUTO-HIDE NOTCH", detail: "Hides flush in bezel until hover or alert", isOn: $store.autoHideNotch)
-                settingRow("KEEP MAC MIC", detail: "Stop buds switching to low-quality call mic (\(store.lockedMicName))", isOn: $store.micLockEnabled)
-            }
         }
     }
 
-    // MARK: - Tab 3: VOICE (Models, Earcons, STT & Harnesses)
+    // MARK: - Tab 3: VOICE (Models, Earcons, STT & Meeting Awareness)
 
     private var voiceTab: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("APPEARANCE")
-                        .font(NothingType.label(9, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(p.textSecondary)
-                    HStack(spacing: 8) {
-                        ForEach(AppAppearanceMode.allCases) { mode in
-                            modeSegment(mode.rawValue, active: store.appearanceMode == mode) {
-                                store.appearanceMode = mode
-                            }
-                        }
-                    }
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
-
                 settingRow(
                     "ONLY SPEAK IN EARBUDS",
                     detail: "Stay quiet when your buds are in the case",
@@ -1350,24 +1604,6 @@ public struct NotchCockpitView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
-                settingRow("SHOULDER TAP (EXPERIMENTAL)", detail: "Elevated/Critical only, ANC-only, max 1 per 2 min", isOn: $store.physicalANCTapEnabled)
-                settingRow("WATCH OTHER CLAUDE-BASED APPS", detail: "Off = terminal CLI only (T3 Code / Moshi / SDK stay watch-only)", isOn: $store.watchNonCLIClaudeApps)
-                settingRow("SEND ALERTS TO PHONE", detail: "Handle approvals from your phone instead of this Mac", isOn: $store.forcePhoneMode)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("TAILSCALE ADDRESS (OPTIONAL)")
-                        .font(NothingType.label(9, weight: .bold))
-                        .tracking(0.6)
-                        .foregroundStyle(p.textPrimary)
-                    TextField("e.g. 100.x.y.z or mac.tailnet.ts.net (leave blank for Wi-Fi)", text: $store.tailscaleAddress)
-                        .textFieldStyle(.plain)
-                        .font(NothingType.label(10))
-                        .foregroundStyle(p.textPrimary)
-                        .padding(6)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(p.black))
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.borderVisible, lineWidth: 1))
-                }
-                .padding(.vertical, 4)
-                settingRow("TOUCH ID FOR CRITICAL", detail: "Ask for Touch ID or Mac password before approving Critical commands", isOn: $store.touchIDForCriticalEnabled)
                 VStack(alignment: .leading, spacing: 6) {
                     settingRow(
                         "MEETING AWARE",

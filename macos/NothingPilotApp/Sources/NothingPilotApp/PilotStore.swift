@@ -17,6 +17,7 @@ public enum CockpitTab: String, CaseIterable, Identifiable {
 public enum CockpitScreen: Equatable {
     case main
     case pairing
+    case settings
 }
 
 public enum AppAppearanceMode: String, CaseIterable, Identifiable {
@@ -100,7 +101,7 @@ public final class PilotStore {
             if !isExpanded {
                 hasUserClickedNotchSinceExpand = false
                 cancelKeyboardApproveHold()
-                if activeScreen == .pairing {
+                if activeScreen == .pairing || activeScreen == .settings {
                     activeScreen = .main
                     pairingStatusOverride = nil
                 }
@@ -182,6 +183,14 @@ public final class PilotStore {
         fingerprint: "", gatewayIP: nil, gatewayMAC: nil, subnet: nil, trust: .public
     )
     public var advertiseOnCurrentNetwork: Bool = false
+    public var selectedApprovalID: String? = nil
+    public var onboardingDismissed: Bool = UserDefaults.standard.bool(forKey: "np_onboarding_dismissed") {
+        didSet { UserDefaults.standard.set(onboardingDismissed, forKey: "np_onboarding_dismissed") }
+    }
+    public var standardBTHeadphones: StandardBluetoothHeadphoneInfo? = nil
+    public var tailscaleServeActive: Bool = false
+    public var tailscaleServeMessage: String? = nil
+    public var installedAgentStatuses: [String: Bool] = [:]
     private let networkTrustManager = NetworkTrustManager()
     private var lastConnectedBudsAddress: String? = nil
     public var forcePhoneMode = false {
@@ -539,6 +548,7 @@ public final class PilotStore {
         media.start()
         agentServer.setGuardMode(guardMode)
         refreshSystemDiscovery()
+        refreshAgentHookStatuses()
         refreshNetworkTrustAndEndpoints()
 
         do {
@@ -597,11 +607,19 @@ public final class PilotStore {
                 }
                 self.recomputeMeetingMode()
                 self.evaluateAutoANC()
+                if !self.deviceState.isConnected {
+                    self.standardBTHeadphones = StandardBluetoothAudioMonitor.currentConnectedHeadphones()
+                } else {
+                    self.standardBTHeadphones = nil
+                }
             }
         }
         agentServer.setPresence(presenceState)
         media.onBeforeSystemMediaKey = { [weak self] in
             self?.suppressPinchUntil = Date().addingTimeInterval(0.35)
+        }
+        media.onPhoneMediaCommand = { [weak self] cmd in
+            self?.agentServer.sendPhoneMediaCommand(cmd)
         }
         agentServer.phoneMediaHandler = { [weak self] payload in
             Task { @MainActor [weak self] in
@@ -1252,13 +1270,33 @@ public final class PilotStore {
     }
 
     /// One canonical "current" approval across Earbuds, Voice, and Notch:
-    /// the most recently announced (`activePinchApprovalID`), else the oldest pending.
+    /// user-selected switcher item (`selectedApprovalID`), else `activePinchApprovalID`, else oldest pending.
     public var currentApproval: PendingApproval? {
+        if let selID = selectedApprovalID,
+           let match = agentSnapshot.pendingApprovals.first(where: { $0.id == selID }) {
+            return match
+        }
         if let activeID = activePinchApprovalID,
            let match = agentSnapshot.pendingApprovals.first(where: { $0.id == activeID }) {
             return match
         }
         return agentSnapshot.pendingApprovals.first
+    }
+
+    public var currentApprovalIndex: Int {
+        guard let cur = currentApproval,
+              let idx = agentSnapshot.pendingApprovals.firstIndex(where: { $0.id == cur.id }) else {
+            return 0
+        }
+        return idx
+    }
+
+    public func cycleSelectedApproval(delta: Int) {
+        let list = agentSnapshot.pendingApprovals
+        guard list.count > 1 else { return }
+        let nextIdx = (currentApprovalIndex + delta + list.count) % list.count
+        selectedApprovalID = list[nextIdx].id
+        pinnedApprovalShownAt = Date()
     }
 
     public func handleVoiceTranscript(_ transcript: String) {
@@ -1294,6 +1332,11 @@ public final class PilotStore {
                 // Steering MUST be sent as deny + reason so Claude Code actually reads & follows the instruction!
                 deny(target.id, steer: instruction, by: "voice")
                 if canPlayEarbudAudio { tts.speakNow("Steering sent.", interrupt: true) }
+            } else {
+                // Queue follow-up note for the next agent turn when no approval is blocking!
+                agentServer.enqueueInboxNote(text: instruction, from: "voice")
+                if canPlayEarbudAudio { tts.speakNow("Queued for next turn.", interrupt: true) }
+                statusMessage = "[VOICE: QUEUED NOTE]"
             }
         case .unknown:
             statusMessage = "[DIDN'T CATCH THAT]"

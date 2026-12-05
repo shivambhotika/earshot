@@ -505,18 +505,153 @@ extension PilotStore {
 
     public func refreshNetworkTrustAndEndpoints() {
         let mgr = NetworkTrustManager()
+        let port = pairing.port
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let info = mgr.currentNetworkInfo()
             let magic = NetworkTrustManager.detectTailscaleMagicDNS()
+            let serveOn = NetworkTrustManager.isTailscaleServeActive(port: port)
             let advOverride = mgr.advertiseOverride(for: info.fingerprint)
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.networkTrustInfo = info
                 self.tailscaleMagicDNS = magic
+                self.tailscaleServeActive = serveOn
+                if serveOn {
+                    self.agentServer.setTailscaleHTTPSAllowed(true)
+                }
                 let shouldAdvertise = advOverride ?? (info.trust != .public)
                 self.advertiseOnCurrentNetwork = shouldAdvertise
                 self.agentServer.setNetworkTrust(info.trust)
                 self.agentServer.setAdvertiseOnThisNetwork(shouldAdvertise)
+            }
+        }
+    }
+
+    public func enableTailscaleHTTPS() {
+        let port = pairing.port
+        tailscaleServeMessage = "Enabling Tailscale HTTPS…"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let res = NetworkTrustManager.enableTailscaleServe(port: port)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.tailscaleServeActive = res.ok
+                self.tailscaleServeMessage = res.message
+                if res.ok {
+                    self.agentServer.setTailscaleHTTPSAllowed(true)
+                }
+            }
+        }
+    }
+
+    public func copyShortcutApproveSafeCommand() {
+        let tok = agentServer.currentShortcutToken
+        let host: String = {
+            if let magic = tailscaleMagicDNS, !magic.isEmpty, tailscaleServeActive {
+                return "https://\(magic)"
+            }
+            let ip = lanIPv4 ?? "127.0.0.1"
+            return "http://\(ip):\(pairing.port)"
+        }()
+        let snippet = "curl -sS -X POST '\(host)/v1/shortcuts/approve-safe' -H 'Authorization: Bearer \(tok)'"
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(snippet, forType: .string)
+        statusMessage = "[COPIED SHORTCUT ACTION]"
+    }
+
+    public func rotateShortcutToken() {
+        _ = agentServer.rotateShortcutToken()
+        statusMessage = "[SHORTCUT TOKEN ROTATED]"
+    }
+
+    public func enqueueSessionNote(text: String, repoName: String? = nil, sessionID: String? = nil) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        agentServer.enqueueInboxNote(sessionID: sessionID, repoName: repoName, text: trimmed, from: "mac")
+        statusMessage = "[QUEUED FOR NEXT TURN]"
+    }
+
+    public func removeInboxItem(id: String) {
+        agentServer.removeInboxItem(id: id)
+    }
+
+    public func focusApprovalSession(_ item: PendingApproval) {
+        _ = SessionWindowFocuser.focusSession(
+            bundleID: item.terminalBundleID,
+            appName: item.terminalApp,
+            pid: item.sessionPID,
+            repoPath: item.repoPath
+        )
+    }
+
+    public func focusAgentSession(_ session: AgentSession) {
+        _ = SessionWindowFocuser.focusSession(
+            bundleID: session.terminalBundleID,
+            appName: session.terminalApp,
+            pid: session.sessionPID,
+            repoPath: session.repoPath
+        )
+    }
+
+    public func yieldBudsForCoexistence() {
+        let name = deviceState.deviceName ?? "Nothing Buds"
+        client.yieldForCoexistence(deviceName: name)
+        statusMessage = "[YIELDED TO NOTHING X / ARIA]"
+    }
+
+    public func refreshAgentHookStatuses() {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        func containsPilot(_ rel: String) -> Bool {
+            let url = home.appendingPathComponent(rel)
+            guard let s = try? String(contentsOf: url, encoding: .utf8) else { return false }
+            return s.contains("claude-hook.sh") || s.contains("hook claude") || s.contains("hook cursor") || s.contains("hook codex") || s.contains("hook gemini") || s.contains("nothing-pilot") || s.contains("nothing_pilot")
+        }
+        installedAgentStatuses = [
+            "claude": containsPilot(".claude/settings.json"),
+            "cursor": containsPilot(".cursor/hooks.json"),
+            "codex": containsPilot(".codex/config.toml"),
+            "gemini": containsPilot(".gemini/settings.json"),
+        ]
+    }
+
+    public func installAgentHooks(agent: String) {
+        let fm = FileManager.default
+        var candidates: [String] = []
+        if let resURL = Bundle.main.resourceURL {
+            candidates.append(resURL.appendingPathComponent("bin/pilot").path)
+        }
+        candidates.append(fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/pilot").path)
+        candidates.append(fm.currentDirectoryPath + "/macos/PilotCLI/.build/release/pilot")
+        candidates.append(fm.currentDirectoryPath + "/macos/PilotCLI/.build/debug/pilot")
+        guard let bin = candidates.first(where: { fm.isExecutableFile(atPath: $0) }) else {
+            if agent == "claude" {
+                installClaudeCodeHooks()
+                return
+            }
+            claudeHookSetupMessage = "Install CLI first (`INSTALL CLI`) to configure \(agent.uppercased())."
+            return
+        }
+        claudeHookSetupMessage = "Configuring \(agent.uppercased())…"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: bin)
+            proc.arguments = ["hooks", "install", "--agent", agent]
+            let pipe = Pipe()
+            proc.standardOutput = pipe
+            proc.standardError = pipe
+            do {
+                try proc.run()
+                proc.waitUntilExit()
+                let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                let msg = out.split(separator: "\n").first.map(String.init) ?? "Configured \(agent.uppercased())."
+                Task { @MainActor [weak self] in
+                    self?.claudeHookSetupMessage = msg
+                    self?.refreshAgentHookStatuses()
+                    self?.refreshSystemDiscovery()
+                }
+            } catch {
+                Task { @MainActor [weak self] in
+                    self?.claudeHookSetupMessage = "Failed: \(error.localizedDescription)"
+                }
             }
         }
     }

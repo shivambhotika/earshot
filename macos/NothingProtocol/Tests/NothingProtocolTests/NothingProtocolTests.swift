@@ -341,4 +341,29 @@ final class NothingProtocolTests: XCTestCase {
         XCTAssertEqual(mock.sentFrames.count, before)
         client.stop()
     }
+
+    func testContentionYieldAndAutoRetry() {
+        let mock = MockNothingTransport(deviceName: "CMF Buds")
+        let client = NothingDeviceClient(transport: mock)
+        client.contentionRetryInterval = 0.12
+        let yielded = expectation(description: "yielded to coexistence")
+        let reconnected = expectation(description: "auto-reconnected after retry")
+        var sawContention = false
+        var sawReconnect = false
+        client.onStateChange = { state in
+            if case .contention = state.connection, !sawContention {
+                sawContention = true
+                yielded.fulfill()
+            } else if sawContention, state.isConnected, !sawReconnect {
+                sawReconnect = true
+                reconnected.fulfill()
+            }
+        }
+        client.start()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            client.yieldForCoexistence(deviceName: "CMF Buds")
+        }
+        wait(for: [yielded, reconnected], timeout: 2.0)
+        client.stop()
+    }
 }

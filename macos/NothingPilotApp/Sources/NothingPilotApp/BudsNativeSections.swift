@@ -466,138 +466,20 @@ struct VoiceExtrasSectionsView: View {
                         .padding(.vertical, 4)
                         .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                         .buttonStyle(.plain)
-                    if let prev = store.lastHandoffPreview {
-                        Text("LAST: \(prev)")
-                            .font(NothingType.label(8))
-                            .foregroundStyle(p.textSecondary)
-                            .lineLimit(1)
+                    Button("NETWORK & AGENT SETTINGS ⚙") {
+                        store.refreshAgentHookStatuses()
+                        store.activeScreen = .settings
                     }
-                }
-                if let magic = store.tailscaleMagicDNS {
-                    HStack(spacing: 6) {
-                        Text("MAGICDNS: \(magic)")
-                            .font(NothingType.label(8))
-                            .foregroundStyle(p.success)
-                            .lineLimit(1)
-                        Spacer()
-                        Button("COPY SERVE CMD") { store.copyTailscaleServeCommand() }
-                            .font(NothingType.label(8, weight: .bold))
-                            .foregroundStyle(p.interactive)
-                            .buttonStyle(.plain)
-                    }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("NETWORK TRUST (\(store.networkTrustInfo.trust.rawValue))")
-                            .font(NothingType.label(8, weight: .bold))
-                            .foregroundStyle(p.textSecondary)
-                        Spacer()
-                        ForEach(NetworkTrustLevel.allCases, id: \.rawValue) { level in
-                            Button(level.rawValue) { store.setCurrentNetworkTrust(level) }
-                                .font(NothingType.label(8, weight: .bold))
-                                .foregroundStyle(store.networkTrustInfo.trust == level ? Color.white : p.textSecondary)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(store.networkTrustInfo.trust == level ? p.interactive : Color.clear))
-                                .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
-                                .buttonStyle(.plain)
-                        }
-                    }
-                    Toggle(isOn: Binding(
-                        get: { store.advertiseOnCurrentNetwork },
-                        set: { store.setAdvertiseOnCurrentNetwork($0) }
-                    )) {
-                        Text("ADVERTISE ON THIS NETWORK (anonymous Bonjour)")
-                            .font(NothingType.label(8))
-                            .foregroundStyle(p.textSecondary)
-                    }
-                    .toggleStyle(.checkbox)
-                }
-                if !store.pairedDevices.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("PAIRED DEVICES (\(store.pairedDevices.count))")
-                            .font(NothingType.label(8, weight: .bold))
-                            .foregroundStyle(p.textSecondary)
-                        ForEach(store.pairedDevices) { dev in
-                            HStack {
-                                Text("\(dev.name) (\(dev.platform))")
-                                    .font(NothingType.label(8))
-                                    .foregroundStyle(p.textPrimary)
-                                    .lineLimit(1)
-                                Spacer()
-                                Button("REMOVE") { store.removePairedDevice(id: dev.id) }
-                                    .font(NothingType.label(8, weight: .bold))
-                                    .foregroundStyle(p.accent)
-                                    .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("UPDATES (v0.2.4)")
-                        .font(NothingType.label(9, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(p.textSecondary)
+                    .font(NothingType.label(8, weight: .bold))
+                    .foregroundStyle(p.interactive)
+                    .buttonStyle(.plain)
                     Spacer()
-                    ForEach(["stable", "beta"], id: \.self) { ch in
-                        Button(ch.uppercased()) { store.updateChannel = ch }
-                            .font(NothingType.label(8, weight: .bold))
-                            .foregroundStyle(store.updateChannel == ch ? Color.white : p.textSecondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(store.updateChannel == ch ? p.interactive : Color.clear))
-                            .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
-                            .buttonStyle(.plain)
-                    }
-                    Button("CHECK NOW") { store.checkForUpdates(silent: false) }
-                        .font(NothingType.label(8, weight: .bold))
-                        .foregroundStyle(p.interactive)
-                        .buttonStyle(.plain)
                 }
-                Toggle(isOn: $store.checkForUpdatesEnabled) {
-                    Text("CHECK FOR UPDATES (plain GET, no identifiers)")
-                        .font(NothingType.label(9))
+                if let prev = store.lastHandoffPreview {
+                    Text("LAST HANDOFF: \(prev)")
+                        .font(NothingType.label(8))
                         .foregroundStyle(p.textSecondary)
-                }
-                .toggleStyle(.checkbox)
-                if let upd = store.availableUpdate {
-                    HStack(spacing: 8) {
-                        Button("INSTALL v\(upd.version) & RELAUNCH") {
-                            store.installAvailableUpdate()
-                        }
-                        .font(NothingType.label(9, weight: .bold))
-                        .foregroundStyle(Color.white)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(p.accent))
-                        .buttonStyle(.plain)
-
-                        Button("SKIP") {
-                            store.skipAvailableUpdate()
-                        }
-                        .font(NothingType.label(9, weight: .bold))
-                        .foregroundStyle(p.textSecondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 5)
-                        .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
-                        .buttonStyle(.plain)
-                    }
-                }
-                if let msg = store.updateStatusMessage {
-                    Text(msg)
-                        .font(NothingType.label(9))
-                        .foregroundStyle(p.textPrimary)
-                }
-                if store.isHomebrewInstall {
-                    Text("Homebrew install detected — you can also run `brew upgrade --cask nothing-pilot`.")
-                        .font(NothingType.label(9))
-                        .foregroundStyle(p.textDisabled)
+                        .lineLimit(1)
                 }
             }
             .padding(10)

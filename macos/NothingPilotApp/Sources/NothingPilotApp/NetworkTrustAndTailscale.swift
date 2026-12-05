@@ -6,7 +6,7 @@ import AgentBridge
 /// - Detects Tailscale MagicDNS hostname (`tailscale status --json`) and provides `tailscale serve` helper command.
 /// - Computes a stable, zero-Location-permission network fingerprint `sha256(gatewayMAC + subnet)` using BSD routing/ARP.
 /// - Stores user-assigned network trust labels (`HOME`, `WORK`, `PUBLIC`); unknown networks always default to `PUBLIC`.
-public final class NetworkTrustManager {
+public final class NetworkTrustManager: @unchecked Sendable {
     public struct NetworkInfo: Equatable, Sendable {
         public var fingerprint: String
         public var gatewayIP: String?
@@ -107,6 +107,62 @@ public final class NetworkTrustManager {
 
     public static func tailscaleServeCommand(port: UInt16 = 47321) -> String {
         "tailscale serve --bg https / http://127.0.0.1:\(port)"
+    }
+
+    public static func isTailscaleServeActive(port: UInt16 = 47321) -> Bool {
+        let candidates = [
+            "/usr/local/bin/tailscale",
+            "/opt/homebrew/bin/tailscale",
+            "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+        ]
+        guard let bin = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            return false
+        }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: bin)
+        proc.arguments = ["serve", "status", "--json"]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            guard proc.terminationStatus == 0 else { return false }
+            let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            return out.contains("127.0.0.1:\(port)")
+        } catch {
+            return false
+        }
+    }
+
+    @discardableResult
+    public static func enableTailscaleServe(port: UInt16 = 47321) -> (ok: Bool, message: String) {
+        let candidates = [
+            "/usr/local/bin/tailscale",
+            "/opt/homebrew/bin/tailscale",
+            "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+        ]
+        guard let bin = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            return (false, "Tailscale CLI not found — copy command instead.")
+        }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: bin)
+        proc.arguments = ["serve", "--bg", "https", "/", "http://127.0.0.1:\(port)"]
+        let errPipe = Pipe()
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = errPipe
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            if proc.terminationStatus == 0 {
+                return (true, "Tailscale HTTPS active (443 → 127.0.0.1:\(port))")
+            }
+            let err = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return (false, err.isEmpty ? "Enable HTTPS certificates in Tailscale admin first." : String(err.prefix(90)))
+        } catch {
+            return (false, error.localizedDescription)
+        }
     }
 
     // MARK: - BSD route & arp lookup (zero Location permission!)

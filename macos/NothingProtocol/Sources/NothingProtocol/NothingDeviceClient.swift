@@ -17,6 +17,9 @@ public final class NothingDeviceClient: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.nothingpilot.protocol.client")
     private var nextOpID: UInt8 = 1
     private var ancTapWorkItem: DispatchWorkItem?
+    private var contentionRetryWorkItem: DispatchWorkItem?
+    private var ignoreNextDisconnectForYield = false
+    public var contentionRetryInterval: TimeInterval = 20.0
     private var pendingConfirmations: [String: DispatchWorkItem] = [:]
 
     public init(transport: NothingTransport = IOBluetoothRFCOMMTransport()) {
@@ -39,10 +42,24 @@ public final class NothingDeviceClient: @unchecked Sendable {
     public func stop() {
         queue.async {
             self.ancTapWorkItem?.cancel()
+            self.contentionRetryWorkItem?.cancel()
             self.cancelAllPendingConfirmations()
             self.transport.stop()
             self.state = NothingDeviceState()
             self.notify()
+        }
+    }
+
+    /// Part 5 Coexistence: politely yields RFCOMM channel to Nothing X / Aria and retries later.
+    public func yieldForCoexistence(deviceName: String = "Nothing Buds") {
+        queue.async {
+            self.ancTapWorkItem?.cancel()
+            self.cancelAllPendingConfirmations()
+            self.ignoreNextDisconnectForYield = true
+            self.transport.stop()
+            self.state.connection = .contention(deviceName: deviceName, message: "Yielded to Nothing X / Aria")
+            self.notify()
+            self.scheduleContentionRetryLocked()
         }
     }
 
@@ -279,6 +296,8 @@ public final class NothingDeviceClient: @unchecked Sendable {
     private func handle(_ event: TransportEvent) {
         switch event {
         case .connected(let name, let address):
+            contentionRetryWorkItem?.cancel()
+            contentionRetryWorkItem = nil
             parser.reset()
             state = NothingDeviceState()
             state.connection = .connected(deviceName: name, address: address)
@@ -287,7 +306,12 @@ public final class NothingDeviceClient: @unchecked Sendable {
             refreshAll()
 
         case .disconnected:
+            if ignoreNextDisconnectForYield {
+                ignoreNextDisconnectForYield = false
+                return
+            }
             ancTapWorkItem?.cancel()
+            contentionRetryWorkItem?.cancel()
             cancelAllPendingConfirmations()
             parser.reset()
             state.connection = .disconnected
@@ -296,6 +320,7 @@ public final class NothingDeviceClient: @unchecked Sendable {
         case .contention(let name, let message):
             state.connection = .contention(deviceName: name, message: message)
             notify()
+            scheduleContentionRetryLocked()
 
         case .data(let bytes):
             let frames = parser.push(bytes)
@@ -311,6 +336,18 @@ public final class NothingDeviceClient: @unchecked Sendable {
         case .log:
             break
         }
+    }
+
+    private func scheduleContentionRetryLocked() {
+        contentionRetryWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if case .contention = self.state.connection {
+                self.transport.reconnect()
+            }
+        }
+        contentionRetryWorkItem = work
+        queue.asyncAfter(deadline: .now() + contentionRetryInterval, execute: work)
     }
 
     private func apply(_ frame: NothingFrame) -> Bool {
