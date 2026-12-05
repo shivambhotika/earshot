@@ -33,6 +33,20 @@
       <h1>Changelog</h1>
       <p>Every release of Nothing Pilot for macOS and Android, including hardware safety notes.</p>
       <p>All notable changes to Nothing Pilot are documented here.</p>
+<section class="cl-release" id="v0-2-3"><h2>v0.2.3 — Battery Optimizations &amp; Conflict Hardening (2026-12-05)</h2>
+<h3>Battery &amp; Resource Efficiency</h3>
+<ul>
+<li><strong>Mac Lock-Screen Media Poll Pause:</strong> <code>MediaControlManager</code> now skips AppleScript polling whenever your Mac screen is locked (drops idle CPU to near-zero).</li>
+<li><strong>Removed Redundant 5s Network Scan:</strong> <code>PilotStore</code> now relies on event-driven <code>NWPathMonitor</code> for Wi-Fi/Hotspot IP updates instead of calling <code>getifaddrs</code> every 5 seconds.</li>
+<li><strong>Android 60s Offline Backoff &amp; Discovery Throttle:</strong> <code>PilotWatcherService</code> now backs off up to 60s when away from your Mac and rate-limits mDNS/ARP discovery to once per 60s (while still triggering immediately on Wi-Fi/Hotspot switches).</li>
+</ul>
+<h3>Feature Conflict Hardening</h3>
+<ul>
+<li><strong>Notch Media Keys vs. Earbud Pinch Guard:</strong> Explicit clicks on the Notch media bar briefly suppress <code>PinchApprovalController</code> (350 ms) so synthetic HID media keys can never accidentally trigger an earbud approval/deny while an approval is waiting.</li>
+<li><strong>Auto Noise Control vs. Shoulder Tap Guard:</strong> <code>AutoANCPolicy</code> pauses evaluation for 3.5s during a Shoulder Tap Transparency pulse so it is never mistaken for a manual user ANC override.</li>
+</ul>
+
+</section>
 <section class="cl-release" id="v0-2-2"><h2>v0.2.2 — End-to-End Encrypted Mesh &amp; Cross-Platform Handoff (2026-12-05)</h2>
 <h3>End-to-End Encryption &amp; Mesh Continuity</h3>
 <ul>
