@@ -14,15 +14,15 @@
 
 ## Quick Start (macOS 14+)
 ```bash
-# 1. Build & launch the macOS Notch app
-./macos/NothingPilotApp/scripts/build-app.sh debug
+# Option A: Homebrew (installs Nothing Pilot.app + `pilot` CLI)
+brew install --cask shivambhotika/tap/nothing-pilot
+
+# Option B: One-line installer (no sudo, verifies SHA-256)
+curl -fsSL https://nothing-pilot.vercel.app/install | bash
+
+# Option C: Build from source
+./macos/NothingPilotApp/scripts/build-app.sh release
 open "./macos/NothingPilotApp/dist/Nothing Pilot.app"
-
-# 2. Wire Claude Code, Codex, Gemini/Antigravity & Cursor (creates timestamped backup)
-./tools/pilot-setup.sh
-
-# 3. (Optional) Download compact local Kokoro-82M TTS + Whisper STT (~172 MB)
-./tools/download-models.sh compact
 ```
 
 To uninstall Claude Code hooks cleanly:

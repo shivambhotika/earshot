@@ -65,7 +65,7 @@ cat > "$REPO_ROOT/site/release.json" <<EOF
   "sha256": "${SHA256}",
   "sizeMB": ${SIZE_MB},
   "apkUrl": "https://github.com/${OWNER}/${REPO}/releases/download/v${VERSION}/NothingPilot-${VERSION}.apk",
-  "homebrewTap": false
+  "homebrewTap": true
 }
 EOF
 
