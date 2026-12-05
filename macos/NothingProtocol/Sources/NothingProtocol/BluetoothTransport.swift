@@ -1,5 +1,7 @@
 import Foundation
 import IOBluetooth
+import CoreBluetooth
+import os.log
 
 /// Events emitted by a Bluetooth transport (real RFCOMM or mock).
 public enum TransportEvent: Sendable {
@@ -45,10 +47,11 @@ public final class IOBluetoothRFCOMMTransport: NSObject, NothingTransport, IOBlu
 
     private let serviceUUID: IOBluetoothSDPUUID
     private let btQueue = DispatchQueue(label: "com.nothingpilot.bluetooth.rfcomm", qos: .utility)
+    private let logger = Logger(subsystem: "com.nothingpilot.app", category: "bluetooth")
     private var scanWorkItem: DispatchWorkItem?
     private var channel: IOBluetoothRFCOMMChannel?
     private var device: IOBluetoothDevice?
-    private var sdpRequested = Set<String>()
+    private var lastSdpRequestedAt: [String: Date] = [:]
     private var openFailures: [String: Int] = [:]
     private var isRunning = false
     private let backoffSteps: [TimeInterval] = [2.0, 5.0, 15.0]
@@ -81,7 +84,7 @@ public final class IOBluetoothRFCOMMTransport: NSObject, NothingTransport, IOBlu
             guard let self else { return }
             self.scanWorkItem?.cancel()
             self.openFailures.removeAll()
-            self.sdpRequested.removeAll()
+            self.lastSdpRequestedAt.removeAll()
             self.closeActiveChannel()
             if self.isRunning {
                 self.scanAndScheduleNext()
@@ -130,22 +133,48 @@ public final class IOBluetoothRFCOMMTransport: NSObject, NothingTransport, IOBlu
 
     private func scanOnce() -> TimeInterval {
         guard isRunning, channel == nil else { return 5.0 }
+        let auth = CBManager.authorization
+        if auth == .denied || auth == .restricted {
+            let msg = "Bluetooth permission denied in System Settings → Privacy & Security → Bluetooth"
+            logger.error("\(msg, privacy: .public)")
+            onEvent?(.log(msg))
+            return 5.0
+        }
+
         let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []
         let connected = paired.filter { $0.isConnected() }
+        if connected.isEmpty {
+            let msg = "BT scan: auth=\(auth.rawValue), paired=\(paired.count), connected=0"
+            logger.notice("\(msg, privacy: .public)")
+            onEvent?(.log(msg))
+            return 3.0
+        }
 
         var maxFailureCount = 0
         for candidate in connected {
             let address = candidate.addressString ?? ""
+            let candName = candidate.name ?? candidate.nameOrAddress ?? address
+            let svcCount = (candidate.services as? [IOBluetoothSDPServiceRecord])?.count ?? 0
             guard let record = candidate.getServiceRecord(for: serviceUUID) else {
-                if !sdpRequested.contains(address) {
-                    sdpRequested.insert(address)
-                    _ = candidate.performSDPQuery(nil)
+                let lastReq = lastSdpRequestedAt[address] ?? .distantPast
+                if Date().timeIntervalSince(lastReq) > 12.0 {
+                    lastSdpRequestedAt[address] = Date()
+                    // IOBluetooth performSDPQuery requires an active RunLoop (MainRunLoop) to execute reliably on macOS.
+                    DispatchQueue.main.async {
+                        _ = candidate.performSDPQuery(nil)
+                    }
+                    let msg = "BT scan: auth=\(auth.rawValue) cand=\(candName) (\(address)) services=\(svcCount) — queried SDP on main runloop"
+                    logger.notice("\(msg, privacy: .public)")
+                    onEvent?(.log(msg))
                 }
                 continue
             }
 
             var channelID: BluetoothRFCOMMChannelID = 0
-            guard record.getRFCOMMChannelID(&channelID) == kIOReturnSuccess else { continue }
+            guard record.getRFCOMMChannelID(&channelID) == kIOReturnSuccess else {
+                onEvent?(.log("BT scan: SDP record found for \(candName) but no RFCOMM channel ID"))
+                continue
+            }
 
             var opened: IOBluetoothRFCOMMChannel?
             let status = candidate.openRFCOMMChannelSync(&opened, withChannelID: channelID, delegate: self)
@@ -155,8 +184,13 @@ public final class IOBluetoothRFCOMMTransport: NSObject, NothingTransport, IOBlu
                 maxFailureCount = max(maxFailureCount, attempts)
                 let name = candidate.name ?? candidate.nameOrAddress ?? "Nothing/CMF Audio"
                 if attempts == 1 {
-                    _ = candidate.performSDPQuery(nil)
+                    DispatchQueue.main.async {
+                        _ = candidate.performSDPQuery(nil)
+                    }
                 }
+                let msg = "BT scan: openRFCOMMChannelSync(ch=\(channelID)) failed for \(name) status=\(status)"
+                logger.warning("\(msg, privacy: .public)")
+                onEvent?(.log(msg))
                 onEvent?(.contention(
                     name: name,
                     message: "RFCOMM busy (possibly held by Nothing X on phone) — retry \(attempts)"
@@ -168,6 +202,7 @@ public final class IOBluetoothRFCOMMTransport: NSObject, NothingTransport, IOBlu
             self.channel = opened
             self.device = candidate
             let name = candidate.name ?? candidate.nameOrAddress ?? "Nothing / CMF Audio"
+            logger.info("BT connected: \(name, privacy: .public) ch=\(channelID)")
             onEvent?(.connected(name: name, address: address))
             return 5.0
         }
