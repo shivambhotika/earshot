@@ -1,20 +1,20 @@
 {
   "schema": 2,
   "channel": "beta",
-  "publishedAt": "2026-12-06T14:20:30Z",
+  "publishedAt": "2026-12-06T14:33:48Z",
   "version": "1.0.0",
   "date": "2026-12-06",
   "public": true,
   "minMacOS": "14.0",
   "macCertSha256": "4da8c01d8f0eb78a4248c09bf732f9a8a3813d6a4c45b4ad980cf5350951070b",
   "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v1.0.0/Earshot-1.0.0.zip",
-  "sha256": "35faa83c5f7978283c16104399a38cd6c1fbb84627671712b87f83c725564ad3",
-  "sizeMB": 3.1,
+  "sha256": "fde60a80afbb4c6005e897bcf6288ac5097ee6fc9c3463ee1eb8062f8a469abf",
+  "sizeMB": 3.2,
   "apkUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v1.0.0/NothingPilot-1.0.0.apk",
   "apk": {
     "versionName": "1.0.0",
     "versionCode": 9,
-    "sha256": "b6d949f53e74988da730230b2d4959eefbc17bef20a5fa9ce10fe5f622514ddc"
+    "sha256": "c1edecee217c9875a073d64890888d3533460be5821a1072a011fbaba00afcb5"
   },
   "notes": [
     "Nothing Pilot is now Earshot — walk away from your desk while your AI agents keep working.",
