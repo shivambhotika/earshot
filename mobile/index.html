@@ -44,10 +44,17 @@
       <a class="update-link" id="updateLink" href="/mobile/android/dist/NothingPilot.apk" download>UPDATE</a>
     </div>
 
+    <!-- iOS non-Safari (Brave/Firefox/etc.) Home Screen helper -->
+    <div class="update-banner" id="iosSafariBanner" hidden>
+      <span class="update-text">iPhone Home Screen app requires Safari (Share → Add to Home Screen).</span>
+      <button class="pill-btn" id="copySafariUrlBtn" type="button">COPY LINK</button>
+      <button class="pill-btn" id="dismissSafariBannerBtn" type="button" aria-label="Dismiss">×</button>
+    </div>
+
     <!-- Full-screen first-run welcome (replaces dashboard on QR scan before install) -->
     <section class="fullscreen-screen" id="welcome" hidden>
-      <img class="welcome-icon" src="/mobile/icons/icon-192.png" width="72" height="72" alt="Nothing Pilot" />
-      <h1 class="welcome-title" id="welcomeTitle">PILOT FOR ANDROID</h1>
+      <img class="welcome-icon" src="/mobile/icons/icon-192.png" width="72" height="72" alt="Earshot" />
+      <h1 class="welcome-title" id="welcomeTitle">EARSHOT FOR ANDROID</h1>
       <div class="welcome-check" id="welcomeCheck" hidden>✓ Connected to your Mac</div>
       <div class="welcome-body" id="welcomeBody"></div>
       <button class="text-link" id="useBrowserBtn" type="button">Use in browser instead</button>

@@ -805,6 +805,13 @@ public final class AgentBridgeServer: @unchecked Sendable {
             var buffer = accumulated
             if let data { buffer.append(data) }
 
+            // Instant TLS ClientHello reject (0x16) on plain-HTTP port: prevents Brave/Safari
+            // HTTPS-First upgrade from hanging 3-6 seconds before falling back to local HTTP.
+            if buffer.first == 0x16 {
+                connection.cancel()
+                return
+            }
+
             if let headerRange = buffer.range(of: Data("\r\n\r\n".utf8)) {
                 let headerLength = headerRange.lowerBound
                 if headerLength > BridgeSecurity.maxHeaderBytes {

@@ -74,6 +74,10 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate, NSMenuDele
         store.onMenuBarBadgeChanged = { [weak self] pendingCount, isPaused in
             self?.updateMenuBarBadge(pendingCount: pendingCount, isPaused: isPaused)
         }
+        store.onOpenSettingsWindowRequested = { [weak self] in
+            self?.notchController?.setExpanded(false)
+            self?.settingsController?.show()
+        }
         store.refreshSystemUnlocksState()
 
         // First launch: immediately open the centered Welcome & Setup window so the user isn't left guessing

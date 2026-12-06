@@ -356,6 +356,7 @@ public final class PilotStore {
     public var isCallDetectedActive: Bool = false
     public var recentActivityLog: [ActivityReceipt] = []
     public var onMenuBarBadgeChanged: ((Int, Bool) -> Void)?
+    public var onOpenSettingsWindowRequested: (() -> Void)?
     private let awakeManager = AgentAwakeAssertionManager()
 
     // Sweet-spot user-configurable timings

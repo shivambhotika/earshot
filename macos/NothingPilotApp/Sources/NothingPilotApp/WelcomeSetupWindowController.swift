@@ -475,8 +475,8 @@ private struct WelcomeSetupView: View {
                         Text("Scan with your phone camera")
                             .font(NothingType.body(13, weight: .medium))
                             .foregroundStyle(p.textDisplay)
-                        Text("Same Wi-Fi · End-to-end encrypted · Expires in 2 min")
-                            .font(NothingType.body(12))
+                        Text("Same Wi-Fi · End-to-end encrypted · Expires in 2 min.\niPhone tip: open in Safari → Share → Add to Home Screen.")
+                            .font(NothingType.body(11))
                             .foregroundStyle(p.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                         Button("Hide QR") { showQRInline = false }

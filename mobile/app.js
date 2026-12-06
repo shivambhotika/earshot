@@ -1234,7 +1234,39 @@ async function poll() {
   }
 }
 
+function initIOSSafariInstallHint() {
+  const banner = document.getElementById("iosSafariBanner");
+  if (!banner) return;
+  if (localStorage.getItem("earshot_ios_safari_hint_dismissed") === "1") return;
+  const ua = navigator.userAgent || "";
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  const isStandalone = window.navigator.standalone === true || window.matchMedia?.("(display-mode: standalone)")?.matches;
+  const isBrave = Boolean(navigator.brave && typeof navigator.brave.isBrave === "function");
+  const isThirdPartyIOS = isIOS && (isBrave || /CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo|Brave/i.test(ua));
+  if (!isIOS || isStandalone || !isThirdPartyIOS) return;
+
+  banner.hidden = false;
+  const copyBtn = document.getElementById("copySafariUrlBtn");
+  const dismissBtn = document.getElementById("dismissSafariBannerBtn");
+  if (copyBtn) {
+    copyBtn.addEventListener("click", () => {
+      const cleanUrl = `${location.origin}/mobile/`;
+      navigator.clipboard?.writeText(cleanUrl).then(() => {
+        copyBtn.textContent = "COPIED";
+        setTimeout(() => { copyBtn.textContent = "COPY LINK"; }, 1800);
+      });
+    });
+  }
+  if (dismissBtn) {
+    dismissBtn.addEventListener("click", () => {
+      banner.hidden = true;
+      localStorage.setItem("earshot_ios_safari_hint_dismissed", "1");
+    });
+  }
+}
+
 (async function init() {
+  initIOSSafariInstallHint();
   await fetchLatestApkMeta();
   if (legacyLinkError) {
     showPairScreen({ error: legacyLinkError });

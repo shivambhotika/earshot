@@ -506,12 +506,12 @@ public struct NotchCockpitView: View {
                 Spacer().frame(width: geometry.cutoutWidth)
             }
 
-            // Right of Camera Cutout: Minimal Monoline Icon Controls (Mute • QR • Voice • Theme • Hide)
-            HStack(spacing: 10) {
+            // Right of Camera Cutout: Minimal Monoline Icon Controls (Mute • QR • Voice • Settings • Hide)
+            HStack(spacing: 8) {
                 Image(systemName: store.isMuted || store.isSnoozed ? "speaker.slash" : "speaker.wave.2")
                     .font(.system(size: 12, weight: .regular))
                     .foregroundStyle(store.isMuted || store.isSnoozed ? p.accent : p.textSecondary)
-                    .frame(width: 24, height: 24)
+                    .frame(width: 22, height: 22)
                     .contentShape(Rectangle())
                     .onTapGesture {
                         if store.isSnoozed { store.resumeFromSnooze() }
@@ -547,11 +547,15 @@ public struct NotchCockpitView: View {
 
                 iconButton(
                     systemName: "gearshape",
-                    tint: store.activeScreen == .settings ? p.textDisplay : p.textSecondary,
-                    help: "Settings & Agent Integrations"
+                    tint: p.textSecondary,
+                    help: "Open Settings (⌘,)"
                 ) {
-                    store.refreshAgentHookStatuses()
-                    store.activeScreen = (store.activeScreen == .settings) ? .main : .settings
+                    if let openWindow = store.onOpenSettingsWindowRequested {
+                        openWindow()
+                    } else {
+                        store.refreshAgentHookStatuses()
+                        store.activeScreen = (store.activeScreen == .settings) ? .main : .settings
+                    }
                 }
 
                 iconButton(
@@ -564,7 +568,7 @@ public struct NotchCockpitView: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(.horizontal, 22)
+        .padding(.horizontal, 18)
     }
 
     private var settingsTopBar: some View {
@@ -2339,7 +2343,7 @@ public struct NotchCockpitView: View {
             Image(systemName: systemName)
                 .font(.system(size: 12, weight: .regular))
                 .foregroundStyle(tint)
-                .frame(width: 24, height: 24)
+                .frame(width: 22, height: 22)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
