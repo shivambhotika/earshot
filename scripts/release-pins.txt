@@ -1,3 +1,4 @@
-# Pinned release signing certificate fingerprints for Nothing Pilot.
-# Update ONLY if you intentionally rotate signing keys (which breaks in-place Android updates).
+# Pinned release signing certificate fingerprints for Earshot (formerly Nothing Pilot).
+# Update ONLY if you intentionally rotate signing keys (which breaks in-place updates & macOS Keychain/permissions).
 APK_CERT_SHA256=4dde1a14732c3905569673be49b5b44be5578cf5321cc25a5ce3eb8909bc275e
+MAC_CERT_SHA256=4da8c01d8f0eb78a4248c09bf732f9a8a3813d6a4c45b4ad980cf5350951070b

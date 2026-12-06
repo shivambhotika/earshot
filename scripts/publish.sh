@@ -1,31 +1,28 @@
 #!/usr/bin/env bash
-# Earshot — One-Command OTA Publisher
-# Usage: ./scripts/publish.sh <version> [--beta] [--allow-adhoc] [--no-site-deploy] [--hotfix "<reason>"]
+# Earshot — One-Command OTA Publisher (Pinned-cert .zip + APK + Ed25519-signed manifest)
+# Usage: ./scripts/publish.sh <version> [--beta] [--no-site-deploy] [--hotfix "<reason>"]
 set -euo pipefail
 
 BRAND_NAME="Earshot"
 VERSION="${1:-}"
 CHANNEL="stable"
 HOTFIX_REASON=""
-ALLOW_ADHOC="false"
 NO_SITE_DEPLOY="false"
 shift || true
 while [ $# -gt 0 ]; do
   case "$1" in
     --beta) CHANNEL="beta"; shift ;;
-    --allow-adhoc) ALLOW_ADHOC="true"; shift ;;
     --no-site-deploy) NO_SITE_DEPLOY="true"; shift ;;
     --hotfix) HOTFIX_REASON="${2:-}"; shift 2 ;;
+    --allow-adhoc)
+      echo "ERROR (Part C): Ad-hoc builds cannot be published (use ./scripts/release.sh --allow-adhoc for local tests only)." >&2
+      exit 1
+      ;;
     *) shift ;;
   esac
 done
 if [ -z "$VERSION" ] || [ "$VERSION" = "--beta" ]; then
-  echo "Usage: ./scripts/publish.sh <version> [--beta] [--allow-adhoc] [--no-site-deploy] [--hotfix \"<reason>\"]" >&2
-  exit 1
-fi
-
-if [ "$CHANNEL" = "stable" ] && [ "$ALLOW_ADHOC" = "true" ]; then
-  echo "ERROR (Part C): Refusing to publish an ad-hoc / unnotarized build to stable." >&2
+  echo "Usage: ./scripts/publish.sh <version> [--beta] [--no-site-deploy] [--hotfix \"<reason>\"]" >&2
   exit 1
 fi
 
@@ -53,11 +50,11 @@ if [ -z "${NP_RELEASE_KEY:-}" ] && [ -f "$REPO_ROOT/.keys/release-ed25519.key" ]
   export NP_RELEASE_KEY="$REPO_ROOT/.keys/release-ed25519.key"
 fi
 if [ -z "${NP_SIGN_IDENTITY:-}" ]; then
-  # Prefer Developer ID Application; fall back to Apple Development only for beta
-  DEV_ID="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -n 1 || true)"
-  if [ -n "$DEV_ID" ]; then
-    export NP_SIGN_IDENTITY="$DEV_ID"
-  elif [ "$CHANNEL" = "beta" ]; then
+  # Prefer existing pinned certificate (Nothing Pilot Local Signer or existing Apple Development cert)
+  LOCAL_SIGNER="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Nothing Pilot Local Signer\)".*/\1/p' | head -n 1 || true)"
+  if [ -n "$LOCAL_SIGNER" ]; then
+    export NP_SIGN_IDENTITY="$LOCAL_SIGNER"
+  else
     FOUND_ID="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development:[^"]*\)".*/\1/p' | head -n 1 || true)"
     [ -n "$FOUND_ID" ] && export NP_SIGN_IDENTITY="$FOUND_ID"
   fi
@@ -90,31 +87,19 @@ PY
   fi
 fi
 
-# 1. Regenerate site metadata + build & sign release artifacts
+# 1. Regenerate site metadata + build & sign release artifacts (never ad-hoc!)
 python3 "$REPO_ROOT/site/scripts/changelog.py"
 python3 "$REPO_ROOT/site/scripts/devices.py"
-RELEASE_FLAGS=()
-[ "$CHANNEL" = "beta" ] && RELEASE_FLAGS+=(--beta)
-[ "$ALLOW_ADHOC" = "true" ] && RELEASE_FLAGS+=(--allow-adhoc)
-bash "$SCRIPT_DIR/release.sh" "$VERSION" "${RELEASE_FLAGS[@]}"
-
-MANIFEST_FILE="$REPO_ROOT/site/$([ "$CHANNEL" = "beta" ] && echo "release-beta.json" || echo "release.json")"
-# Part C.7: Refuse to promote an unnotarized build to stable
-if [ "$CHANNEL" = "stable" ]; then
-  IS_NOTARIZED="$(plutil -extract notarized raw -o - "$MANIFEST_FILE" 2>/dev/null || echo "false")"
-  if [ "$IS_NOTARIZED" != "true" ]; then
-    echo "ERROR (Part C): Stable releases MUST be notarized by Apple (notarized=${IS_NOTARIZED})." >&2
-    exit 1
-  fi
+if [ "$CHANNEL" = "beta" ]; then
+  bash "$SCRIPT_DIR/release.sh" "$VERSION" --beta
+else
+  bash "$SCRIPT_DIR/release.sh" "$VERSION"
 fi
 
 OUT_DIR="$REPO_ROOT/dist/release-${VERSION}"
-DMG_OUT="$OUT_DIR/${BRAND_NAME}-${VERSION}.dmg"
-DMG_SHA_OUT="$DMG_OUT.sha256"
-ZIP_OUT="$OUT_DIR/${BRAND_NAME}-${VERSION}-macos.zip"
+ZIP_OUT="$OUT_DIR/${BRAND_NAME}-${VERSION}.zip"
 SHA_OUT="$ZIP_OUT.sha256"
 APK_OUT="$OUT_DIR/NothingPilot-${VERSION}.apk"
-DMG_SHA256="$(awk '{print $1}' "$DMG_SHA_OUT")"
 
 # 2. Publish GitHub Release FIRST so download URLs return 200 before manifests update
 GH_FLAGS=()
@@ -123,28 +108,16 @@ if [ "$CHANNEL" = "beta" ]; then
 fi
 if gh release view "v${VERSION}" >/dev/null 2>&1; then
   echo "→ Updating existing GitHub release v${VERSION}"
-  gh release upload "v${VERSION}" "$DMG_OUT" "$DMG_SHA_OUT" "$ZIP_OUT" "$SHA_OUT" "$APK_OUT" --clobber
+  gh release upload "v${VERSION}" "$ZIP_OUT" "$SHA_OUT" "$APK_OUT" --clobber
 else
   echo "→ Creating GitHub release v${VERSION} (channel: ${CHANNEL})"
-  gh release create "v${VERSION}" "$DMG_OUT" "$DMG_SHA_OUT" "$ZIP_OUT" "$SHA_OUT" "$APK_OUT" \
+  gh release create "v${VERSION}" "$ZIP_OUT" "$SHA_OUT" "$APK_OUT" \
     --title "${BRAND_NAME} v${VERSION}" \
     --notes-file "$REPO_ROOT/CHANGELOG.md" \
     "${GH_FLAGS[@]}"
 fi
 
-# 3. Update Homebrew tap cask ONLY for stable releases (never beta!)
-if [ "$CHANNEL" = "stable" ]; then
-  TAP_DIR="/tmp/np-homebrew-tap"
-  rm -rf "$TAP_DIR"
-  gh repo clone shivambhotika/homebrew-tap "$TAP_DIR"
-  cp "$REPO_ROOT/homebrew-earshot/Casks/earshot.rb" "$TAP_DIR/Casks/earshot.rb"
-  sed -i '' "s/version \".*\"/version \"${VERSION}\"/" "$TAP_DIR/Casks/earshot.rb"
-  sed -i '' "s/sha256 .*/sha256 \"${DMG_SHA256}\"/" "$TAP_DIR/Casks/earshot.rb"
-  (cd "$TAP_DIR" && git add Casks/earshot.rb && (git diff --cached --quiet || (git commit -m "chore(cask): bump earshot to ${VERSION}" && git push)))
-  rm -rf "$TAP_DIR"
-fi
-
-# 4. Commit & push updated manifest + .sig (beta NEVER touches site/release.json!)
+# 3. Commit & push updated manifest + .sig (beta NEVER touches site/release.json!)
 if [ "$CHANNEL" = "beta" ]; then
   git add site/release-beta.json site/release-beta.json.sig site/changelog.html site/assets/devices.json
 else
@@ -157,7 +130,7 @@ if ! git diff --cached --quiet; then
   git push origin main
 fi
 
-# 5. Deploy site/ to Vercel unless --no-site-deploy was passed
+# 4. Deploy site/ to Vercel unless --no-site-deploy was passed
 if [ "$NO_SITE_DEPLOY" != "true" ]; then
   (cd "$REPO_ROOT/site" && vercel --prod --yes)
   echo ""

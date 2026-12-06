@@ -17,4 +17,4 @@ We built **Earshot** so you can step away without babysitting your terminal — 
 2. **Hard safety line:** Elevated and Critical actions (`rm -rf`, `git push --force`, production deploys, `.env`/keys) can *never* be approved from earbuds, voice, widgets, or Shortcuts. They always require your Mac screen or an on-screen hold in the Android app.
 3. **Free, open source, and local:** No account, no cloud server, no subscription. Phone pairing uses a 2-minute one-time QR with X25519 key exchange and per-device keys in macOS Keychain & Android Keystore.
 
-Everything is MIT-licensed and installs in under two minutes via DMG or Homebrew. Would love to hear which agents and headphones you're running!
+Everything is MIT-licensed and installs in under two minutes with one command, a zip download, or `./scripts/build-from-source.sh`. Would love to hear which agents and headphones you're running!

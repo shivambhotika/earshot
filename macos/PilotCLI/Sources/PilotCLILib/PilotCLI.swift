@@ -831,17 +831,9 @@ public enum PilotCLIRunner {
             let appBundlePath = fm.fileExists(atPath: "/Applications/\(Brand.appName).app")
                 ? "/Applications/\(Brand.appName).app"
                 : home.appendingPathComponent("Applications/\(Brand.appName).app").path
-            var signatureValid = false
-            if fm.fileExists(atPath: appBundlePath) {
-                let sp = Process()
-                sp.executableURL = URL(fileURLWithPath: "/usr/sbin/spctl")
-                sp.arguments = ["--assess", "--type", "execute", appBundlePath]
-                sp.standardOutput = Pipe()
-                sp.standardError = Pipe()
-                try? sp.run()
-                sp.waitUntilExit()
-                signatureValid = (sp.terminationStatus == 0)
-            }
+            let signatureMatches = fm.fileExists(atPath: appBundlePath)
+                ? AppUpdateVerifier.verifyPinnedCertificate(appPath: appBundlePath, expectedSHA256: Brand.pinnedMacCertSHA256)
+                : false
 
             let kcCheck = PairingKeychainStore.loadBasePairingKey()
             let keychainReadable = (kcCheck.key != nil) || !kcCheck.needsRepair
@@ -861,7 +853,7 @@ public enum PilotCLIRunner {
             print("\(mcpRegistered ? "[OK] " : "[FIX]") MCP registered — \(mcpRegistered ? "Configured" : "Run `\(Brand.cliName) hooks install --agent all`")")
             print("\(headphonesLabel != "Not connected" ? "[OK] " : "[--] ") Headphones connected — \(headphonesLabel)")
             print("\(phoneLastSeen != "No phone paired yet" ? "[OK] " : "[--] ") Phone last seen — \(phoneLastSeen)")
-            print("\(signatureValid ? "[OK] " : "[FIX]") Notarized signature valid — \(signatureValid ? "Verified by Gatekeeper" : "Install signed DMG or beta build")")
+            print("\(signatureMatches ? "[OK] " : "[--] ") App signature matches pinned certificate — \(signatureMatches ? "Matches \(Brand.pinnedMacCertSHA256.prefix(12))…" : "Local/source build or not in Applications")")
             print("\(keychainReadable ? "[OK] " : "[FIX]") Keychain readable — \(keychainReadable ? "OK" : "Re-pair your phone in \(Brand.appName)")")
             print("[OK]  Update channel — \(channel)")
             print("\(bridgeUp ? "[OK] " : "[OK] ") Port 47321 — \(bridgeUp ? "Owned by \(Brand.appName)" : "Free")")

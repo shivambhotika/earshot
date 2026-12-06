@@ -757,7 +757,7 @@ public struct NotchCockpitView: View {
                             .foregroundStyle(p.textSecondary)
                             .buttonStyle(.plain)
                     }
-                    Text("Nothing Pilot is now \(Brand.appName). \(Brand.appName) is now signed by Apple — macOS may ask for permissions one more time.")
+                    Text("Nothing Pilot is now \(Brand.appName). Your paired phones, hooks, and settings carry over automatically.")
                         .font(NothingType.body(11))
                         .foregroundStyle(p.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)

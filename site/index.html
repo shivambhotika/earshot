@@ -43,10 +43,12 @@
     .bullets { margin: 0 0 28px; padding-left: 20px; color: var(--muted); max-width: 640px; }
     .bullets li { margin-bottom: 6px; }
     .cta-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .sub-links { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 14px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+    .sub-links a { color: #CCCCCC; text-decoration: underline; }
     .btn { display: inline-flex; align-items: center; gap: 8px; padding: 13px 22px; border-radius: 999px; font-family: var(--mono); font-size: 12px; font-weight: 700; letter-spacing: .08em; cursor: pointer; border: 1px solid var(--border-hi); color: #FFF; background: transparent; }
     .btn.primary { background: #FFF; color: #000; border-color: #FFF; }
     .btn:hover { text-decoration: none; opacity: .9; }
-    .code-pill { font-family: var(--mono); font-size: 12px; background: var(--surface); border: 1px solid var(--border-hi); border-radius: 999px; padding: 12px 18px; color: #E8E8E8; cursor: pointer; }
+    .code-box { font-family: var(--mono); font-size: 12px; background: var(--surface); border: 1px solid var(--border-hi); border-radius: 10px; padding: 12px 14px; color: #E8E8E8; overflow-x: auto; margin: 10px 0; }
     .video-box { width: 100%; border-radius: 14px; overflow: hidden; border: 1px solid var(--border-hi); background: var(--surface); }
     .video-box video { width: 100%; display: block; aspect-ratio: 16/9; background: #000; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 24px; }
@@ -59,6 +61,9 @@
     .b-mod { background: rgba(255,255,255,.12); color: #FFF; }
     .b-elev { background: rgba(255,159,10,.16); color: var(--warn); }
     .b-crit { background: rgba(215,25,33,.2); color: #FF453A; }
+    .guide-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 12px; }
+    .guide-step { background: #070707; border: 1px solid var(--border-hi); border-radius: 8px; padding: 12px; font-size: 13px; color: #CCC; }
+    .guide-step strong { display: block; font-family: var(--mono); font-size: 10px; letter-spacing: .08em; color: #FFF; margin-bottom: 4px; }
     details { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px; margin-bottom: 10px; }
     summary { cursor: pointer; font-weight: 600; color: #FFF; font-size: 15px; }
     details p { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
@@ -72,6 +77,7 @@
     <div class="wrap nav">
       <a class="brand" href="/">EARSHOT</a>
       <nav class="nav-links">
+        <a href="#install">INSTALL</a>
         <a href="#how">HOW IT WORKS</a>
         <a href="#safety">SAFETY</a>
         <a href="/security">SECURITY</a>
@@ -93,8 +99,13 @@
         <li>It's free, open source, and runs on your own Mac.</li>
       </ul>
       <div class="cta-row">
-        <a class="btn primary" id="dmgDownloadBtn" href="https://github.com/shivambhotika/nothing-pilot/releases/latest">DOWNLOAD FOR MAC (.DMG)</a>
-        <button class="code-pill" id="brewCopyBtn" type="button" title="Copy Homebrew install command">brew install --cask shivambhotika/earshot/earshot</button>
+        <button class="btn primary" id="copyInstallBtn" type="button">COPY INSTALL COMMAND</button>
+        <a class="btn" id="zipDownloadBtn" href="https://github.com/shivambhotika/nothing-pilot/releases/latest">DOWNLOAD ZIP</a>
+      </div>
+      <div class="sub-links">
+        <a href="/install.sh">Read the script first</a>
+        <a href="#build-from-source">Build from source</a>
+        <a href="/security">Verify certificate fingerprint</a>
       </div>
     </section>
 
@@ -180,7 +191,33 @@
       </div>
     </section>
 
-    <!-- 6. Free, open source, local -->
+    <!-- 6. Install options (Part C.3) -->
+    <section id="install">
+      <span class="kicker">INSTALL ON MACOS 14+</span>
+      <h2>Three ways to install</h2>
+      <div class="card" style="margin-bottom:14px;">
+        <h3>1. One command (recommended)</h3>
+        <p>Downloads the zip, verifies SHA-256 and the pinned signing certificate fingerprint, moves any old version to Trash, clears quarantine on <code>Earshot.app</code> only, and opens it. <a href="/install.sh" style="text-decoration:underline;">Read the script first</a>.</p>
+        <div class="code-box">curl -fsSL https://nothing-pilot.vercel.app/install.sh | bash</div>
+      </div>
+      <div class="card" style="margin-bottom:14px;">
+        <h3>2. Manual zip</h3>
+        <p>Earshot is a free open-source project and is not Apple-notarized (Apple charges $99/yr). On macOS 15+, right-click → Open no longer bypasses Gatekeeper; confirm once in System Settings:</p>
+        <div class="guide-steps">
+          <div class="guide-step"><strong>1. UNZIP &amp; DRAG</strong>Unzip <code>Earshot-1.0.0.zip</code> and drag <code>Earshot.app</code> into <code>/Applications</code>.</div>
+          <div class="guide-step"><strong>2. OPEN ONCE</strong>Double-click Earshot and dismiss the macOS warning dialog.</div>
+          <div class="guide-step"><strong>3. OPEN ANYWAY</strong>Open <strong>System Settings → Privacy &amp; Security</strong>, scroll down, and click <strong>Open Anyway</strong>.</div>
+        </div>
+      </div>
+      <div class="card" id="build-from-source">
+        <h3>3. Build from source</h3>
+        <p>Requires only macOS 14+ and Xcode Command Line Tools (<code>xcode-select --install</code>). Signs locally ad-hoc and installs to Applications:</p>
+        <div class="code-box">git clone https://github.com/shivambhotika/nothing-pilot.git &amp;&amp; cd nothing-pilot &amp;&amp; ./scripts/build-from-source.sh</div>
+        <p style="margin-top:8px;font-size:12px;"><em>Note on Homebrew:</em> We skip Homebrew for 1.0 because Homebrew deprecated <code>--no-quarantine</code>, so an unnotarized third-party cask still hits macOS Gatekeeper instead of opening cleanly.</p>
+      </div>
+    </section>
+
+    <!-- 7. Free, open source, local -->
     <section id="local">
       <span class="kicker">FREE · OPEN SOURCE · LOCAL</span>
       <h2>Your code stays on your own Mac.</h2>
@@ -188,10 +225,14 @@
       <p><a class="btn" href="/security">READ THE SECURITY MODEL →</a></p>
     </section>
 
-    <!-- 7. FAQ -->
+    <!-- 8. FAQ -->
     <section id="faq">
       <span class="kicker">FAQ</span>
       <h2>Common questions</h2>
+      <details>
+        <summary>Why isn't Earshot notarized by Apple?</summary>
+        <p>Earshot is a free, open-source project and Apple charges $99/year for a Developer ID certificate. If you install manually from the zip, macOS asks you to confirm once in System Settings → Privacy &amp; Security → Open Anyway. You can verify every download via its SHA-256 checksum, its pinned signing certificate fingerprint, or by building from source.</p>
+      </details>
       <details>
         <summary>Does it work with AirPods?</summary>
         <p>Yes. Earshot works with any Bluetooth headphones — AirPods, Sony, Bose, Galaxy Buds, and more — using standard Play/Pause, Next, and Previous buttons. Nothing and CMF earbuds additionally unlock full hardware controls (ANC, EQ, gestures, battery).</p>
@@ -230,23 +271,24 @@
   </footer>
 
   <script>
-    const brewBtn = document.getElementById("brewCopyBtn");
-    if (brewBtn) {
-      brewBtn.addEventListener("click", () => {
-        navigator.clipboard?.writeText(brewBtn.textContent.trim()).then(() => {
-          const orig = brewBtn.textContent;
-          brewBtn.textContent = "Copied! Paste in Terminal";
-          setTimeout(() => { brewBtn.textContent = orig; }, 1800);
+    const INSTALL_CMD = "curl -fsSL https://nothing-pilot.vercel.app/install.sh | bash";
+    const copyBtn = document.getElementById("copyInstallBtn");
+    if (copyBtn) {
+      copyBtn.addEventListener("click", () => {
+        navigator.clipboard?.writeText(INSTALL_CMD).then(() => {
+          const orig = copyBtn.textContent;
+          copyBtn.textContent = "COPIED! PASTE IN TERMINAL";
+          setTimeout(() => { copyBtn.textContent = orig; }, 1800);
         });
       });
     }
     fetch("/release.json", { cache: "no-store" })
       .then((r) => r.ok ? r.json() : null)
       .then((d) => {
-        const btn = document.getElementById("dmgDownloadBtn");
-        if (btn && d && (d.macDmgUrl || d.macZipUrl)) {
-          btn.href = d.macDmgUrl || d.macZipUrl;
-          btn.textContent = `DOWNLOAD FOR MAC (v${d.version})`;
+        const btn = document.getElementById("zipDownloadBtn");
+        if (btn && d && d.macZipUrl) {
+          btn.href = d.macZipUrl;
+          btn.textContent = `DOWNLOAD ZIP (v${d.version})`;
         }
       })
       .catch(() => {});

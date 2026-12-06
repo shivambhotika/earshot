@@ -218,4 +218,52 @@ public enum AppUpdateVerifier {
         open "$TARGET_APP"
         """
     }
+
+    /// Extracts the lowercase SHA-256 fingerprint of an app bundle's leaf code-signing certificate.
+    public static func extractLeafCertSHA256(appPath: String) -> String? {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("earshot-cert-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let cs = Process()
+        cs.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        cs.arguments = ["-dv", "--extract-certificates", appPath]
+        cs.currentDirectoryURL = tmp
+        cs.standardOutput = Pipe()
+        cs.standardError = Pipe()
+        do {
+            try cs.run()
+            cs.waitUntilExit()
+        } catch {
+            return nil
+        }
+        let certFile = tmp.appendingPathComponent("codesign0")
+        guard FileManager.default.fileExists(atPath: certFile.path) else { return nil }
+
+        let ssl = Process()
+        let out = Pipe()
+        ssl.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
+        ssl.arguments = ["x509", "-inform", "DER", "-in", certFile.path, "-noout", "-fingerprint", "-sha256"]
+        ssl.standardOutput = out
+        ssl.standardError = Pipe()
+        do {
+            try ssl.run()
+            ssl.waitUntilExit()
+            let text = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            guard let eq = text.firstIndex(of: "=") else { return nil }
+            let hex = text[text.index(after: eq)...]
+                .replacingOccurrences(of: ":", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+            return hex.count == 64 ? hex : nil
+        } catch {
+            return nil
+        }
+    }
+
+    /// Verifies that an app bundle's leaf signing certificate matches the pinned SHA-256 fingerprint.
+    public static func verifyPinnedCertificate(appPath: String, expectedSHA256: String = Brand.pinnedMacCertSHA256) -> Bool {
+        guard let actual = extractLeafCertSHA256(appPath: appPath) else { return false }
+        return BridgeSecurity.constantTimeEquals(actual.lowercased(), expectedSHA256.lowercased())
+    }
 }

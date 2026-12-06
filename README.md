@@ -8,15 +8,23 @@ Earshot tells you in your earbuds when Claude Code, Codex, Cursor or Gemini need
 
 ## Install (macOS 14+)
 
-```bash
-brew install --cask shivambhotika/earshot/earshot
-```
-
-Or download `Earshot-1.0.0.dmg` from [GitHub Releases](https://github.com/shivambhotika/nothing-pilot/releases), or run:
+**Option 1 — One command** ([read the script first](https://nothing-pilot.vercel.app/install.sh)):
 
 ```bash
-curl -fsSL https://nothing-pilot.vercel.app/install | bash
+curl -fsSL https://nothing-pilot.vercel.app/install.sh | bash
 ```
+
+**Option 2 — Manual zip:** Download `Earshot-1.0.0.zip` from [GitHub Releases](https://github.com/shivambhotika/nothing-pilot/releases), drag `Earshot.app` to `/Applications`, then open **System Settings → Privacy & Security → Open Anyway** (macOS 15+ no longer supports right-click → Open for unnotarized apps).
+
+**Option 3 — Build from source** (requires only Xcode Command Line Tools):
+
+```bash
+git clone https://github.com/shivambhotika/nothing-pilot.git
+cd nothing-pilot
+./scripts/build-from-source.sh
+```
+
+*(Homebrew is skipped in 1.0 because Homebrew deprecated `--no-quarantine`, so an unnotarized third-party cask still hits Gatekeeper instead of opening cleanly.)*
 
 ## Quick start (3 steps, under 2 minutes)
 
@@ -40,17 +48,17 @@ curl -fsSL https://nothing-pilot.vercel.app/install | bash
 - **Nothing & CMF earbuds:** also full hardware controls (ANC, EQ, gestures, battery, in-ear detection).
 - **Phones:** native Android app & iPhone web app (optional Tailscale HTTPS + Web Push).
 
-## Security
+## Security & Verification
 
-Everything runs locally on your Mac. Phone pairing uses a 2-minute one-time QR with X25519 ephemeral key exchange, per-device keys in macOS Keychain & Android Keystore, HMAC-SHA256 authentication, and AES-256-GCM encryption. Read [SECURITY.md](SECURITY.md) or the [Security page](https://nothing-pilot.vercel.app/security).
+Earshot is a free open-source project and is **not** notarized by Apple (\$99/yr). Every release is signed with the same pinned certificate and Ed25519-signed manifest:
+- **Pinned macOS cert SHA-256:** `4da8c01d8f0eb78a4248c09bf732f9a8a3813d6a4c45b4ad980cf5350951070b`
+- **Pinned Android cert SHA-256:** `4dde1a14732c3905569673be49b5b44be5578cf5321cc25a5ce3eb8909bc275e`
 
-## Build from source
+Phone pairing uses a 2-minute one-time QR with X25519 ephemeral key exchange, per-device keys in macOS Keychain & Android Keystore, HMAC-SHA256 authentication, and AES-256-GCM encryption. Read [SECURITY.md](SECURITY.md) or the [Security page](https://nothing-pilot.vercel.app/security).
+
+## Tests
 
 ```bash
-# macOS app + CLI
-./macos/NothingPilotApp/scripts/build-app.sh debug
-
-# Unit tests
 (cd macos/NothingProtocol && swift test)
 (cd macos/AgentBridge && swift test)
 (cd macos/AudioEngine && swift test)
@@ -58,7 +66,7 @@ Everything runs locally on your Mac. Phone pairing uses a 2-minute one-time QR w
 bash mobile/android/test-logic.sh
 ```
 
-See [docs/RELEASING.md](docs/RELEASING.md) for signing, notarization, and release packaging.
+See [docs/RELEASING.md](docs/RELEASING.md) for signing and release packaging.
 
 ## Uninstall
 

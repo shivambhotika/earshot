@@ -191,24 +191,16 @@ public enum HealthCheckRunner {
             fixActionID: "open:pairing"
         ))
 
-        // 7. Notarized signature valid
+        // 7. App signature matches pinned certificate
         let bundlePath = Bundle.main.bundlePath
-        var notarizedOK = false
-        if bundlePath.hasSuffix(".app") {
-            let sp = Process()
-            sp.executableURL = URL(fileURLWithPath: "/usr/sbin/spctl")
-            sp.arguments = ["--assess", "--type", "execute", bundlePath]
-            sp.standardOutput = Pipe()
-            sp.standardError = Pipe()
-            try? sp.run()
-            sp.waitUntilExit()
-            notarizedOK = (sp.terminationStatus == 0)
-        }
+        let certMatches = bundlePath.hasSuffix(".app")
+            ? AppUpdateVerifier.verifyPinnedCertificate(appPath: bundlePath, expectedSHA256: Brand.pinnedMacCertSHA256)
+            : false
         items.append(HealthCheckItem(
-            id: "notarized",
-            title: "Notarized signature valid",
-            status: notarizedOK ? .ok : .off,
-            detail: notarizedOK ? "Verified by Apple Gatekeeper" : "Local or beta build",
+            id: "pinned_cert",
+            title: "App signature matches pinned certificate",
+            status: certMatches ? .ok : .off,
+            detail: certMatches ? "Matches \(Brand.pinnedMacCertSHA256.prefix(12))…" : "Local/source build (ad-hoc signed)",
             isBlocking: false,
             fixLabel: nil,
             fixActionID: nil

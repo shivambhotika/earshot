@@ -287,6 +287,10 @@
 - **Launch Drafts (`docs/launch/`):** Added `show-hn.md`, `product-hunt.md`, `x-thread.md`, `nothing-community.md`, and `video-script.md` (Part G) for the user to post.
 - **Verification & Beta-Only Publish:** Verified all automated suites (`NothingProtocolTests`, `AgentBridgeTests`, `AudioEngineTests`, `PilotCLITests`, `AndroidPolicyTests`, `test-bundle-replace.sh`, JS `pair-v3.js` vectors) and published **Earshot 1.0.0** to the **beta channel only** (GitHub prerelease + signed `site/release-beta.json` + `.sig`, leaving `site/release.json` untouched and without deploying the site to production).
 
+### D-054: Earshot 1.0 Revised Part C — Free Pinned-Cert `.zip`, No Notarization/DMG/Homebrew, `build-from-source.sh` (2026-12-06)
+- **Pinned Existing Certificate & `.zip` Packaging (`scripts/release-pins.txt`, `Brand.swift`, `AppUpdater.swift`, `scripts/release.sh`, `scripts/publish.sh`):** Dropped Apple Developer Program / notarization / DMG / Homebrew tap (Homebrew deprecated `--no-quarantine`, so unnotarized casks still hit Gatekeeper). Pinned the existing macOS signing cert SHA-256 (`4da8c01d8f0eb78a4248c09bf732f9a8a3813d6a4c45b4ad980cf5350951070b`) in `release-pins.txt`, `Brand.swift`, `install.sh`, `security.html`, and `README.md`. `release.sh` signs inside-out without `--deep`, runs `codesign --verify --strict`, enforces the cert pin, and packages `Earshot-<version>.zip`; `publish.sh` refuses ad-hoc builds.
+- **Install Paths & Honesty (`site/install.sh`, `scripts/build-from-source.sh`, `site/index.html`, `site/security.html`, `README.md`, `CHANGELOG.md`, `docs/RELEASING.md`):** Updated `install.sh` to print each step, verify SHA-256 + cert fingerprint pin, move old app to Trash, clear quarantine on `Earshot.app` only, and open; added `./scripts/build-from-source.sh` (Xcode Command Line Tools only); updated `earshot doctor` / Settings → Health row 7 to `"App signature matches pinned certificate"`; removed `"signed by Apple"` from What's New, CHANGELOG, and site; added honest non-notarized explanation + macOS 15+ Open Anyway guide.
+
 ---
 
 ## Open Items / Blockers

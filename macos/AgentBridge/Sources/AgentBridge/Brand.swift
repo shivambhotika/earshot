@@ -12,6 +12,8 @@ public enum Brand {
     /// Kept unchanged in 1.0 so existing macOS permissions, Keychain items, and OTA updates keep working.
     public static let bundleIdentifier = "com.nothingpilot.app"
     public static let keychainService = "com.nothingpilot.app.pairing"
+    /// Pinned SHA-256 fingerprint of the official macOS release signing certificate (`scripts/release-pins.txt`).
+    public static let pinnedMacCertSHA256 = "4da8c01d8f0eb78a4248c09bf732f9a8a3813d6a4c45b4ad980cf5350951070b"
     public static let mcpServerKey = "earshot"
     public static let legacyMCPServerKeys = ["nothing_pilot", "nothing-pilot"]
 

@@ -328,18 +328,9 @@ extension PilotStore {
                     return
                 }
 
-                // Part C.3: Verify new bundle Team ID continuity (allows one-time developer-id transition from signed manifest)
-                let currentTeam = Self.extractTeamID(appPath: currentAppPath)
-                let newTeam = Self.extractTeamID(appPath: newAppURL.path)
-                do {
-                    try AppUpdateVerifier.verifyTeamIDContinuity(
-                        currentTeamID: currentTeam,
-                        newTeamID: newTeam,
-                        expectedManifestTeamID: upd.teamId,
-                        signingTransition: upd.signingTransition
-                    )
-                } catch {
-                    await MainActor.run { self?.updateStatusMessage = "[SIGNING TEAM ID MISMATCH — ABORTED]" }
+                // Part C.4: Verify new bundle signing certificate matches pinned SHA-256 fingerprint
+                guard AppUpdateVerifier.verifyPinnedCertificate(appPath: newAppURL.path, expectedSHA256: Brand.pinnedMacCertSHA256) else {
+                    await MainActor.run { self?.updateStatusMessage = "[SIGNING CERTIFICATE MISMATCH — ABORTED]" }
                     return
                 }
 
