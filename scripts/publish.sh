@@ -114,7 +114,7 @@ else
   gh release create "v${VERSION}" "$ZIP_OUT" "$SHA_OUT" "$APK_OUT" \
     --title "${BRAND_NAME} v${VERSION}" \
     --notes-file "$REPO_ROOT/CHANGELOG.md" \
-    "${GH_FLAGS[@]}"
+    ${GH_FLAGS[@]+"${GH_FLAGS[@]}"}
 fi
 
 # 3. Commit & push updated manifest + .sig (beta NEVER touches site/release.json!)
