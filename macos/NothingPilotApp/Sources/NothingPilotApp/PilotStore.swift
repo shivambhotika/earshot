@@ -357,6 +357,7 @@ public final class PilotStore {
     public var recentActivityLog: [ActivityReceipt] = []
     public var onMenuBarBadgeChanged: ((Int, Bool) -> Void)?
     public var onOpenSettingsWindowRequested: (() -> Void)?
+    public var isWelcomeWindowVisible: (() -> Bool)?
     private let awakeManager = AgentAwakeAssertionManager()
 
     /// Lock-protected read cache so AgentBridgeServer's serial queue NEVER calls DispatchQueue.main.sync (prevents A-B/B-A deadlocks).
@@ -367,20 +368,34 @@ public final class PilotStore {
         private var _eq: [String: Int] = ["bass": 0, "mid": 0, "treble": 0]
         private var _gestures: [[String: String]] = []
         private var _hasCustomEQ: Bool = false
+        private var _status = PilotStatusPayload()
+        private var _endpoints: [BridgeEndpoint] = []
 
-        func update(buds: BudsBridgeState, snoozeMinutes: Int, eq: [String: Int], gestures: [[String: String]], hasCustomEQ: Bool) {
+        func update(
+            buds: BudsBridgeState,
+            snoozeMinutes: Int,
+            eq: [String: Int],
+            gestures: [[String: String]],
+            hasCustomEQ: Bool,
+            status: PilotStatusPayload,
+            endpoints: [BridgeEndpoint]
+        ) {
             lock.lock(); defer { lock.unlock() }
             _budsState = buds
             _snoozeMinutes = snoozeMinutes
             _eq = eq
             _gestures = gestures
             _hasCustomEQ = hasCustomEQ
+            _status = status
+            _endpoints = endpoints
         }
         var budsState: BudsBridgeState { lock.lock(); defer { lock.unlock() }; return _budsState }
         var snoozeMinutes: Int { lock.lock(); defer { lock.unlock() }; return _snoozeMinutes }
         var eq: [String: Int] { lock.lock(); defer { lock.unlock() }; return _eq }
         var gestures: [[String: String]] { lock.lock(); defer { lock.unlock() }; return _gestures }
         var hasCustomEQ: Bool { lock.lock(); defer { lock.unlock() }; return _hasCustomEQ }
+        var status: PilotStatusPayload { lock.lock(); defer { lock.unlock() }; return _status }
+        var endpoints: [BridgeEndpoint] { lock.lock(); defer { lock.unlock() }; return _endpoints }
     }
     private let bridgeReadCache = BridgeReadCache()
 
@@ -399,12 +414,29 @@ public final class PilotStore {
         let gestures = deviceState.gestures.map {
             ["side": $0.sideLabel, "type": $0.typeLabel, "action": $0.actionLabel]
         }
+        let status = PilotStatusPayload(
+            bridgeRunning: isBridgeRunning,
+            port: pairing.port,
+            presence: presenceState,
+            guardMode: guardMode,
+            muted: isMuted,
+            snoozeRemainingMinutes: snoozeRemainingMinutes,
+            pendingApprovals: agentSnapshot.pendingApprovals.count,
+            pendingQuestions: agentSnapshot.pendingQuestions.count,
+            sessions: agentSnapshot.sessions.count,
+            phoneConnected: agentSnapshot.lastPairedDevice != nil,
+            phoneFamily: agentSnapshot.lastPairedDevice?.family,
+            buds: buds,
+            meetingMode: meetingMode.shortLabel
+        )
         bridgeReadCache.update(
             buds: buds,
             snoozeMinutes: snoozeRemainingMinutes,
             eq: eq,
             gestures: gestures,
-            hasCustomEQ: deviceState.capabilities?.eq.customPresetID != nil
+            hasCustomEQ: deviceState.capabilities?.eq.customPresetID != nil,
+            status: status,
+            endpoints: currentBridgeEndpoints()
         )
     }
 
@@ -648,9 +680,10 @@ public final class PilotStore {
         }
         kokoroStatus = tts.currentKokoroStatus()
         agentServer.setAllowOtherClaudeApps(watchNonCLIClaudeApps)
-        agentServer.endpointsProvider = { [weak self] in
-            guard let self else { return [] }
-            return DispatchQueue.main.sync { self.currentBridgeEndpoints() }
+        let endpointsCache = self.bridgeReadCache
+        syncBridgeReadCache()
+        agentServer.endpointsProvider = {
+            endpointsCache.endpoints
         }
         pairedDevices = agentServer.listPairedDevices()
 
@@ -1662,39 +1695,11 @@ public final class PilotStore {
     }
 
     private func bindAgentBridge() {
-        agentServer.statusProvider = { [weak self] in
-            guard let self else { return PilotStatusPayload() }
-            return DispatchQueue.main.sync {
-                let nc = self.deviceState.noiseControl?.mode.rawValue
-                let buds = BudsBridgeState(
-                    connected: self.deviceState.isConnected,
-                    deviceName: self.deviceState.deviceName,
-                    leftBattery: self.deviceState.battery.left?.level,
-                    rightBattery: self.deviceState.battery.right?.level,
-                    caseBattery: self.deviceState.battery.caseUnit?.level,
-                    noiseMode: nc,
-                    firmware: self.deviceState.firmwareVersion,
-                    captureActive: false
-                )
-                return PilotStatusPayload(
-                    bridgeRunning: self.isBridgeRunning,
-                    port: self.pairing.port,
-                    presence: self.presenceState,
-                    guardMode: self.guardMode,
-                    muted: self.isMuted,
-                    snoozeRemainingMinutes: self.snoozeRemainingMinutes,
-                    pendingApprovals: self.agentSnapshot.pendingApprovals.count,
-                    pendingQuestions: self.agentSnapshot.pendingQuestions.count,
-                    sessions: self.agentSnapshot.sessions.count,
-                    phoneConnected: self.agentSnapshot.lastPairedDevice != nil,
-                    phoneFamily: self.agentSnapshot.lastPairedDevice?.family,
-                    buds: buds,
-                    meetingMode: self.meetingMode.shortLabel
-                )
-            }
-        }
         let cache = self.bridgeReadCache
         syncBridgeReadCache()
+        agentServer.statusProvider = {
+            cache.status
+        }
         agentServer.budsStateProvider = {
             cache.budsState
         }
@@ -1801,7 +1806,9 @@ public final class PilotStore {
                     }
                 case .pairingClaimRequested(let claim):
                     self.pendingPairingClaim = claim
-                    self.onAutoExpandRequested?()
+                    if self.isWelcomeWindowVisible?() != true {
+                        self.onAutoExpandRequested?()
+                    }
                 case .pairingClaimResolved(let claimID, let approved):
                     if self.pendingPairingClaim?.id == claimID {
                         self.pendingPairingClaim = nil

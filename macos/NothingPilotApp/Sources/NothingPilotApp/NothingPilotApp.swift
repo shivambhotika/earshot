@@ -78,6 +78,9 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate, NSMenuDele
             self?.notchController?.setExpanded(false)
             self?.settingsController?.show()
         }
+        store.isWelcomeWindowVisible = { [weak self] in
+            self?.welcomeController?.isVisible == true
+        }
         store.refreshSystemUnlocksState()
 
         // First launch: immediately open the centered Welcome & Setup window so the user isn't left guessing

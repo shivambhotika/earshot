@@ -485,7 +485,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 headers: headers,
                 body: body,
                 remoteIP: remoteIP
-            ) {
+            ) != nil {
                 return 200
             }
             return rateLimiter.recordFailure(ip: remoteIP) ? 429 : 401
@@ -895,9 +895,24 @@ public final class AgentBridgeServer: @unchecked Sendable {
         headers: [String: String],
         body: Data,
         remoteIP: String
-    ) -> Bool {
+    ) -> (keyBase64: String, deviceID: String?)? {
+        let now = Date()
+        let deviceIDHeader = headers["x-pilot-device"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let activeKey: String
+        let matchedDeviceID: String?
+        if let devID = deviceIDHeader, !devID.isEmpty {
+            guard let rec = deviceRegistry.device(for: devID, now: now) else {
+                return nil
+            }
+            activeKey = rec.deviceKeyBase64
+            matchedDeviceID = devID
+        } else {
+            activeKey = pairingKey
+            matchedDeviceID = nil
+        }
+
         guard hmacValidator.verify(
-            key: pairingKey,
+            key: activeKey,
             method: method,
             path: path,
             timestampHeader: headers["x-pilot-ts"],
@@ -905,7 +920,11 @@ public final class AgentBridgeServer: @unchecked Sendable {
             body: body,
             channelHeader: headers["x-pilot-channel"]
         ) else {
-            return false
+            return nil
+        }
+
+        if let devID = matchedDeviceID {
+            deviceRegistry.markFinalizedAndSeen(deviceID: devID, now: now)
         }
 
         let clientHeader = headers["x-pilot-client"]?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -937,7 +956,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
             emitSnapshot()
             onEvent?(.phoneConnected(info))
         }
-        return true
+        return (keyBase64: activeKey, deviceID: matchedDeviceID)
     }
 
     private enum PhoneAuthOutcome {
@@ -1091,15 +1110,15 @@ public final class AgentBridgeServer: @unchecked Sendable {
             return .localAgent
         }
 
-        // 3. S2 Legacy v1 grace window (< 0.2.4 for 30 days, NEVER on PUBLIC network)
-        if verifyAndRecordPhoneHMACLocked(method: method, path: rawPath, headers: headers, body: body, remoteIP: ip) {
+        // 3. v1 HMAC (mobile web app over local LAN HTTP + legacy clients, NEVER on PUBLIC network)
+        if let matched = verifyAndRecordPhoneHMACLocked(method: method, path: rawPath, headers: headers, body: body, remoteIP: ip) {
             let clientHeader = headers["x-pilot-client"]
             if !V1GracePolicy.allowsV1Fallback(clientHeader: clientHeader, networkTrust: networkTrust) {
                 return .upgradeRequired
             }
             lastPhoneWasLocalLAN = !isTailscaleIP(ip) && !loopback
             updateBonjourServiceLocked()
-            onEvent?(.legacyV1ClientConnected(client: clientHeader ?? "legacy"))
+            onEvent?(.legacyV1ClientConnected(client: clientHeader ?? "web"))
             let effectiveCh = ApprovalChannelPolicy.effectiveChannel(
                 claimedChannel: headers["x-pilot-channel"],
                 isTLSListener: false,
@@ -1109,8 +1128,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
             return .phone(PhoneAuthContext(
                 isV2: false,
                 nonce: "",
-                schedule: BridgeKeySchedule(masterKeyBase64: pairingKey),
-                deviceID: nil,
+                schedule: BridgeKeySchedule(masterKeyBase64: matched.keyBase64),
+                deviceID: matched.deviceID,
                 migrationOffer: nil,
                 effectiveChannel: effectiveCh
             ))
@@ -1164,7 +1183,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
             headers: headers,
             body: body,
             remoteIP: remoteIP(connection)
-        ) {
+        ) != nil {
             return true
         }
         // 2. Localhost agent token (`Authorization: Bearer <agentToken>`) strictly on loopback
