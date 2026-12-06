@@ -359,6 +359,55 @@ public final class PilotStore {
     public var onOpenSettingsWindowRequested: (() -> Void)?
     private let awakeManager = AgentAwakeAssertionManager()
 
+    /// Lock-protected read cache so AgentBridgeServer's serial queue NEVER calls DispatchQueue.main.sync (prevents A-B/B-A deadlocks).
+    private final class BridgeReadCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _budsState = BudsBridgeState()
+        private var _snoozeMinutes: Int = 0
+        private var _eq: [String: Int] = ["bass": 0, "mid": 0, "treble": 0]
+        private var _gestures: [[String: String]] = []
+        private var _hasCustomEQ: Bool = false
+
+        func update(buds: BudsBridgeState, snoozeMinutes: Int, eq: [String: Int], gestures: [[String: String]], hasCustomEQ: Bool) {
+            lock.lock(); defer { lock.unlock() }
+            _budsState = buds
+            _snoozeMinutes = snoozeMinutes
+            _eq = eq
+            _gestures = gestures
+            _hasCustomEQ = hasCustomEQ
+        }
+        var budsState: BudsBridgeState { lock.lock(); defer { lock.unlock() }; return _budsState }
+        var snoozeMinutes: Int { lock.lock(); defer { lock.unlock() }; return _snoozeMinutes }
+        var eq: [String: Int] { lock.lock(); defer { lock.unlock() }; return _eq }
+        var gestures: [[String: String]] { lock.lock(); defer { lock.unlock() }; return _gestures }
+        var hasCustomEQ: Bool { lock.lock(); defer { lock.unlock() }; return _hasCustomEQ }
+    }
+    private let bridgeReadCache = BridgeReadCache()
+
+    public func syncBridgeReadCache() {
+        let buds = BudsBridgeState(
+            connected: deviceState.isConnected,
+            deviceName: deviceState.deviceName,
+            leftBattery: deviceState.battery.left?.level,
+            rightBattery: deviceState.battery.right?.level,
+            caseBattery: deviceState.battery.caseUnit?.level,
+            noiseMode: deviceState.noiseControl?.mode.rawValue,
+            firmware: deviceState.firmwareVersion,
+            captureActive: false
+        )
+        let eq = ["bass": deviceState.customEQ.bass, "mid": deviceState.customEQ.mid, "treble": deviceState.customEQ.treble]
+        let gestures = deviceState.gestures.map {
+            ["side": $0.sideLabel, "type": $0.typeLabel, "action": $0.actionLabel]
+        }
+        bridgeReadCache.update(
+            buds: buds,
+            snoozeMinutes: snoozeRemainingMinutes,
+            eq: eq,
+            gestures: gestures,
+            hasCustomEQ: deviceState.capabilities?.eq.customPresetID != nil
+        )
+    }
+
     // Sweet-spot user-configurable timings
     public var approvalWindowSeconds: TimeInterval = 30.0 { // 15 / 30 / 60
         didSet { UserDefaults.standard.set(approvalWindowSeconds, forKey: "np_approval_sec") }
@@ -670,6 +719,7 @@ public final class PilotStore {
                 }
                 self.recomputeMeetingMode()
                 self.evaluateAutoANC()
+                self.syncBridgeReadCache()
                 if !self.deviceState.isConnected {
                     self.standardBTHeadphones = StandardBluetoothAudioMonitor.currentConnectedHeadphones()
                 } else {
@@ -1119,7 +1169,13 @@ public final class PilotStore {
         pendingPairingClaim = nil
         agentServer.resolvePairingClaim(id: claim.id, allow: allow)
         if allow {
-            pairedDevices = agentServer.listPairedDevices()
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard let self else { return }
+                let devices = self.agentServer.listPairedDevices()
+                Task { @MainActor [weak self] in
+                    self?.pairedDevices = devices
+                }
+            }
             if !hasEverPairedPhone {
                 hasEverPairedPhone = true
                 UserDefaults.standard.set(true, forKey: "np_ever_paired_phone")
@@ -1637,57 +1693,48 @@ public final class PilotStore {
                 )
             }
         }
-        agentServer.budsStateProvider = { [weak self] in
-            guard let self else { return BudsBridgeState() }
-            return DispatchQueue.main.sync {
-                BudsBridgeState(
-                    connected: self.deviceState.isConnected,
-                    deviceName: self.deviceState.deviceName,
-                    leftBattery: self.deviceState.battery.left?.level,
-                    rightBattery: self.deviceState.battery.right?.level,
-                    caseBattery: self.deviceState.battery.caseUnit?.level,
-                    noiseMode: self.deviceState.noiseControl?.mode.rawValue,
-                    firmware: self.deviceState.firmwareVersion,
-                    captureActive: false
-                )
-            }
+        let cache = self.bridgeReadCache
+        syncBridgeReadCache()
+        agentServer.budsStateProvider = {
+            cache.budsState
         }
         agentServer.budsNoiseHandler = { [weak self] mode in
-            guard let self else { return false }
-            return DispatchQueue.main.sync {
-                guard self.deviceState.isConnected else { return false }
+            guard cache.budsState.connected else { return false }
+            guard ["anc", "transparency", "off"].contains(mode) else { return false }
+            Task { @MainActor [weak self] in
+                guard let self, self.deviceState.isConnected else { return }
                 switch mode {
                 case "anc": self.setNoiseMode(.anc, strength: self.deviceState.noiseControl?.strength ?? .high)
                 case "transparency": self.setNoiseMode(.transparency)
                 case "off": self.setNoiseMode(.off)
-                default: return false
+                default: break
                 }
-                return true
             }
+            return true
         }
         agentServer.budsRingHandler = { [weak self] side, on in
-            guard let self else { return false }
-            return DispatchQueue.main.sync {
-                guard self.deviceState.isConnected else { return false }
+            guard cache.budsState.connected else { return false }
+            guard ["left", "right", "both", "stop"].contains(side) else { return false }
+            Task { @MainActor [weak self] in
+                guard let self, self.deviceState.isConnected else { return }
                 switch side {
                 case "left": self.ring(side: .left, on: on)
                 case "right": self.ring(side: .right, on: on)
                 case "both", "stop": self.ring(side: .both, on: side == "stop" ? false : on)
-                default: return false
+                default: break
                 }
-                return true
             }
+            return true
         }
         agentServer.budsCaptureHandler = { [weak self] enable in
-            guard let self else { return nil }
-            return DispatchQueue.main.sync {
+            Task { @MainActor [weak self] in
                 if enable {
-                    return self.startWearCapture()
+                    _ = self?.startWearCapture()
                 } else {
-                    self.stopWearCapture()
-                    return nil
+                    self?.stopWearCapture()
                 }
             }
+            return nil
         }
         agentServer.muteHandler = { [weak self] muted in
             Task { @MainActor [weak self] in
@@ -1701,34 +1748,24 @@ public final class PilotStore {
                 } else {
                     self?.snooze(minutes: minutes)
                 }
+                self?.syncBridgeReadCache()
             }
         }
-        agentServer.snoozeMinutesProvider = { [weak self] in
-            guard let self else { return 0 }
-            return DispatchQueue.main.sync { self.snoozeRemainingMinutes }
+        agentServer.snoozeMinutesProvider = {
+            cache.snoozeMinutes
         }
-        agentServer.budsEQProvider = { [weak self] in
-            guard let self else { return ["bass": 0, "mid": 0, "treble": 0] }
-            return DispatchQueue.main.sync {
-                let eq = self.deviceState.customEQ
-                return ["bass": eq.bass, "mid": eq.mid, "treble": eq.treble]
-            }
+        agentServer.budsEQProvider = {
+            cache.eq
         }
         agentServer.budsEQHandler = { [weak self] b, m, t in
-            guard let self else { return false }
-            return DispatchQueue.main.sync {
-                guard self.deviceState.isConnected, self.deviceState.capabilities?.eq.customPresetID != nil else { return false }
-                self.setCustomEQBands(bass: b, mid: m, treble: t, force: true)
-                return true
+            guard cache.budsState.connected, cache.hasCustomEQ else { return false }
+            Task { @MainActor [weak self] in
+                self?.setCustomEQBands(bass: b, mid: m, treble: t, force: true)
             }
+            return true
         }
-        agentServer.budsGesturesProvider = { [weak self] in
-            guard let self else { return [] }
-            return DispatchQueue.main.sync {
-                self.deviceState.gestures.map {
-                    ["side": $0.sideLabel, "type": $0.typeLabel, "action": $0.actionLabel]
-                }
-            }
+        agentServer.budsGesturesProvider = {
+            cache.gestures
         }
 
         agentServer.onEvent = { [weak self] event in
