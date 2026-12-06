@@ -412,6 +412,14 @@
     return { legacy: false, token, host, port, version, origin };
   }
 
+  function deriveForwardSecretMasterKey(clientPrivateKey, macPublicKeyBase64, sessionID) {
+    const macPub = b64ToBytes(macPublicKeyBase64);
+    const shared = x25519(clientPrivateKey, macPub);
+    const salt = utf8ToBytes(`earshot-fs-v3:${sessionID}`);
+    const info = utf8ToBytes("earshot-fs-master");
+    return bytesToB64(hkdfSha256(shared, salt, info, 32));
+  }
+
   const api = {
     LEGACY_LINK_ERROR,
     b64ToBytes,
@@ -421,6 +429,7 @@
     aes256GcmOpen,
     generateKeyPair,
     decryptClaimPayload,
+    deriveForwardSecretMasterKey,
     isLegacyKeyLink,
     parsePairingInput,
   };

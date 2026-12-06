@@ -264,4 +264,23 @@ final class PilotCLITests: XCTestCase {
         let ocAfter = try String(contentsOf: tmp.appendingPathComponent(".config/opencode/opencode.json"), encoding: .utf8)
         XCTAssertFalse(ocAfter.contains("\"earshot\""))
     }
+
+    func testLayer4ShellWrapperShimGenerationAndRealBinaryResolution() throws {
+        // 1. CLI parser handles `earshot wrap --harness Aider -- aider --yes`
+        let parsed = PilotCLIParser.parse(["earshot", "wrap", "--harness", "Aider", "--", "aider", "--yes"])
+        XCTAssertEqual(parsed, .wrap(harnessName: "Aider", command: ["aider", "--yes"]))
+
+        // 2. Shim directory creates executable shims calling `_shim`
+        let shimDir = try PilotShellWrapper.createShimDirectory(earshotBinary: "/usr/local/bin/earshot", commands: ["git", "rm"])
+        defer { try? FileManager.default.removeItem(at: shimDir) }
+        let gitShim = shimDir.appendingPathComponent("git")
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: gitShim.path))
+        let content = try String(contentsOf: gitShim, encoding: .utf8)
+        XCTAssertTrue(content.contains("/usr/local/bin/earshot"))
+        XCTAssertTrue(content.contains("_shim 'git'"))
+
+        // 3. Real binary resolver skips shim dir and finds /bin/rm
+        let resolved = PilotShellWrapper.resolveRealBinary(named: "rm", realPath: "\(shimDir.path):/bin:/usr/bin")
+        XCTAssertEqual(resolved, "/bin/rm")
+    }
 }

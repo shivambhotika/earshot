@@ -9,6 +9,7 @@ All notable changes to Earshot (formerly Nothing Pilot) are documented here.
 - **Mac Keychain secret storage:** Pairing keys now live in your Mac's local Keychain (never synced to iCloud) instead of a plain file on disk.
 - **Pinned-certificate `.zip` & verified installer:** Ships as `Earshot-1.0.0.zip` signed inside-out with our existing pinned certificate, with SHA-256 + certificate-fingerprint verification in `install.sh` and the in-app updater, plus a clean `./scripts/build-from-source.sh` script.
 - **Simpler setup in under 2 minutes:** Three-step first run (Connect your agents → Try a Safe `echo hello` test approval → optional Phone QR with a plain Skip), Basic vs. Advanced Settings, clear support for any Bluetooth headphones (AirPods, Sony, Bose, Galaxy Buds) alongside full Nothing & CMF controls, 10-check `earshot doctor`, and clean `earshot uninstall`.
+- **Universal coding harness coverage & per-harness policies:** Native hooks & MCP for **9 harnesses** (Claude Code, Cursor, Codex CLI, Gemini CLI, OpenCode, Windsurf, Zed, T3 Code, Cline/Roo), `earshot mcp-proxy` for any MCP server, `earshot wrap` for any CLI agent (Aider, Goose), an external webhook bridge (`/v1/approvals/external` for Devin / cloud agents), per-harness `GATE | WATCH | OFF` modes, custom tool/path/MCP rules, 1-click `Always Allow (Safe)` on Mac and mobile, and RAM-only X25519 forward-secret sessions (`/v1/session/handshake`).
 
 ## v0.3.0 — Universal Multi-Agent Hooks, iPhone Web Push, Multi-Mac & Notch UX Overhaul (2026-12-06)
 

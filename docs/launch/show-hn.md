@@ -11,6 +11,6 @@ Earshot sits in the macOS notch and speaks pending agent tool calls into your ea
 A few design choices I cared about:
 - Works with any Bluetooth headphones (AirPods, Sony, Bose, Galaxy Buds) via standard Next/Previous/Play buttons, plus native RFCOMM controls if you happen to use Nothing or CMF earbuds.
 - 100% local and free: no cloud proxy, no account. Phone pairing uses a 2-minute one-time QR with an X25519 ephemeral key exchange, per-device keys stored in macOS Keychain / Android Keystore, and AES-256-GCM + HMAC-SHA256 on every request.
-- Supports Claude Code, Codex CLI, Cursor, and Gemini CLI via native hooks and a compiled Swift MCP server (`earshot mcp`).
+- Supports **9 harnesses** out of the box (Claude Code, Cursor, Codex CLI, Gemini CLI, OpenCode, Windsurf, Zed, T3 Code, Cline/Roo), plus `earshot mcp-proxy` to gate *any* MCP server, `earshot wrap` for any CLI agent (Aider, Goose), and a webhook bridge for cloud agents like Devin — all controlled through a per-harness policy engine (`GATE | WATCH | OFF`, path globs, MCP rules, 1-click `Always Allow (Safe)`).
 
-What's still rough: there's no native iOS app yet (iPhone uses a PWA + optional Tailscale HTTPS/Web Push), and per-connection forward secrecy on LAN is planned for 1.4. Would love feedback on the security model and risk classifier!
+What's still rough: there's no native iOS app yet (iPhone uses a PWA + optional Tailscale HTTPS/Web Push), and we skip Apple notarization ($99/yr) in favor of a pinned signing certificate + SHA-256 verification. Would love feedback on the security model and policy engine!

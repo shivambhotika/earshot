@@ -43,10 +43,15 @@ cd nothing-pilot
 
 ## Works with
 
-- **AI agents:** Claude Code, OpenAI Codex CLI, Cursor, Gemini CLI (`earshot hooks`, `earshot mcp`).
+- **Every AI coding harness (4 adapter layers):**
+  - **Native hooks & MCP (9 harnesses):** Claude Code, Cursor, Codex CLI, Gemini CLI, OpenCode, Windsurf, Zed, T3 Code, and Cline/Roo (`earshot hooks install --agent all`).
+  - **Any MCP server:** `earshot mcp-proxy --name postgres -- <mcp-server-cmd>` gates individual MCP `tools/call` frames.
+  - **Any CLI agent:** `earshot wrap --harness Aider -- aider` intercepts sensitive shell commands with zero hooks or MCP required.
+  - **Cloud / external agents:** `POST /v1/approvals/external` webhook bridge (Devin, Copilot Coding Agent, custom agents) with a scoped `0600` token and SSRF-protected callbacks.
+- **Per-harness granular policies:** Individual `GATE | WATCH | OFF` modes, presets (`Strict`, `Balanced`, `Hands-free Safe`), custom tool/command/path-glob/MCP rules, and 1-click `Always Allow (Safe)` on Mac and phone — always enforcing the Elevated/Critical safety floor.
 - **Any Bluetooth headphones:** AirPods, Sony, Bose, Galaxy Buds (Next = approve, Previous = deny, Play/Pause = repeat).
 - **Nothing & CMF earbuds:** also full hardware controls (ANC, EQ, gestures, battery, in-ear detection).
-- **Phones:** native Android app & iPhone web app (optional Tailscale HTTPS + Web Push).
+- **Phones:** native Android app & iPhone web app (optional Tailscale HTTPS + Web Push + forward-secret X25519 sessions).
 
 ## Security & Verification
 

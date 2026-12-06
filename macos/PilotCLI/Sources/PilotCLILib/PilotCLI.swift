@@ -27,6 +27,8 @@ public enum PilotCommand: Equatable, Sendable {
     case pair
     case mcp
     case mcpProxy(serverName: String, harnessName: String, command: [String])
+    case wrap(harnessName: String, command: [String])
+    case shim(commandName: String, commandArgs: [String])
     case inbox(text: String, repo: String?)
     case hooks(action: String, agent: String, projectScope: Bool)
     case hookAgent(agent: String, event: String, extraArgs: [String])
@@ -88,6 +90,31 @@ public enum PilotCLIParser {
                 return .invalid("Usage: \(Brand.cliName) mcp-proxy [--name <server>] [--harness <name>] -- <command> [args...]")
             }
             return .mcpProxy(serverName: serverName, harnessName: harnessName, command: cmd)
+        case "wrap":
+            var harnessName = "Wrapped CLI"
+            var cmd: [String] = []
+            var i = 0
+            while i < rest.count {
+                if rest[i] == "--" {
+                    cmd = Array(rest.dropFirst(i + 1))
+                    break
+                } else if rest[i] == "--harness", i + 1 < rest.count {
+                    harnessName = rest[i + 1]
+                    i += 2
+                } else {
+                    cmd = Array(rest.dropFirst(i))
+                    break
+                }
+            }
+            guard !cmd.isEmpty else {
+                return .invalid("Usage: \(Brand.cliName) wrap [--harness <name>] -- <command> [args...]")
+            }
+            return .wrap(harnessName: harnessName, command: cmd)
+        case "_shim":
+            guard let cmdName = rest.first, !cmdName.isEmpty else {
+                return .invalid("Internal shim command requires target name")
+            }
+            return .shim(commandName: cmdName, commandArgs: Array(rest.dropFirst()))
         case "inbox":
             var repo: String? = nil
             var parts: [String] = []
@@ -428,6 +455,13 @@ public enum PilotCLIRunner {
 
         case .mcpProxy(let serverName, let harnessName, let command):
             return PilotMCPProxy.run(serverName: serverName, harnessName: harnessName, downstreamCommand: command, client: client)
+
+        case .wrap(let harnessName, let command):
+            let selfBin = URL(fileURLWithPath: args.first ?? Brand.cliName).standardizedFileURL.path
+            return PilotShellWrapper.runWrapped(harnessName: harnessName, command: command, earshotBinary: selfBin)
+
+        case .shim(let commandName, let commandArgs):
+            return PilotShellWrapper.runShim(commandName: commandName, commandArgs: commandArgs, client: client)
 
         case .inbox(let text, let repo):
             let payload = InboxEnqueuePayload(sessionID: "*", repoName: repo ?? "", text: text, from: "cli")

@@ -274,6 +274,26 @@ setInterval(() => {
   }
 }, 1000);
 
+window.__pilotLearnSafe = async (id) => {
+  try {
+    const bodyStr = JSON.stringify({ approvalID: id });
+    const res = await fetch(`${API_BASE}/v1/policies/allow-safe`, {
+      method: "POST",
+      headers: signedHeaders("POST", "/v1/policies/allow-safe", bodyStr, "app"),
+      body: bodyStr,
+    });
+    if (res.ok) {
+      flashHeaderFeedback("[SAVED SAFE RULE & APPROVED]");
+      lastApprovalsSignature = "";
+      poll();
+    } else {
+      flashHeaderFeedback("[ONLY SAFE STEPS CAN AUTO-ALLOW]");
+    }
+  } catch {
+    flashHeaderFeedback("[COULD NOT SAVE RULE]");
+  }
+};
+
 async function decide(id, resolution) {
   const note = (steerDrafts.get(id) || "").trim();
   const steerMessage = note.length > 0 ? note : null;
@@ -465,13 +485,25 @@ function render(snapshot) {
                onpointercancel="window.__pilotHoldCancel(this, '${safeID}')">HOLD 1.5S TO APPROVE</button>`
           : `<button class="btn primary" type="button" aria-label="Approve" onclick="window.__pilotDecide('${safeID}', 'allow')">APPROVE</button>`;
 
+        const mcpBadge = a.mcpServer
+          ? `<span class="risk-tag safe">MCP:${escapeHTML(a.mcpServer.toUpperCase())}</span>`
+          : "";
+        const ruleChip = a.matchedRule
+          ? `<div class="card-agent-line" style="margin-top:4px;opacity:.75;">RULE: ${escapeHTML(a.matchedRule)}</div>`
+          : "";
+        const alwaysAllowBtn = a.riskTier === "safe"
+          ? `<button class="btn" type="button" onclick="window.__pilotLearnSafe('${safeID}')">ALWAYS ALLOW (SAFE)</button>`
+          : "";
+
         return `
           <article class="card ${a.riskTier}" data-approval-id="${safeID}">
             <div class="card-meta">
               <span class="risk-tag ${a.riskTier}">${escapeHTML(a.riskTier.toUpperCase())}</span>
+              ${mcpBadge}
               <span class="card-agent-line">${escapeHTML(a.agentName)} // ${escapeHTML(a.repoName)}</span>
             </div>
             <div class="card-summary">${escapeHTML(a.humanizedSummary)}</div>
+            ${ruleChip}
             <button class="cmd-toggle" type="button" aria-expanded="${cmdExpanded}" onclick="window.__pilotToggleCmd('${safeID}')">
               ${cmdExpanded ? "HIDE COMMAND [-]" : "SHOW COMMAND [+]"}
             </button>
@@ -479,6 +511,7 @@ function render(snapshot) {
             ${renderDiffBox(a.diffPreview)}
             <div class="btn-row">
               ${approveBtn}
+              ${alwaysAllowBtn}
               <button class="btn danger" type="button" aria-label="Deny" onclick="window.__pilotDecide('${safeID}', 'deny')">DENY</button>
             </div>
             <button class="steer-toggle" type="button" aria-expanded="${steerOpen}" onclick="window.__pilotToggleSteer('${safeID}')">

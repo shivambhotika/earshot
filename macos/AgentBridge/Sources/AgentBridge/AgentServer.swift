@@ -269,6 +269,10 @@ public final class AgentBridgeServer: @unchecked Sendable {
     public let pairingManager = OneTimePairingManager(tokenTTLSeconds: 120.0)
     /// Per-harness granular policy engine (strictly enforces RiskClassifier safety floor).
     public let policyEngine = HarnessPolicyEngine()
+    /// Build 1.2: RAM-only X25519 ephemeral session store for forward secrecy.
+    public let forwardSecrecyStore = ForwardSecrecySessionStore()
+    /// Layer 3: External/cloud agent webhook token (`0600` file, rotatable).
+    private var externalWebhookToken: String = ExternalWebhookTokenStore.loadOrCreateToken()
     private var pendingPairingClaimConnection: (claimID: String, connection: NWConnection, timer: DispatchWorkItem)? = nil
     public var pairingClaimTimeoutSeconds: TimeInterval = 60.0
     private var shortcutToken: String
@@ -322,6 +326,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
     public func removePairedDevice(id: String) {
         queue.async {
             self.deviceRegistry.remove(deviceID: id)
+            self.forwardSecrecyStore.revokeDevice(id)
             self.updateBonjourServiceLocked()
             self.emitSnapshot()
         }
@@ -988,7 +993,18 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 activeKeyBase64 = pairingKey
             }
 
-            let schedule = BridgeKeySchedule(masterKeyBase64: activeKeyBase64)
+            // Build 1.2: Forward Secrecy ephemeral session key lookup when `X-Pilot-Session` is present
+            let sessionHeader = headers["x-pilot-session"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let schedule: BridgeKeySchedule
+            if let sid = sessionHeader, !sid.isEmpty {
+                guard let fs = forwardSecrecyStore.session(for: sid, now: now),
+                      (finalizedDeviceID == nil || fs.deviceID == finalizedDeviceID) else {
+                    return rateLimiter.recordFailure(ip: ip) ? .rateLimited : .unauthorized
+                }
+                schedule = fs.schedule
+            } else {
+                schedule = BridgeKeySchedule(masterKeyBase64: activeKeyBase64)
+            }
             let expected = BridgeV2Crypto.signV2(
                 schedule: schedule,
                 method: method,
@@ -1633,6 +1649,127 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 resolveApproval(id: id, resolution: .allow, decidedBy: "cli")
             }
             sendJSON(ApproveSafeResponse(ok: true, approved: safeIDs.count), status: "200 OK", on: connection)
+            return
+        }
+
+        // Build 1.2: Ephemeral X25519 Forward-Secret Session Handshake (phone-authenticated)
+        if method == "POST" && rawPath == "/v1/session/handshake" {
+            let authOutcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            guard case .phone(let auth) = authOutcome else {
+                sendAuthFailure(authOutcome, on: connection)
+                return
+            }
+            guard let plainBody = decryptRequestBody(body: body, auth: auth, headers: headers),
+                  let req = try? decoder.decode(SessionHandshakeRequest.self, from: plainBody),
+                  let result = try? forwardSecrecyStore.establishSession(
+                      deviceID: auth.deviceID ?? "shared",
+                      clientEphemeralPubKeyBase64: req.clientEphemeralPubKeyBase64
+                  ) else {
+                sendAuthedJSON(["error": "invalid_handshake"], auth: auth, headers: headers, statusCode: 400, statusText: "Bad Request", on: connection)
+                return
+            }
+            sendAuthedJSON(result.response, auth: auth, headers: headers, statusCode: 200, statusText: "OK", on: connection)
+            return
+        }
+
+        // Build 1.1: Mobile 1-Click "Always Allow (Safe)" policy learning (phone-authenticated; Safe-only)
+        if method == "POST" && rawPath == "/v1/policies/allow-safe" {
+            let authOutcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            guard case .phone(let auth) = authOutcome else {
+                sendAuthFailure(authOutcome, on: connection)
+                return
+            }
+            guard let plainBody = decryptRequestBody(body: body, auth: auth, headers: headers),
+                  let obj = (try? JSONSerialization.jsonObject(with: plainBody)) as? [String: Any],
+                  let approvalID = obj["approvalID"] as? String,
+                  let pending = pendingApprovals.first(where: { $0.id == approvalID }) else {
+                sendAuthedJSON(["error": "approval_not_found"], auth: auth, headers: headers, statusCode: 404, statusText: "Not Found", on: connection)
+                return
+            }
+            guard let rule = policyEngine.addSafeAlwaysAllowRule(
+                harnessName: pending.agentName,
+                toolName: pending.toolName,
+                command: pending.rawCommand
+            ) else {
+                sendAuthedJSON(["error": "safe_only"], auth: auth, headers: headers, statusCode: 403, statusText: "Forbidden", on: connection)
+                return
+            }
+            let pid = pending.id
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                self?.resolveApproval(id: pid, resolution: .allow, steerMessage: nil, decidedBy: "phone:policy")
+            }
+            sendAuthedJSON(["status": "ok", "ruleLabel": rule.label], auth: auth, headers: headers, statusCode: 200, statusText: "OK", on: connection)
+            return
+        }
+
+        // Layer 3: External / Cloud Agent Webhook Bridge (Devin, Copilot Coding Agent, Custom)
+        if method == "POST" && rawPath == "/v1/approvals/external" {
+            let authHeader = headers["authorization"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let supplied = authHeader.hasPrefix("Bearer ") ? String(authHeader.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            guard !supplied.isEmpty, BridgeSecurity.constantTimeEquals(supplied, externalWebhookToken) else {
+                rejectAuth(connection: connection, message: "Unauthorized (external webhook token required)")
+                return
+            }
+            guard let req = try? decoder.decode(ExternalApprovalWebhookPayload.self, from: body) else {
+                sendText("Invalid external approval payload", status: "400 Bad Request", on: connection)
+                return
+            }
+            let tool = (req.toolName?.isEmpty == false) ? req.toolName! : "ExternalAction"
+            let repo = (req.repo?.isEmpty == false) ? req.repo! : "cloud"
+            let sid = (req.sessionID?.isEmpty == false) ? req.sessionID! : "ext-\(req.harness.lowercased())"
+            let assessment = RiskClassifier.classify(toolName: tool, command: req.command)
+            let policyResult = policyEngine.evaluate(
+                harnessName: req.harness,
+                toolName: tool,
+                command: req.command,
+                filePath: req.filePath,
+                mcpServer: nil
+            )
+            if policyResult.action == .autoAllow || policyResult.action == .passthrough {
+                let dec = ApprovalDecision(approvalID: UUID().uuidString, resolution: .allow, steerMessage: nil, decidedBy: "policy:\(policyResult.matchedRuleLabel)")
+                sendJSON(dec, status: "200 OK", on: connection)
+                return
+            }
+            if policyResult.action == .deny {
+                let dec = ApprovalDecision(approvalID: UUID().uuidString, resolution: .deny, steerMessage: "Blocked by Earshot policy: \(policyResult.matchedRuleLabel)", decidedBy: "policy:\(policyResult.matchedRuleLabel)")
+                sendJSON(dec, status: "200 OK", on: connection)
+                return
+            }
+            let number = nextApprovalNumber
+            nextApprovalNumber += 1
+            let summary = CommandHumanizer.humanize(
+                agentName: req.harness,
+                repoName: repo,
+                toolName: tool,
+                command: req.command,
+                risk: policyResult.effectiveTier,
+                approveGesturePhrase: self.approveGesturePhrase,
+                approvalNumber: number
+            )
+            let approval = PendingApproval(
+                shortNumber: number,
+                sessionID: sid,
+                agentName: req.harness,
+                repoName: repo,
+                repoPath: repo,
+                toolName: tool,
+                rawCommand: req.command,
+                humanizedSummary: summary,
+                riskTier: policyResult.effectiveTier,
+                riskReason: assessment.reason,
+                diffPreview: req.diffPreview,
+                matchedRule: policyResult.matchedRuleLabel
+            )
+            pendingApprovals.append(approval)
+            upsertSession(id: sid, agentName: req.harness, repoName: repo, status: .waitingApproval, summary: summary)
+            emitSnapshot()
+            onEvent?(.approvalRequested(approval))
+
+            if req.blocking == false {
+                sendJSON(["status": "queued", "approvalID": approval.id], status: "202 Accepted", on: connection)
+                return
+            }
+            waitingConnections[approval.id] = connection
             return
         }
 

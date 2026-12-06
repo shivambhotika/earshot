@@ -1082,4 +1082,60 @@ final class AgentBridgeTests: XCTestCase {
         XCTAssertEqual(reloaded.policy(for: "t3code").mode, .watchOnly)
         XCTAssertFalse(reloaded.policy(for: "opencode").rules.isEmpty)
     }
+
+    func testExternalWebhookBridgeAndForwardSecrecySessionStore() throws {
+        // 1. External Webhook token creation/rotation + SSRF callback filter
+        let tmpTok = FileManager.default.temporaryDirectory.appendingPathComponent("earshot-ext-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpTok) }
+        let tok1 = ExternalWebhookTokenStore.loadOrCreateToken(at: tmpTok)
+        XCTAssertTrue(tok1.hasPrefix("earshot_ext_"))
+        XCTAssertEqual(ExternalWebhookTokenStore.loadOrCreateToken(at: tmpTok), tok1)
+        let tok2 = ExternalWebhookTokenStore.rotateToken(at: tmpTok)
+        XCTAssertNotEqual(tok1, tok2)
+
+        XCTAssertTrue(ExternalWebhookTokenStore.isAllowedCallbackURL("https://api.devin.ai/v1/callback"))
+        XCTAssertFalse(ExternalWebhookTokenStore.isAllowedCallbackURL("http://api.devin.ai/v1/callback"))
+        XCTAssertFalse(ExternalWebhookTokenStore.isAllowedCallbackURL("https://127.0.0.1:8080/cb"))
+        XCTAssertFalse(ExternalWebhookTokenStore.isAllowedCallbackURL("https://169.254.169.254/latest/meta-data"))
+        XCTAssertFalse(ExternalWebhookTokenStore.isAllowedCallbackURL("https://192.168.1.5/cb"))
+        XCTAssertFalse(ExternalWebhookTokenStore.isAllowedCallbackURL("https://172.16.0.5/cb"))
+
+        // 2. Forward Secrecy ephemeral X25519 handshake + key parity + expiry + device revocation
+        let fsStore = ForwardSecrecySessionStore(ttlSeconds: 60)
+        let clientPriv = Curve25519.KeyAgreement.PrivateKey()
+        let now = Date()
+        let established = try fsStore.establishSession(
+            deviceID: "dev-fs-1",
+            clientEphemeralPubKeyBase64: clientPriv.publicKey.rawRepresentation.base64EncodedString(),
+            now: now
+        )
+        XCTAssertTrue(established.response.forwardSecrecy)
+        XCTAssertEqual(fsStore.activeSessionCount, 1)
+
+        // Client derives identical session schedule from Mac's ephemeral public key
+        let macPubData = try XCTUnwrap(Data(base64Encoded: established.response.macEphemeralPubKeyBase64))
+        let macPub = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: macPubData)
+        let clientShared = try clientPriv.sharedSecretFromKeyAgreement(with: macPub).withUnsafeBytes { Data($0) }
+        let clientSchedule = ForwardSecrecySessionStore.deriveSessionSchedule(
+            sharedSecret: clientShared,
+            sessionID: established.response.sessionID
+        )
+        let pt = Data("forward-secret-payload".utf8)
+        let ct = try BridgeV2Crypto.encryptBase64(pt, schedule: clientSchedule)
+        let dec = try BridgeV2Crypto.decryptBase64(ct, schedule: established.record.schedule)
+        XCTAssertEqual(dec, pt)
+
+        // Expired session returns nil
+        XCTAssertNil(fsStore.session(for: established.response.sessionID, now: now.addingTimeInterval(120)))
+
+        // Device revocation destroys session immediately
+        let est2 = try fsStore.establishSession(
+            deviceID: "dev-fs-2",
+            clientEphemeralPubKeyBase64: clientPriv.publicKey.rawRepresentation.base64EncodedString(),
+            now: now
+        )
+        XCTAssertNotNil(fsStore.session(for: est2.response.sessionID, now: now))
+        fsStore.revokeDevice("dev-fs-2")
+        XCTAssertNil(fsStore.session(for: est2.response.sessionID, now: now))
+    }
 }
