@@ -1110,10 +1110,11 @@ public final class AgentBridgeServer: @unchecked Sendable {
             return .localAgent
         }
 
-        // 3. v1 HMAC (mobile web app over local LAN HTTP + legacy clients, NEVER on PUBLIC network)
+        // 3. v1 HMAC (v3 QR-paired mobile web app on private LAN + legacy <0.2.4 clients; NEVER on PUBLIC network)
         if let matched = verifyAndRecordPhoneHMACLocked(method: method, path: rawPath, headers: headers, body: body, remoteIP: ip) {
             let clientHeader = headers["x-pilot-client"]
-            if !V1GracePolicy.allowsV1Fallback(clientHeader: clientHeader, networkTrust: networkTrust) {
+            let isPairedWebDevice = (matched.deviceID != nil && clientHeader == nil && networkTrust != .public)
+            if !isPairedWebDevice && !V1GracePolicy.allowsV1Fallback(clientHeader: clientHeader, networkTrust: networkTrust) {
                 return .upgradeRequired
             }
             lastPhoneWasLocalLAN = !isTailscaleIP(ip) && !loopback
