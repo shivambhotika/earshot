@@ -2,6 +2,12 @@
 
 All notable changes to Earshot (formerly Nothing Pilot) are documented here.
 
+## v1.1.2 — Unified Nothing Hardware UI, Calm Voice Cockpit & Plain-HTTP iOS Safari Handoff (2026-12-06)
+
+- **Unified Nothing Red (`#D71921`) Switches & Larger Notch Icons:** Replaced mixed system blue switches and checkboxes with a single mechanical `NothingToggleStyle` across Settings, Setup, and Buds; bumped Notch header icons to `14pt` (`26×26`) and collapsed wing icons to `12–13pt` for effortless legibility; upgraded Setup footer and What's New dismiss to clean monoline icons (fixing What's New dismiss reactivity).
+- **Calm 3-Group `VOICE` Tab & Truthful Ready State:** Simplified the Notch `VOICE` tab (-300 lines of clutter) into 3 clean groups (Voice Steer, Alerts & Audio, Earbud Gestures + Settings link), replaced the misleading "No agents connected yet" banner with a truthful `READY · WATCHING N TOOLS` status when tools are connected, and strictly gated Auto Noise Control on connected Nothing/CMF earbuds.
+- **Reliable Plain-HTTP iOS Safari Handoff:** Added a selectable transfer link box + synchronous `execCommand("copy")` fallback so iPhone Brave/Chrome users can copy a 60s pre-approved transfer link into Safari even on plain local Wi-Fi HTTP.
+
 ## v1.1.1 — Instant iPhone Pairing, 1-Tap Safari Handoff & Deadlock Fix (2026-12-06)
 
 - **Instant iPhone QR pairing & Brave → Safari handoff:** Fixed per-device HMAC auth for v3 QR-paired web clients (eliminating the false "unpaired" 401/426 loop), added instant `0x16` TLS-reject on the plain-HTTP LAN port (eliminating Brave/Safari's 3–6s HTTPS-First timeout), and added authenticated 1-tap `POST /v1/pair/handoff` (`OPEN IN SAFARI` / `COPY SAFARI LINK`) so non-Safari iOS browsers transfer straight into Safari for Add-to-Home-Screen without re-scanning.

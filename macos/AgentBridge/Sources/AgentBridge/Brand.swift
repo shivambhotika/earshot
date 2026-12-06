@@ -7,7 +7,7 @@ public enum Brand {
     public static let cliName = "earshot"
     public static let legacyAppName = "Nothing Pilot"
     public static let legacyCLIName = "pilot"
-    public static let version = "1.1.1"
+    public static let version = "1.1.2"
 
     /// Kept unchanged in 1.0 so existing macOS permissions, Keychain items, and OTA updates keep working.
     public static let bundleIdentifier = "com.nothingpilot.app"
