@@ -29,18 +29,21 @@ public final class WelcomeSetupWindowController: NSObject, NSWindowDelegate {
             return
         }
 
+        let targetSize = NSSize(width: 520, height: 440)
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 440),
+            contentRect: NSRect(origin: .zero, size: targetSize),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
         win.title = Brand.appName
         win.titlebarAppearsTransparent = true
+        win.backgroundColor = store.isDarkMode ? .black : NSColor(white: 0.96, alpha: 1.0)
         win.isMovableByWindowBackground = true
         win.isReleasedWhenClosed = false
+        win.minSize = targetSize
+        win.maxSize = targetSize
         win.delegate = self
-        win.center()
 
         let rootView = WelcomeSetupView(
             store: store,
@@ -58,7 +61,14 @@ public final class WelcomeSetupWindowController: NSObject, NSWindowDelegate {
                 self?.onRequestNotchExpand()
             }
         )
-        win.contentView = NSHostingView(rootView: rootView)
+        .frame(width: targetSize.width, height: targetSize.height)
+
+        let hosting = NSHostingView(rootView: rootView)
+        hosting.sizingOptions = []
+        hosting.frame = NSRect(origin: .zero, size: targetSize)
+        win.contentView = hosting
+        win.setContentSize(targetSize)
+        win.center()
         self.window = win
 
         NSApp.activate(ignoringOtherApps: true)
@@ -98,20 +108,29 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
             return
         }
 
+        let targetSize = NSSize(width: 500, height: 460)
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 500, height: 460),
+            contentRect: NSRect(origin: .zero, size: targetSize),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
         win.title = "\(Brand.appName) Settings"
         win.titlebarAppearsTransparent = true
+        win.backgroundColor = store.isDarkMode ? .black : NSColor(white: 0.96, alpha: 1.0)
         win.isReleasedWhenClosed = false
+        win.minSize = targetSize
+        win.maxSize = targetSize
         win.delegate = self
-        win.center()
 
         let rootView = SettingsWindowRootView(store: store)
-        win.contentView = NSHostingView(rootView: rootView)
+            .frame(width: targetSize.width, height: targetSize.height)
+        let hosting = NSHostingView(rootView: rootView)
+        hosting.sizingOptions = []
+        hosting.frame = NSRect(origin: .zero, size: targetSize)
+        win.contentView = hosting
+        win.setContentSize(targetSize)
+        win.center()
         self.window = win
 
         NSApp.activate(ignoringOtherApps: true)
