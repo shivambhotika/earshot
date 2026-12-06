@@ -2,6 +2,16 @@
 
 All notable changes to Earshot (formerly Nothing Pilot) are documented here.
 
+## v1.1.0 — Calm Setup, Compact Settings, Local LAN HTTPS & macOS Unlocks (2026-12-06)
+
+- **Dedicated Welcome & Setup Window (`520×440`) & Compact Settings (`500×460`):** Replaced hidden first-run notch onboarding with a calm, centered Nothing-styled 3-step Setup window (auto-detects your installed coding tools → 5-second live prompt demo → optional phone QR + Launch at Login) and a standalone Settings window (`⌘,`) with progressive disclosure. Fixed the vanishing notch on system permission dialogs and double-click reopen.
+- **Local LAN HTTPS (Name-Constrained Root CA):** Generates a local ECDSA P-256 CA cryptographically constrained via critical RFC 5280 `nameConstraints` strictly to `.local` and private RFC 1918 LAN IPs, with a 1-tap iOS `.mobileconfig` profile — no Tailscale required for local HTTPS.
+- **Per-Device Headphone Controls & AirPods Head Gestures:** Hardware-gated capability model for Nothing/CMF, Samsung Galaxy Buds (clean-room RFCOMM codec), Sony WH/WF-1000XM (clean-room MDR codec), and Apple AirPods/Beats head gestures (nod = approve Safe only, shake = deny).
+- **1-Click Local Git Checkpoint Undo & `.earshot.json` Guardrails:** Non-invasive `git write-tree` checkpoints before agent edits with 1-click rollback (`⌥⇧Z` or Notch/Settings button), plus per-repo `.earshot.json` policy guardrails strictly bounded by the immutable Elevated/Critical safety floor.
+- **Core ML On-Demand Voice Manager (Zero App Bloat):** Auto-selects the best built-in macOS Premium/Enhanced voice at 0 MB, with an optional SHA-256-verified on-demand `.mlmodelc` voice pack manager.
+- **Push-to-Steer Voice Notes & Live Multi-Mac Status Strip:** Dictate instructions straight into the agent inbox from the Mac Notch or Mobile Web App, and monitor multiple paired Macs side by side.
+- **Low-Level macOS Unlocks:** Launch at Login (`SMAppService`), Auto-Keep-Awake while agents work (`IOPMAssertion`, releases automatically when idle), Call / Meeting Auto-Silence (CoreAudio mic-in-use detection for Zoom/Meet/FaceTime), Trackpad Haptics, Live Menu Bar pending counter, Global Hotkeys (`⌥⇧Y` Safe approve / `⌥⇧N` deny / `⌥⇧Z` undo), 1-click macOS Permissions deep links, Presentation Mode (pause & redact), inline 4-line diff fallback, and a "While You Were Away" receipt log.
+
 ## v1.0.0 — Introducing Earshot (2026-12-06)
 
 - **Nothing Pilot is now Earshot.** *Walk away from your desk. Your AI agents keep working.* Existing 0.x installs update cleanly: `Nothing Pilot.app` is moved to your Trash, your hooks migrate automatically to `earshot` (with a `pilot` symlink kept for compatibility), and your already-paired phones stay connected.
