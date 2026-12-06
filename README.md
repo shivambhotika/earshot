@@ -1,50 +1,77 @@
-# Nothing Pilot
+# Earshot
 
-> A free, open-source, local-first **macOS Notch & Ambient Audio Cockpit** unifying full **Nothing & CMF** Bluetooth audio hardware control with hands-free **AI coding agent orchestration** (Claude Code, Codex, Gemini/Antigravity, Cursor, and Devin).
+*Walk away from your desk. Your AI agents keep working.*
 
-## Highlights
-- **Full Nothing & CMF Hardware Control (`NothingProtocol`):** Native macOS `IOBluetooth` RFCOMM/SPP controller covering 20 Nothing & CMF models (Ear 1/2/2024/3/a/stick/open, Headphone 1/a, CMF Buds / Pro / Pro 2 / 2 / 2a / 2 Plus, Neckband Pro, Headphone Pro) with exponential backoff (`2s → 5s → 15s`) off the main thread.
-- **True Around-the-Notch macOS App (`NothingPilotApp`):** Auto-hiding pitch-black Notch bezel UI styled with Nothing Design System v3.0, live Now Playing bar (Spotify, Apple Music, Chrome/Brave/Arc/Safari YouTube + per-app/tab volume), and Nothing/CMF-scoped Mic-Lock.
-- **Safe AI Agent Bridge (`AgentBridge`):**
-  - Loopback-only agent endpoints authenticated with a per-install `0600` token (`~/Library/Application Support/NothingPilot/agent-token`) and zero wildcard CORS.
-  - 4-tier deterministic **Risk Classifier** (`Safe`, `Standard`, `Elevated`, `Critical`) blocking shell pipelines, redirects, subshells, `git clean -fdx`, `git push +main`, and `rm --recursive` from hands-free approval.
-  - **Monitor Mode** returns `passthrough` (never synthetic `allow`) so Claude Code's normal permission prompts remain intact.
-- **100% Free & Local Audio (`AudioEngine`):** Spatial Earcons (A1), Physical ANC Tap (A2), built-in Apple Neural TTS + optional local **Kokoro-82M (int8 ONNX)**, on-device `SFSpeechRecognizer` voice steering, and Earbuds-Only output guard (checks actual macOS Bluetooth audio output).
-- **Phone AFK Companion (`mobile/`):** End-to-end **AES-256-GCM** encrypted payloads (`X-Pilot-Enc: 1`) + mutual **Mac Proof (`X-Pilot-Proof`)** + HKDF-SHA256 per-device keys over local Wi-Fi, Personal Hotspot, or Tailscale; **Multi-Mac (`[MAC ▾]`)** switching; **iPhone Home-Screen PWA Web Push (VAPID + `aes128gcm`)** & scoped **iOS Shortcuts** over Tailscale HTTPS; Quick Settings tile, Safe-only home-screen widget, Flip-to-Look, and 1-tap OTA updates.
+![Earshot 60-second demo](site/assets/demo-poster.svg)
 
-## Quick Start (macOS 14+)
+Earshot tells you in your earbuds when Claude Code, Codex, Cursor or Gemini needs you. Approve safe steps with a tap on your earbuds, from your phone, or from the Mac notch. Dangerous steps always need your screen. Free, open source, and runs on your own Mac.
+
+## Install (macOS 14+)
+
 ```bash
-# Option A: Homebrew (installs Nothing Pilot.app + `pilot` CLI)
-brew install --cask shivambhotika/tap/nothing-pilot
+brew install --cask shivambhotika/earshot/earshot
+```
 
-# Option B: One-line installer (no sudo, verifies SHA-256)
+Or download `Earshot-1.0.0.dmg` from [GitHub Releases](https://github.com/shivambhotika/nothing-pilot/releases), or run:
+
+```bash
 curl -fsSL https://nothing-pilot.vercel.app/install | bash
-
-# Connect Claude Code, Cursor, OpenAI Codex CLI & Gemini CLI in one command:
-pilot hooks install --agent all
 ```
 
-To uninstall agent hooks cleanly:
+## Quick start (3 steps, under 2 minutes)
+
+1. **Connect your agents:** Open Earshot and turn on hooks for Claude Code, Codex, Cursor, or Gemini CLI (global or per-project).
+2. **Try it:** Tap **Try it** to send a Safe test approval (`echo hello`) and approve it from your earbuds or the Mac notch.
+3. **Phone (optional):** Open the one-time QR code to pair your Android phone or iPhone web app — or click **Skip**.
+
+## The safety rule
+
+**Dangerous steps never get approved from your ears.**
+
+- **Safe** (reads, tests, `git status`) — earbuds, notch, phone, or Shortcut.
+- **Moderate** (edits, local builds, local commits) — earbuds (double-tap + 3s undo), notch, or phone app.
+- **Elevated** (deletes, `git push`, global installs) — Mac screen or Android on-screen hold only.
+- **Critical** (`rm -rf`, force-push, prod deploys, `.env`/keys) — Mac screen (+ optional Touch ID) or Android on-screen hold only.
+
+## Works with
+
+- **AI agents:** Claude Code, OpenAI Codex CLI, Cursor, Gemini CLI (`earshot hooks`, `earshot mcp`).
+- **Any Bluetooth headphones:** AirPods, Sony, Bose, Galaxy Buds (Next = approve, Previous = deny, Play/Pause = repeat).
+- **Nothing & CMF earbuds:** also full hardware controls (ANC, EQ, gestures, battery, in-ear detection).
+- **Phones:** native Android app & iPhone web app (optional Tailscale HTTPS + Web Push).
+
+## Security
+
+Everything runs locally on your Mac. Phone pairing uses a 2-minute one-time QR with X25519 ephemeral key exchange, per-device keys in macOS Keychain & Android Keystore, HMAC-SHA256 authentication, and AES-256-GCM encryption. Read [SECURITY.md](SECURITY.md) or the [Security page](https://nothing-pilot.vercel.app/security).
+
+## Build from source
+
 ```bash
-pilot hooks uninstall --agent all
+# macOS app + CLI
+./macos/NothingPilotApp/scripts/build-app.sh debug
+
+# Unit tests
+(cd macos/NothingProtocol && swift test)
+(cd macos/AgentBridge && swift test)
+(cd macos/AudioEngine && swift test)
+(cd macos/PilotCLI && swift test)
+bash mobile/android/test-logic.sh
 ```
 
-## Updating
-- **In-app (v0.2.0+):** Open **VOICE → UPDATES** or click the `UPDATE` chip in the notch. Updates are Ed25519-signed and SHA-256 verified before replacing the app bundle.
-- **Homebrew:** `brew upgrade --cask nothing-pilot`
-- **One-line installer:** Re-run `curl -fsSL https://nothing-pilot.vercel.app/install | bash`
-- **Android APK:** Install the newer `NothingPilot-0.2.0.apk` over your existing app; phone pairing is preserved.
-- **Note for v0.1.0 users:** v0.1.0 was ad-hoc signed, so macOS will re-prompt once for Bluetooth, Microphone, and Speech permissions when upgrading to v0.2.0. Your hooks, `~/.local/bin/pilot` symlink, pairing key, and settings stay intact.
+See [docs/RELEASING.md](docs/RELEASING.md) for signing, notarization, and release packaging.
 
-## Icons
-Run `python3 brand/make-icons.py` to regenerate every Mac, Android, iOS, and web icon from `brand/` (needs Pillow; `iconutil` on macOS).
+## Uninstall
 
-## Remote Access (Tailscale) & Smartwatch Notifications
-- **Tailscale (optional, free, zero cloud):** If both your Mac and phone are on the same Tailscale tailnet, enter your Mac's `100.x.y.z` or MagicDNS address under **VOICE → TAILSCALE ADDRESS** so QR pairing and instant `/v1/wait` notifications work away from home Wi-Fi.
-- **Wear OS & CMF Watch:** Android notifications use per-tier channels (`pilot_safe`, `pilot_standard`, `pilot_risky`, `pilot_done`) with `setLocalOnly(false)` so Wear OS watches mirror them automatically (`APPROVE`/`DENY` for Safe only; `DENY`/`OPEN` only for Standard/Elevated/Critical, enforced on the Mac bridge via `X-Pilot-Channel`). **CMF Watch caveat:** CMF Watch (RTOS) mirrors notification text from the phone via the CMF Watch app, but does not support interactive Android notification action buttons—use your phone or Mac to approve/deny.
+```bash
+earshot uninstall
+```
 
-## Protocol Attribution
-Bluetooth RFCOMM framing (`0x55 0x60`, CRC-16/Modbus, UUID `aeac4a03-dff5-498f-843a-34487cf133eb`) and model capability tables reference the open-source community projects [ear-web](https://github.com/radiance-project/ear-web) and [nothing-x-mac](https://github.com/yashraut362/nothing-x-mac). UI design system references [nothing-design-skill](https://github.com/dominikmartn/nothing-design-skill).
+Removes Earshot's hook and MCP entries (with backups), CLI symlinks, and Login Item without touching your other config entries.
 
-## License
-MIT — see [LICENSE](./LICENSE).
+## Contributing & License
+
+Pull requests and issues are welcome! Licensed under the [MIT License](LICENSE).
+
+---
+
+*Earshot is an independent open-source project and is not affiliated with Nothing Technology Ltd.*

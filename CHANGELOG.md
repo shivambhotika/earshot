@@ -1,6 +1,14 @@
 # Changelog
 
-All notable changes to Nothing Pilot are documented here.
+All notable changes to Earshot (formerly Nothing Pilot) are documented here.
+
+## v1.0.0 — Introducing Earshot (2026-12-06)
+
+- **Nothing Pilot is now Earshot.** *Walk away from your desk. Your AI agents keep working.* Existing 0.x installs update cleanly: `Nothing Pilot.app` is moved to your Trash, your hooks migrate automatically to `earshot` (with a `pilot` symlink kept for compatibility), and your already-paired phones stay connected.
+- **One-time pairing QR:** Pairing codes now expire after 2 minutes, work once, never contain your long-term key, ask you to tap Allow on your Mac screen, and are hidden from screen recordings.
+- **Mac Keychain secret storage:** Pairing keys now live in your Mac's local Keychain (never synced to iCloud) instead of a plain file on disk.
+- **Ready for Apple notarization & DMG install:** Ships as `Earshot-1.0.0.dmg` with Hardened Runtime signing, Homebrew cask support (`brew install --cask`), and updater signing Team ID checks. (When upgrading to an Apple-signed build, macOS may ask for permissions one more time.)
+- **Simpler setup in under 2 minutes:** Three-step first run (Connect your agents → Try a Safe `echo hello` test approval → optional Phone QR with a plain Skip), Basic vs. Advanced Settings, clear support for any Bluetooth headphones (AirPods, Sony, Bose, Galaxy Buds) alongside full Nothing & CMF controls, 10-check `earshot doctor`, and clean `earshot uninstall`.
 
 ## v0.3.0 — Universal Multi-Agent Hooks, iPhone Web Push, Multi-Mac & Notch UX Overhaul (2026-12-06)
 

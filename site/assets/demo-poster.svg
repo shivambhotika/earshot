@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <rect width="1280" height="720" fill="#000000"/>
+  <rect x="40" y="40" width="1200" height="640" rx="20" fill="#0D0D0D" stroke="#222222" stroke-width="2"/>
+  <circle cx="640" cy="330" r="54" fill="#FFFFFF" fill-opacity="0.08" stroke="#FFFFFF" stroke-opacity="0.25" stroke-width="2"/>
+  <polygon points="626,304 670,330 626,356" fill="#FFFFFF"/>
+  <text x="640" y="438" text-anchor="middle" fill="#FFFFFF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700" letter-spacing="3">EARSHOT — 60-SECOND DEMO</text>
+  <text x="640" y="476" text-anchor="middle" fill="#888888" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="18">Walk away from your desk. Your AI agents keep working.</text>
+</svg>

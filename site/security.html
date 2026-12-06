@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Security — Earshot</title>
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml"/>
+  <style>
+    :root { --bg:#000; --surface:#0D0D0D; --border:#1F1F1F; --text:#E8E8E8; --muted:#999; --mono:ui-monospace,SFMono-Regular,Menlo,monospace; --sans:-apple-system,BlinkMacSystemFont,system-ui,sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); line-height:1.65; }
+    .wrap { max-width:760px; margin:0 auto; padding:36px 24px 72px; }
+    a { color:#FFF; }
+    h1 { font-size:32px; margin:16px 0 8px; }
+    h2 { font-size:19px; margin:32px 0 8px; color:#FFF; }
+    p, li { color:#CCC; font-size:15px; }
+    code { font-family:var(--mono); font-size:13px; background:#141414; padding:2px 6px; border-radius:4px; color:#FFF; }
+    table { width:100%; border-collapse:collapse; margin:14px 0; font-size:14px; }
+    th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--border); color:#CCC; }
+    th { color:#FFF; font-family:var(--mono); font-size:11px; letter-spacing:.08em; }
+    .back { font-family:var(--mono); font-size:11px; letter-spacing:.1em; color:var(--muted); text-decoration:none; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <a class="back" href="/">← EARSHOT</a>
+    <h1>Security model</h1>
+    <p>Earshot runs locally on your Mac. No code, terminal output, or approval history is sent to Earshot servers. Here is exactly what is encrypted, where secrets live, and what the current limits are.</p>
+
+    <h2>1. Encryption &amp; authentication</h2>
+    <p><strong>HMAC-SHA256 + AES-256-GCM (v2):</strong> Every phone-to-Mac request on <code>/v1/*</code> is signed with HMAC-SHA256 over the method, path, timestamp, nonce, channel, and body hash, and every request and response body is encrypted with AES-256-GCM using HKDF-SHA256 subkeys (<code>k_sig</code>, <code>k_enc</code>, <code>k_mac_proof</code>). Every Mac reply also carries an <code>X-Pilot-Proof</code> MAC over the phone's nonce, HTTP status, and response body so a rogue device on public Wi-Fi cannot impersonate your Mac.</p>
+    <p><strong>Per-device keys:</strong> Each paired phone gets its own 256-bit key. Removing a phone in Settings → Phone deletes its key immediately so its next request is rejected without affecting your other devices.</p>
+    <p><strong>One-time pairing QR (v3):</strong> The QR code carries a 128-bit random token that expires in 2 minutes and works once — never a long-term key. The phone sends an ephemeral X25519 public key to <code>POST /v1/pair/claim</code>, your Mac prompts on-screen ("Pair Pixel 9? Allow / Deny", never approvable via earbuds), and on Allow returns the new per-device key encrypted with X25519 + HKDF-SHA256 + AES-256-GCM. The QR window sets <code>NSWindow.sharingType = .none</code> so it is blank in screen recordings.</p>
+
+    <h2>2. Where secrets are stored</h2>
+    <ul>
+      <li><strong>Mac:</strong> Base pairing key and per-device keys are stored in the macOS Keychain (<code>kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly</code>, never synced to iCloud Keychain). Local hook and Shortcut tokens remain <code>0600</code> files in <code>~/Library/Application Support/NothingPilot/</code> so shell hooks can read them.</li>
+      <li><strong>Android:</strong> Keys are wrapped by the Android Keystore and backups are disabled (<code>android:allowBackup="false"</code>).</li>
+      <li><strong>iPhone / browser web app:</strong> Stored in browser <code>localStorage</code> scoped to your Mac's origin.</li>
+    </ul>
+
+    <h2>3. Plain HTTP on the LAN</h2>
+    <p>On local Wi-Fi, the Android app connects over plain HTTP (<code>usesCleartextTraffic="true"</code>) because self-signed LAN TLS certificates cannot be verified cleanly without a custom CA. That is safe for Android because every <code>/v1/*</code> body is AES-256-GCM encrypted and every response is authenticated with <code>X-Pilot-Proof</code>. For the iPhone web app, we recommend enabling Tailscale HTTPS in Settings → Advanced.</p>
+
+    <h2>4. Risk tiers &amp; approval rules</h2>
+    <table>
+      <thead><tr><th>TIER</th><th>EXAMPLES</th><th>WHO CAN APPROVE</th></tr></thead>
+      <tbody>
+        <tr><td>Safe</td><td>Read files, <code>git status</code>, running tests</td><td>Earbuds, Mac notch, Android app, iPhone web app, Shortcut</td></tr>
+        <tr><td>Moderate</td><td>Editing code, local builds, local git commits</td><td>Earbuds (double-tap + 3s undo), Mac notch, Android app</td></tr>
+        <tr><td>Elevated</td><td>Deleting files, <code>git push</code>, global installs</td><td>Mac notch or Android app on-screen hold only</td></tr>
+        <tr><td>Critical</td><td><code>rm -rf</code>, force-push, prod deploys, <code>.env</code>/keys</td><td>Mac notch (with optional Touch ID) or Android app on-screen hold only</td></tr>
+      </tbody>
+    </table>
+
+    <h2>5. Known limits</h2>
+    <ul>
+      <li>The iPhone/browser web app over plain HTTP is strictly <strong>Safe-only</strong>.</li>
+      <li>There is no per-connection forward secrecy yet (planned for 1.4 alongside a local LAN CA).</li>
+      <li>Local agent hooks run as your macOS user and read the <code>0600</code> local agent token.</li>
+    </ul>
+
+    <h2>6. Reporting a vulnerability</h2>
+    <p>Please report security issues privately via <a href="https://github.com/shivambhotika/nothing-pilot/security/advisories/new">GitHub Private Vulnerability Reporting</a> rather than opening a public issue.</p>
+  </main>
+</body>
+</html>

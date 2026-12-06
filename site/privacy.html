@@ -1,62 +1,41 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#000000" />
-  <title>Privacy — Nothing Pilot</title>
-  <meta name="description" content="Nothing Pilot runs locally on your Mac with zero accounts, zero telemetry, and no cookies." />
-  <link rel="canonical" href="https://nothing-pilot.vercel.app/privacy" />
-  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
-  <link rel="icon" type="image/png" sizes="32x32" href="/assets/icon-32.png" />
-  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
-  <link rel="stylesheet" href="/assets/site.css?v=0.1.0" />
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>Privacy — Earshot</title>
+  <link rel="icon" href="/assets/icon.svg" type="image/svg+xml"/>
+  <style>
+    :root { --bg:#000; --border:#1F1F1F; --text:#E8E8E8; --muted:#999; --mono:ui-monospace,SFMono-Regular,Menlo,monospace; --sans:-apple-system,BlinkMacSystemFont,system-ui,sans-serif; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); line-height:1.65; }
+    .wrap { max-width:740px; margin:0 auto; padding:36px 24px 72px; }
+    a { color:#FFF; }
+    h1 { font-size:32px; margin:16px 0 8px; }
+    h2 { font-size:18px; margin:28px 0 8px; color:#FFF; }
+    p, li { color:#CCC; font-size:15px; }
+    .back { font-family:var(--mono); font-size:11px; letter-spacing:.1em; color:var(--muted); text-decoration:none; }
+  </style>
 </head>
 <body>
-  <a class="skip-link" href="#main">Skip to content</a>
+  <main class="wrap">
+    <a class="back" href="/">← EARSHOT</a>
+    <h1>Privacy policy</h1>
+    <p>Earshot is local-first software. There are no user accounts, no analytics, no crash-reporting SDKs, and no Earshot cloud servers storing your code or approvals.</p>
 
-  <header class="site-nav">
-    <div class="container nav-inner">
-      <a class="nav-brand" href="/">
-        <img src="/assets/icon.svg" width="24" height="24" alt="" />
-        <span class="nav-brand-name">NOTHING PILOT</span>
-      </a>
-      <nav class="nav-links" aria-label="Primary">
-        <a class="nav-link" href="/">HOME</a>
-        <button class="theme-btn" type="button" data-theme-toggle aria-label="Toggle color theme">[ DARK ]</button>
-      </nav>
-    </div>
-  </header>
+    <h2>What stays on your Mac and local network</h2>
+    <ul>
+      <li>All agent tool calls, diffs, approval history, and voice transcripts stay on your Mac (and your paired phone over your Wi-Fi or your own Tailscale tailnet).</li>
+      <li>Voice announcements use Apple's built-in macOS voice by default, with zero downloads. The optional Kokoro voice in Settings → Advanced is off by default and downloads its model (~350 MB) directly to your Mac only if you turn it on.</li>
+    </ul>
 
-  <main id="main" class="container">
-    <article class="prose-page">
-      <span class="mono-label">PRIVACY</span>
-      <h1>No accounts. No telemetry. No cookies.</h1>
+    <h2>Optional Web Push (iPhone)</h2>
+    <p>If you opt into iPhone Web Push, your Mac encrypts each alert locally with RFC 8291 (<code>aes128gcm</code>) before sending it to Apple's or Google's push service. The push service sees an encrypted blob and the timing of the alert — nothing else.</p>
 
-      <h2>The website</h2>
-      <p>This site sets no cookies and loads no third-party fonts, ad networks or tracking scripts. Fonts are self-hosted. The only optional external request is a read-only check to the GitHub API for the public star count (cached in your browser's session storage). If Vercel Web Analytics is enabled in the hosting dashboard, it operates without cookies or cross-site identifiers.</p>
+    <h2>Update checks</h2>
+    <p>If automatic update checks are enabled, Earshot makes a plain <code>GET</code> request for <code>/release.json</code> and <code>/release.json.sig</code> with no user IDs, device IDs, or telemetry headers. You can disable automatic checks in Settings → Updates.</p>
 
-      <h2>The Mac app</h2>
-      <p>Nothing Pilot runs entirely on your Mac. It collects no analytics, sends no crash reports, and requires no account. Speech recognition and text-to-speech run on-device. Agent hooks talk strictly over localhost using a per-install token stored with <code>0600</code> permissions in your Application Support directory. Local voice notes are stored in <code>~/Library/Application Support/NothingPilot/notes/</code> (directory <code>0700</code>, files <code>0600</code>) and never leave your Mac.</p>
-
-      <h2>Update checks</h2>
-      <p>Starting in v0.2.0, the Mac app performs an optional (on by default, toggleable in <strong>VOICE → UPDATES</strong>) plain HTTPS <code>GET</code> request to <code>/release.json</code> and its Ed25519 signature <code>/release.json.sig</code> to check for newer versions. The request uses an ephemeral session with cookies disabled and sends no device identifiers or telemetry.</p>
-
-      <h2>Phone pairing &amp; Android widget</h2>
-      <p>Your phone connects directly to your Mac over your local Wi-Fi network. Every request is authenticated with a per-request HMAC-SHA256 signature derived from the pairing key generated on your Mac, binding the originating surface (<code>X-Pilot-Channel</code>). On Android, you can enable counts-only mode on the home-screen widget so command summaries are never shown on your launcher.</p>
-
-      <p><a class="inline-link" href="/">← Back home</a></p>
-    </article>
+    <h2>Contact</h2>
+    <p>Questions? Open a discussion on <a href="https://github.com/shivambhotika/nothing-pilot">GitHub</a> or read our <a href="/security">Security page</a>.</p>
   </main>
-
-  <footer class="site-footer">
-    <div class="container">
-      <div class="footer-bottom">
-        <p class="footer-trademark">Not affiliated with or endorsed by Nothing Technology Limited. Nothing and CMF are trademarks of their respective owners.</p>
-      </div>
-    </div>
-  </footer>
-
-  <script src="/assets/site.js?v=0.1.0" defer></script>
 </body>
 </html>

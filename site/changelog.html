@@ -32,7 +32,17 @@
       <span class="mono-label">RELEASE HISTORY</span>
       <h1>Changelog</h1>
       <p>Every release of Nothing Pilot for macOS and Android, including hardware safety notes.</p>
-      <p>All notable changes to Nothing Pilot are documented here.</p>
+      <p>All notable changes to Earshot (formerly Nothing Pilot) are documented here.</p>
+<section class="cl-release" id="v1-0-0"><h2>v1.0.0 — Introducing Earshot (2026-12-06)</h2>
+<ul>
+<li><strong>Nothing Pilot is now Earshot.</strong> *Walk away from your desk. Your AI agents keep working.* Existing 0.x installs update cleanly: <code>Nothing Pilot.app</code> is moved to your Trash, your hooks migrate automatically to <code>earshot</code> (with a <code>pilot</code> symlink kept for compatibility), and your already-paired phones stay connected.</li>
+<li><strong>One-time pairing QR:</strong> Pairing codes now expire after 2 minutes, work once, never contain your long-term key, ask you to tap Allow on your Mac screen, and are hidden from screen recordings.</li>
+<li><strong>Mac Keychain secret storage:</strong> Pairing keys now live in your Mac&#x27;s local Keychain (never synced to iCloud) instead of a plain file on disk.</li>
+<li><strong>Ready for Apple notarization &amp; DMG install:</strong> Ships as <code>Earshot-1.0.0.dmg</code> with Hardened Runtime signing, Homebrew cask support (<code>brew install --cask</code>), and updater signing Team ID checks. (When upgrading to an Apple-signed build, macOS may ask for permissions one more time.)</li>
+<li><strong>Simpler setup in under 2 minutes:</strong> Three-step first run (Connect your agents → Try a Safe <code>echo hello</code> test approval → optional Phone QR with a plain Skip), Basic vs. Advanced Settings, clear support for any Bluetooth headphones (AirPods, Sony, Bose, Galaxy Buds) alongside full Nothing &amp; CMF controls, 10-check <code>earshot doctor</code>, and clean <code>earshot uninstall</code>.</li>
+</ul>
+
+</section>
 <section class="cl-release" id="v0-3-0"><h2>v0.3.0 — Universal Multi-Agent Hooks, iPhone Web Push, Multi-Mac &amp; Notch UX Overhaul (2026-12-06)</h2>
 <h3>Universal Agent Workflows &amp; Rich Context</h3>
 <ul>
