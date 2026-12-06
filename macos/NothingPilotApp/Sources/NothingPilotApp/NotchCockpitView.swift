@@ -387,7 +387,7 @@ public struct NotchCockpitView: View {
                         .foregroundStyle(p.accent)
                 } else if store.isListeningVoice {
                     Image(systemName: "waveform")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(p.accent)
                 } else if store.media.state.hasMedia, let art = store.media.cachedArtwork {
                     Image(nsImage: art)
@@ -398,22 +398,22 @@ public struct NotchCockpitView: View {
                         .overlay(RoundedRectangle(cornerRadius: 4).stroke(p.borderVisible, lineWidth: 0.5))
 
                     Image(systemName: store.media.state.isPlaying ? "waveform" : "pause")
-                        .font(.system(size: 9))
+                        .font(.system(size: 11))
                         .foregroundStyle(p.textSecondary)
                 } else if store.media.state.hasMedia {
                     Image(systemName: "music.note")
-                        .font(.system(size: 10))
+                        .font(.system(size: 12))
                         .foregroundStyle(p.textSecondary)
                     Image(systemName: store.media.state.isPlaying ? "waveform" : "pause")
-                        .font(.system(size: 9))
+                        .font(.system(size: 11))
                         .foregroundStyle(p.textSecondary)
                 } else {
                     Image(systemName: "earbuds")
-                        .font(.system(size: 11, weight: .regular))
+                        .font(.system(size: 13, weight: .regular))
                         .foregroundStyle(store.deviceState.isConnected ? p.textDisplay : p.textSecondary)
                     Circle()
                         .fill(store.deviceState.isConnected ? p.success : p.textDisabled)
-                        .frame(width: 4, height: 4)
+                        .frame(width: 5, height: 5)
                 }
             }
             .frame(width: wingWidth, alignment: .leading)
@@ -428,7 +428,7 @@ public struct NotchCockpitView: View {
             // Right Wing: Crisp ANC icon + micro segmented battery bar + %
             HStack(spacing: 5) {
                 Image(systemName: ancSystemIcon)
-                    .font(.system(size: 10, weight: .regular))
+                    .font(.system(size: 12, weight: .regular))
                     .foregroundStyle(store.deviceState.noiseControl?.mode == .anc ? p.textDisplay : p.textSecondary)
 
                 if let level = store.deviceState.battery.lowestPrimaryLevel {
@@ -519,12 +519,12 @@ public struct NotchCockpitView: View {
                 Spacer().frame(width: geometry.cutoutWidth)
             }
 
-            // Right of Camera Cutout: Minimal Monoline Icon Controls (Mute • QR • Voice • Settings • Hide)
+            // Right of Camera Cutout: Crisp 14pt Monoline Icon Controls (Mute • QR • Voice • Settings • Hide)
             HStack(spacing: 8) {
                 Image(systemName: store.isMuted || store.isSnoozed ? "speaker.slash" : "speaker.wave.2")
-                    .font(.system(size: 12, weight: .regular))
+                    .font(.system(size: 14, weight: .regular))
                     .foregroundStyle(store.isMuted || store.isSnoozed ? p.accent : p.textSecondary)
-                    .frame(width: 22, height: 22)
+                    .frame(width: 26, height: 26)
                     .contentShape(Rectangle())
                     .onTapGesture {
                         if store.isSnoozed { store.resumeFromSnooze() }
@@ -769,10 +769,17 @@ public struct NotchCockpitView: View {
                             .tracking(0.8)
                             .foregroundStyle(p.textDisplay)
                         Spacer()
-                        Button("GOT IT") { store.dismissWhatsNew10() }
-                            .font(NothingType.label(8, weight: .bold))
-                            .foregroundStyle(p.textSecondary)
-                            .buttonStyle(.plain)
+                        Button {
+                            store.dismissWhatsNew10()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(p.textSecondary)
+                                .frame(width: 22, height: 22)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Dismiss")
                     }
                     Text("Nothing Pilot is now \(Brand.appName). Your paired phones, hooks, and settings carry over automatically.")
                         .font(NothingType.body(11))
@@ -1713,441 +1720,147 @@ public struct NotchCockpitView: View {
     // MARK: - Tab 3: VOICE (Models, Earcons, STT & Meeting Awareness)
 
     private var voiceTab: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(spacing: 8) {
-                settingRow(
-                    "ONLY SPEAK IN EARBUDS",
-                    detail: "Stay quiet when your buds are in the case",
-                    isOn: $store.onlySpeakInEarbuds
-                )
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("ALERT STYLE")
-                        .font(NothingType.label(9, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(p.textSecondary)
-                    HStack(spacing: 6) {
-                        ForEach(EarbudAudioMode.allCases) { mode in
-                            modeSegment(mode.rawValue, active: store.audioMode == mode) {
-                                store.audioMode = mode
-                            }
-                        }
-                    }
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
-                settingRow("SOUND CUES", detail: "Left = done • Right = approval • Center = high risk", isOn: $store.spatialEarconsEnabled)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("DONE SOUND")
-                        .font(NothingType.label(9, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(p.textSecondary)
-                    HStack(spacing: 6) {
-                        ForEach(DoneSoundMode.allCases, id: \.rawValue) { mode in
-                            let label = mode == .longTasksOnly ? "LONG TASKS" : (mode == .everyTurn ? "ALL" : "OFF")
-                            modeSegment(label, active: store.doneSoundMode == mode) {
-                                store.doneSoundMode = mode
-                            }
-                        }
-                    }
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
-                VStack(alignment: .leading, spacing: 6) {
-                    settingRow(
-                        "MEETING AWARE",
-                        detail: store.calendarAccessDenied
-                            ? "[CALENDAR ACCESS DENIED — OPEN PRIVACY SETTINGS]"
-                            : "Quiet spoken alerts during calendar meetings (on-device EventKit)",
-                        isOn: Binding(
-                            get: { store.meetingConfig.enabled },
-                            set: { store.setMeetingAware($0) }
-                        )
-                    )
-                    if store.meetingConfig.enabled {
-                        settingRow("IGNORE ALL-DAY EVENTS", detail: "Treat all-day calendar items as free", isOn: $store.meetingConfig.ignoreAllDay)
-                        settingRow("IGNORE EVENTS I DECLINED", detail: "Skip meetings you declined", isOn: $store.meetingConfig.ignoreDeclined)
-                        settingRow("TREAT \"FREE\" EVENTS AS NOT A MEETING", detail: "Only quiet alerts for Busy events", isOn: $store.meetingConfig.treatFreeAsNotMeeting)
-                        if !store.availableCalendars.isEmpty {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("CALENDARS (EMPTY = ALL)")
-                                    .font(NothingType.label(8))
-                                    .foregroundStyle(p.textSecondary)
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 6)], spacing: 6) {
-                                    ForEach(store.availableCalendars) { cal in
-                                        let active = store.meetingConfig.selectedCalendarIDs.contains(cal.id)
-                                        modeSegment(cal.title.uppercased(), active: active) {
-                                            store.toggleCalendarSelection(cal.id)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    settingRow(
-                        "OPEN AT LOGIN",
-                        detail: store.loginItemStatus == .requiresApproval
-                            ? "[NEEDS APPROVAL IN SYSTEM SETTINGS]"
-                            : "Start Nothing Pilot automatically when you sign in",
-                        isOn: Binding(
-                            get: { store.loginItemStatus == .enabled || store.loginItemStatus == .requiresApproval },
-                            set: { store.setOpenAtLogin($0) }
-                        )
-                    )
-                    if store.loginItemStatus == .requiresApproval {
-                        Button("OPEN LOGIN ITEMS") {
-                            LoginItemManager.openLoginItemsSettings()
-                        }
-                        .font(NothingType.label(9, weight: .bold))
-                        .foregroundStyle(p.accent)
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-
-            // Human-Friendly Earbud Gesture Mapping + Live Calibration
+        VStack(alignment: .leading, spacing: 14) {
+            // Group 1: Instant Voice Steer (⌥⇧V)
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("EARBUD GESTURES")
+                    Text("VOICE STEER")
                         .font(NothingType.label(9, weight: .bold))
-                        .tracking(0.8)
+                        .tracking(1.0)
                         .foregroundStyle(p.textSecondary)
                     Spacer()
-                    Button(store.isCalibratingTap ? "STOP TEST" : "TRY A TAP (30s)") {
-                        store.toggleTapCalibration()
-                    }
-                    .font(NothingType.label(9, weight: .bold))
-                    .foregroundStyle(store.isCalibratingTap ? p.accent : p.interactive)
-                    .buttonStyle(.plain)
-                }
-
-                Text("Uses your bud's existing media controls while an approval is waiting. Click to customize:")
-                    .font(NothingType.body(11))
-                    .foregroundStyle(p.textSecondary)
-
-                if !store.lastDetectedTapText.isEmpty {
-                    Text("[\(store.lastDetectedTapText)]")
-                        .font(NothingType.label(9, weight: .bold))
-                        .foregroundStyle(store.isCalibratingTap ? p.success : p.textPrimary)
-                }
-
-                HStack(spacing: 6) {
-                    gestureMapPill("SKIP FORWARD", mapped: store.gestureMapping.nextTrack) {
-                        store.cycleMapping(for: .nextTrack)
-                    }
-                    gestureMapPill("SKIP BACK", mapped: store.gestureMapping.previousTrack) {
-                        store.cycleMapping(for: .previousTrack)
-                    }
-                    gestureMapPill("PLAY / PAUSE", mapped: store.gestureMapping.playPause) {
-                        store.cycleMapping(for: .playPause)
-                    }
-                }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(store.isCalibratingTap ? p.success : p.border, lineWidth: 1))
-
-            // Sweet-Spot Timing Controls
-            VStack(alignment: .leading, spacing: 8) {
-                Text("TIMING")
-                    .font(NothingType.label(9, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(p.textSecondary)
-
-                HStack(spacing: 6) {
-                    Text("APPROVE WITHIN")
-                        .font(NothingType.label(8))
-                        .foregroundStyle(p.textSecondary)
-                        .frame(width: 112, alignment: .leading)
-                    ForEach([15.0, 30.0, 60.0], id: \.self) { sec in
-                        modeSegment("\(Int(sec))S", active: store.approvalWindowSeconds == sec) {
-                            store.approvalWindowSeconds = sec
-                        }
-                    }
-                }
-
-                HStack(spacing: 6) {
-                    Text("STOP LISTENING AFTER")
-                        .font(NothingType.label(8))
-                        .foregroundStyle(p.textSecondary)
-                        .frame(width: 112, alignment: .leading)
-                    ForEach([2.0, 2.5, 3.5], id: \.self) { sec in
-                        modeSegment(String(format: "%.1fS", sec), active: store.voiceSilenceSeconds == sec) {
-                            store.voiceSilenceSeconds = sec
-                        }
-                    }
-                }
-
-                HStack(spacing: 6) {
-                    Text("AWAY AFTER")
-                        .font(NothingType.label(8))
-                        .foregroundStyle(p.textSecondary)
-                        .frame(width: 112, alignment: .leading)
-                    ForEach([2, 5, 10], id: \.self) { mins in
-                        modeSegment("\(mins) MIN", active: store.awayAfterMinutes == mins) {
-                            store.awayAfterMinutes = mins
-                        }
-                    }
-                }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
-
-            // Interactive Local Model Selector (TTS & STT)
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("VOICE MODELS (ON DEVICE)")
-                        .font(NothingType.label(9, weight: .bold))
-                        .tracking(0.8)
-                        .foregroundStyle(p.textSecondary)
-                    Spacer()
-                    Button("RESCAN") { store.refreshSystemDiscovery() }
-                        .font(NothingType.label(9, weight: .bold))
-                        .foregroundStyle(p.interactive)
-                        .buttonStyle(.plain)
-                }
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("TTS VOICE MODEL")
-                        .font(NothingType.label(8))
-                        .foregroundStyle(p.textSecondary)
-                    HStack(spacing: 6) {
-                        ForEach(store.availableTTSModels, id: \.self) { model in
-                            modeSegment(model.uppercased(), active: store.selectedTTSModel == model) {
-                                store.selectedTTSModel = model
-                                store.statusMessage = "[TTS: \(model)]"
-                            }
-                        }
-                    }
-                }
-
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("STT SPEECH MODEL")
-                        .font(NothingType.label(8))
-                        .foregroundStyle(p.textSecondary)
-                    HStack(spacing: 6) {
-                        ForEach(store.availableSTTModels, id: \.self) { model in
-                            modeSegment(model.uppercased(), active: store.selectedSTTModel == model) {
-                                store.selectedSTTModel = model
-                                store.statusMessage = "[STT: \(model)]"
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
-
-            HStack(spacing: 6) {
-                actionPill("EARCON L", filled: false) { store.playTestEarcon(.agentDoneLeft) }
-                actionPill("EARCON R", filled: false) { store.playTestEarcon(.approvalRight) }
-                actionPill("TEST TTS", filled: false) { store.testLocalTTS() }
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("ON-DEVICE VOICE STEER")
-                        .font(NothingType.label(9, weight: .bold))
-                        .foregroundStyle(p.textSecondary)
-                    Spacer()
-                    Button(store.isListeningVoice ? "STOP" : "LISTEN (⌥⇧V)") {
+                    Button {
                         store.toggleVoiceListening()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: store.isListeningVoice ? "waveform" : "mic")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(store.isListeningVoice ? "STOP" : "LISTEN (⌥⇧V)")
+                                .font(NothingType.label(9, weight: .bold))
+                                .tracking(0.8)
+                        }
+                        .foregroundStyle(store.isListeningVoice ? Color.white : p.black)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(store.isListeningVoice ? p.accent : p.textDisplay))
                     }
-                    .font(NothingType.label(9, weight: .bold))
-                    .foregroundStyle(store.isListeningVoice ? p.accent : p.interactive)
                     .buttonStyle(.plain)
                 }
 
                 if store.isListeningVoice || !store.liveTranscript.isEmpty {
-                    Text(store.liveTranscript.isEmpty ? "[LISTENING...]" : "\"\(store.liveTranscript)\"")
-                        .font(NothingType.label(10))
+                    Text(store.liveTranscript.isEmpty ? "[LISTENING…]" : "\(store.liveTranscript)")
+                        .font(NothingType.body(11))
                         .foregroundStyle(store.isListeningVoice ? p.accent : p.textPrimary)
+                        .lineLimit(2)
                 }
 
                 HStack(spacing: 6) {
-                    TextField("Say or type: 'status', 'approve all safe', 'tell Claude...'", text: $voiceCommandInput)
+                    TextField("Say or type: 'status', 'approve all safe', 'tell Claude…'", text: $voiceCommandInput)
                         .textFieldStyle(.plain)
                         .font(NothingType.body(12))
                         .foregroundStyle(p.textPrimary)
-                        .padding(8)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
                         .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
-                    Button("RUN") {
+                    Button {
                         store.handleVoiceTranscript(voiceCommandInput)
                         voiceCommandInput = ""
+                    } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(p.black)
+                            .frame(width: 28, height: 28)
+                            .background(Circle().fill(p.textDisplay))
                     }
-                    .font(NothingType.label(10, weight: .bold))
-                    .foregroundStyle(p.black)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Capsule().fill(p.textDisplay))
                     .buttonStyle(.plain)
+                    .help("Send instruction")
                 }
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("CONNECTED AGENTS")
-                    .font(NothingType.label(9, weight: .bold))
-                    .foregroundStyle(p.textSecondary)
-                Text(store.installedHarnesses.isEmpty ? "Run tools/pilot-setup.sh" : store.installedHarnesses.joined(separator: " • "))
-                    .font(NothingType.label(9))
-                    .foregroundStyle(p.textPrimary)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
+            Rectangle().fill(p.border).frame(height: 1)
 
+            // Group 2: Audio Mode & Essential Switches (Unified Nothing Red #D71921)
             VStack(alignment: .leading, spacing: 8) {
-                Text("COMMAND LINE TOOL")
-                    .font(NothingType.label(9, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(p.textSecondary)
-
-                HStack(spacing: 8) {
-                    actionPill("INSTALL COMMAND LINE TOOL", filled: false) {
-                        store.installCLISymlink()
+                HStack {
+                    Text("ALERTS & AUDIO")
+                        .font(NothingType.label(9, weight: .bold))
+                        .tracking(1.0)
+                        .foregroundStyle(p.textSecondary)
+                    Spacer()
+                    Button {
+                        store.testLocalTTS()
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "speaker.wave.2")
+                                .font(.system(size: 10))
+                            Text("TEST")
+                                .font(NothingType.label(8, weight: .bold))
+                        }
+                        .foregroundStyle(p.textSecondary)
                     }
+                    .buttonStyle(.plain)
+                    .help("Play a quick voice test")
                 }
 
-                if confirmingZshHook {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(store.isZshHookInstalled
-                             ? "Remove the long-command hook from ~/.zshrc? A backup copy is saved first."
-                             : "Add the long-command hook to ~/.zshrc? A backup copy is saved first.")
-                            .font(NothingType.body(11))
-                            .foregroundStyle(p.textPrimary)
-                        HStack(spacing: 12) {
-                            Button(store.isZshHookInstalled ? "YES, REMOVE" : "YES, ADD") {
-                                confirmingZshHook = false
-                                store.toggleZshLongCommandHook(enable: !store.isZshHookInstalled)
-                            }
-                            .font(NothingType.label(9, weight: .bold))
-                            .foregroundStyle(p.accent)
-                            .buttonStyle(.plain)
-
-                            Button("CANCEL") {
-                                confirmingZshHook = false
-                            }
-                            .font(NothingType.label(9, weight: .bold))
-                            .foregroundStyle(p.textSecondary)
-                            .buttonStyle(.plain)
+                HStack(spacing: 6) {
+                    ForEach(EarbudAudioMode.allCases) { mode in
+                        modeSegment(mode.rawValue, active: store.audioMode == mode) {
+                            store.audioMode = mode
                         }
                     }
-                } else {
-                    settingRow(
-                        "NOTIFY WHEN LONG COMMANDS FINISH",
-                        detail: "Adds a zsh hook for commands running 15s or longer",
-                        isOn: Binding(
-                            get: { store.isZshHookInstalled },
-                            set: { _ in confirmingZshHook = true }
-                        )
+                }
+
+                settingRow("ONLY IN EARBUDS", detail: "Stay quiet when buds are in the case", isOn: $store.onlySpeakInEarbuds)
+                settingRow(
+                    "MEETING AWARE",
+                    detail: "Auto-quiet spoken alerts during calendar meetings",
+                    isOn: Binding(
+                        get: { store.meetingConfig.enabled },
+                        set: { store.setMeetingAware($0) }
                     )
-                }
-
-                if let msg = store.cliInstallMessage {
-                    Text(msg)
-                        .font(NothingType.label(9))
-                        .foregroundStyle(p.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                )
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
 
+            // Group 3: Earbud Gestures + Full Audio Settings Link
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("DEVELOPER · WEAR CAPTURE")
+                    Text("EARBUD GESTURES")
                         .font(NothingType.label(9, weight: .bold))
-                        .tracking(0.8)
+                        .tracking(1.0)
                         .foregroundStyle(p.textSecondary)
                     Spacer()
-                    Button(store.isCapturingWearFrames ? "STOP CAPTURE" : "START 3-RUN CAPTURE") {
-                        if store.isCapturingWearFrames {
-                            store.stopWearCapture()
+                    Button {
+                        if let openWindow = store.onOpenSettingsWindowRequested {
+                            openWindow()
                         } else {
-                            _ = store.startWearCapture()
+                            store.activeScreen = .settings
                         }
-                    }
-                    .font(NothingType.label(9, weight: .bold))
-                    .foregroundStyle(store.isCapturingWearFrames ? p.accent : p.interactive)
-                    .buttonStyle(.plain)
-                }
-
-                Text("Listen-only RFCOMM frame recorder (never sends commands; 0600, max 5 MB, auto-stops in 10m).")
-                    .font(NothingType.label(9))
-                    .foregroundStyle(p.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if store.isCapturingWearFrames {
-                    HStack(spacing: 6) {
-                        actionPill("BOTH IN", filled: false) { store.recordWearMarker("both_in") }
-                        actionPill("LEFT OUT", filled: false) { store.recordWearMarker("left_out") }
-                        actionPill("RIGHT OUT", filled: false) { store.recordWearMarker("right_out") }
-                        actionPill("BOTH OUT", filled: false) { store.recordWearMarker("both_out") }
-                    }
-                    HStack(spacing: 6) {
-                        actionPill("DIAL TURN", filled: false) { store.recordWearMarker("dial_turn") }
-                        actionPill("DIAL PRESS", filled: false) { store.recordWearMarker("dial_press") }
-                        actionPill("EXPORT .NPCAP", filled: false) { store.exportSanitizedCapture() }
-                    }
-                    Text("Markers recorded: \(store.wearCaptureMarkerCount)")
-                        .font(NothingType.label(9))
-                        .foregroundStyle(p.success)
-                }
-
-                if let summary = store.wearCaptureSummary {
-                    Text(summary)
-                        .font(NothingType.label(9))
-                        .foregroundStyle(p.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
-
-            VoiceExtrasSectionsView(store: store, p: p)
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("HEALTH CHECK")
-                        .font(NothingType.label(9, weight: .bold))
-                        .tracking(0.8)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 11))
+                            Text("ALL AUDIO SETTINGS")
+                                .font(NothingType.label(8, weight: .bold))
+                                .tracking(0.6)
+                        }
                         .foregroundStyle(p.textSecondary)
-                    Spacer()
-                    Button(showHealthChecks ? "REFRESH" : "CHECK EVERYTHING") {
-                        showHealthChecks = true
-                        store.refreshHealthChecks()
                     }
-                    .font(NothingType.label(9, weight: .bold))
-                    .foregroundStyle(p.interactive)
                     .buttonStyle(.plain)
                 }
 
-                if showHealthChecks {
-                    ForEach(store.healthChecks) { check in
-                        healthCheckRow(check)
+                HStack(spacing: 6) {
+                    gestureMapPill("NEXT", mapped: store.gestureMapping.nextTrack) {
+                        store.cycleMapping(for: .nextTrack)
+                    }
+                    gestureMapPill("PREV", mapped: store.gestureMapping.previousTrack) {
+                        store.cycleMapping(for: .previousTrack)
+                    }
+                    gestureMapPill("PLAY", mapped: store.gestureMapping.playPause) {
+                        store.cycleMapping(for: .playPause)
                     }
                 }
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
         }
     }
 
@@ -2383,9 +2096,9 @@ public struct NotchCockpitView: View {
     private func iconButton(systemName: String, tint: Color, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 12, weight: .regular))
+                .font(.system(size: 14, weight: .regular))
                 .foregroundStyle(tint)
-                .frame(width: 22, height: 22)
+                .frame(width: 26, height: 26)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

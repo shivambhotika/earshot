@@ -540,23 +540,36 @@ private struct WelcomeSetupView: View {
         let detectedUnconnected = tools.filter { detectedTools.contains($0.id) && store.installedAgentStatuses[$0.id] != true }
 
         return HStack(spacing: 12) {
-            Button("Settings") {
+            Button {
                 onOpenSettings()
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(p.textSecondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
             }
-            .font(NothingType.body(12))
-            .foregroundStyle(p.textSecondary)
             .buttonStyle(.plain)
+            .help("Settings (⌘,)")
 
             Spacer()
 
             if step > 0 {
-                Button("Back") { step -= 1 }
-                    .font(NothingType.body(12))
+                Button {
+                    step -= 1
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text("Back")
+                            .font(NothingType.body(12))
+                    }
                     .foregroundStyle(p.textPrimary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
-                    .buttonStyle(.plain)
+                }
+                .buttonStyle(.plain)
             }
 
             if step == 0 && !detectedUnconnected.isEmpty {

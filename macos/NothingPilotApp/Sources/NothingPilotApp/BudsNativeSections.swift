@@ -323,28 +323,43 @@ struct BudsNativeSectionsView: View {
                     .tracking(0.8)
                     .foregroundStyle(p.textSecondary)
                 Spacer()
-                smallPill(store.autoANCConfig.enabled ? "ON" : "OFF") {
-                    store.autoANCConfig.enabled.toggle()
-                }
-            }
-
-            HStack(spacing: 6) {
-                Text("FOCUS")
-                    .font(NothingType.label(8, weight: .bold))
-                    .foregroundStyle(p.textSecondary)
-                if store.focusRemainingMinutes > 0 {
-                    smallPill("END FOCUS (\(store.focusRemainingMinutes)M)") { store.stopFocusSession() }
+                if store.deviceState.isConnected {
+                    Toggle("", isOn: Binding(
+                        get: { store.autoANCConfig.enabled },
+                        set: { store.autoANCConfig.enabled = $0 }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(NothingToggleStyle(palette: p))
                 } else {
-                    ForEach([25, 50, 90], id: \.self) { m in
-                        smallPill("\(m)M") { store.startFocusSession(minutes: m) }
-                    }
+                    Text("BUDS OFF")
+                        .font(NothingType.label(8, weight: .bold))
+                        .foregroundStyle(p.textDisabled)
                 }
-                Spacer()
             }
 
-            if store.autoANCConfig.enabled {
-                Text("Meeting → \(store.autoANCConfig.meetingMode.rawValue) · Focus → \(store.autoANCConfig.focusMode.rawValue) · Long run → \(store.autoANCConfig.longRunMode.rawValue)")
-                    .font(NothingType.label(8))
+            if store.deviceState.isConnected {
+                HStack(spacing: 6) {
+                    Text("FOCUS")
+                        .font(NothingType.label(8, weight: .bold))
+                        .foregroundStyle(p.textSecondary)
+                    if store.focusRemainingMinutes > 0 {
+                        smallPill("END FOCUS (\(store.focusRemainingMinutes)M)") { store.stopFocusSession() }
+                    } else {
+                        ForEach([25, 50, 90], id: \.self) { m in
+                            smallPill("\(m)M") { store.startFocusSession(minutes: m) }
+                        }
+                    }
+                    Spacer()
+                }
+
+                if store.autoANCConfig.enabled {
+                    Text("Meeting → \(store.autoANCConfig.meetingMode.rawValue) · Focus → \(store.autoANCConfig.focusMode.rawValue) · Long run → \(store.autoANCConfig.longRunMode.rawValue)")
+                        .font(NothingType.label(8))
+                        .foregroundStyle(p.textDisabled)
+                }
+            } else {
+                Text("Connect Nothing or CMF earbuds to enable Auto Noise Control.")
+                    .font(NothingType.body(11))
                     .foregroundStyle(p.textDisabled)
             }
         }

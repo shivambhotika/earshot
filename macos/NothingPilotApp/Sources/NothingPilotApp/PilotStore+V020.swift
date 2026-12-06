@@ -917,13 +917,13 @@ extension PilotStore {
     }
 
     public var shouldShowWhatsNew10: Bool {
-        let dismissed = UserDefaults.standard.bool(forKey: "np_whats_new_1_0_dismissed")
-        if dismissed { return false }
+        if whatsNew10Dismissed { return false }
         let prev = UserDefaults.standard.string(forKey: "np_last_seen_version") ?? ""
         return prev.hasPrefix("0.") || FileManager.default.fileExists(atPath: PilotSecretStore.appSupportDir.appendingPathComponent("pairing.json").path)
     }
 
     public func dismissWhatsNew10() {
+        whatsNew10Dismissed = true
         UserDefaults.standard.set(true, forKey: "np_whats_new_1_0_dismissed")
         UserDefaults.standard.set(Brand.version, forKey: "np_last_seen_version")
     }

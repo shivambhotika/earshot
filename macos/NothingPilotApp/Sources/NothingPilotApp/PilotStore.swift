@@ -200,6 +200,9 @@ public final class PilotStore {
     public var onboardingDismissed: Bool = UserDefaults.standard.bool(forKey: "np_onboarding_dismissed") {
         didSet { UserDefaults.standard.set(onboardingDismissed, forKey: "np_onboarding_dismissed") }
     }
+    public var whatsNew10Dismissed: Bool = UserDefaults.standard.bool(forKey: "np_whats_new_1_0_dismissed") {
+        didSet { UserDefaults.standard.set(whatsNew10Dismissed, forKey: "np_whats_new_1_0_dismissed") }
+    }
     public var standardBTHeadphones: StandardBluetoothHeadphoneInfo? = nil
     public var tailscaleServeActive: Bool = false
     public var tailscaleServeMessage: String? = nil
