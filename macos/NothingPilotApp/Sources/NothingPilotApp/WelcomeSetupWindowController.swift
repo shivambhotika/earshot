@@ -232,7 +232,7 @@ private struct WelcomeSetupView: View {
         }
         .onChange(of: showQRInline) { _, show in
             if show {
-                store.openPairingView()
+                store.openPairingView(showInNotch: false)
                 onSharingProtectionChanged(true)
             } else {
                 store.closePairingView()

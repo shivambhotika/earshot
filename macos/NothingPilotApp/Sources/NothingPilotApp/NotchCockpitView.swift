@@ -158,17 +158,30 @@ public struct NotchCockpitView: View {
                                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
                             }
                             if let upd = store.availableUpdate {
-                                HStack(spacing: 8) {
-                                    Text("UPDATE \(upd.version) AVAILABLE")
+                                HStack(spacing: 6) {
+                                    Text("UPDATE v\(upd.version) READY")
                                         .font(NothingType.label(9, weight: .bold))
                                         .tracking(0.8)
-                                        .foregroundStyle(p.accent)
+                                        .foregroundStyle(p.textDisplay)
                                     Spacer()
-                                    Button("VIEW") {
-                                        store.activeScreen = .settings
+                                    Button("UPDATE NOW") {
+                                        store.installAvailableUpdate()
                                     }
                                     .font(NothingType.label(9, weight: .bold))
-                                    .foregroundStyle(p.textDisplay)
+                                    .foregroundStyle(p.black)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 3)
+                                    .background(Capsule().fill(p.textDisplay))
+                                    .buttonStyle(.plain)
+                                    Button("VIEW") {
+                                        if let openWindow = store.onOpenSettingsWindowRequested {
+                                            openWindow()
+                                        } else {
+                                            store.activeScreen = .settings
+                                        }
+                                    }
+                                    .font(NothingType.label(9, weight: .bold))
+                                    .foregroundStyle(p.textSecondary)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 3)
                                     .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
@@ -176,7 +189,7 @@ public struct NotchCockpitView: View {
                                 }
                                 .padding(8)
                                 .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.accent, lineWidth: 1))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
                             }
                             if let chip = store.autoANCChipText {
                                 HStack(spacing: 6) {

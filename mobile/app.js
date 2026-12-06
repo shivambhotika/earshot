@@ -1246,14 +1246,19 @@ function initIOSSafariInstallHint() {
   if (!isIOS || isStandalone || !isThirdPartyIOS) return;
 
   banner.hidden = false;
+  const cleanUrl = `${location.origin}/mobile/`;
+  const safariLink = document.getElementById("openInSafariLink");
+  if (safariLink) {
+    const scheme = location.protocol === "https:" ? "x-safari-https://" : "x-safari-http://";
+    safariLink.href = `${scheme}${location.host}/mobile/`;
+  }
   const copyBtn = document.getElementById("copySafariUrlBtn");
   const dismissBtn = document.getElementById("dismissSafariBannerBtn");
   if (copyBtn) {
     copyBtn.addEventListener("click", () => {
-      const cleanUrl = `${location.origin}/mobile/`;
       navigator.clipboard?.writeText(cleanUrl).then(() => {
         copyBtn.textContent = "COPIED";
-        setTimeout(() => { copyBtn.textContent = "COPY LINK"; }, 1800);
+        setTimeout(() => { copyBtn.textContent = "COPY"; }, 1800);
       });
     });
   }

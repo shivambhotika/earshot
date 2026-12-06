@@ -677,6 +677,7 @@ public final class PilotStore {
                 }
             }
         }
+        presenceTimer?.tolerance = 2.0
         agentServer.setPresence(presenceState)
         media.onBeforeSystemMediaKey = { [weak self] in
             self?.suppressPinchUntil = Date().addingTimeInterval(0.35)
@@ -1059,12 +1060,14 @@ public final class PilotStore {
         statusMessage = "[SENT TO PHONE (E2EE)]"
     }
 
-    public func openPairingView() {
+    public func openPairingView(showInNotch: Bool = true) {
         refreshLANAddress()
         pairingStatusOverride = nil
-        activeScreen = .pairing
         regenerateOneTimePairingCode()
-        onAutoExpandRequested?()
+        if showInNotch {
+            activeScreen = .pairing
+            onAutoExpandRequested?()
+        }
     }
 
     public func regenerateOneTimePairingCode() {
