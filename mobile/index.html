@@ -71,10 +71,13 @@
           <span class="label">ADD TO HOME SCREEN (SAFARI)</span>
           <button class="pill-btn" id="dismissSafariBannerBtn" type="button" aria-label="Dismiss">×</button>
         </div>
-        <p class="safari-handoff-copy">This browser can't save Home Screen apps on iPhone. Tap below to transfer your paired session straight into Safari — no QR re-scan needed.</p>
+        <p class="safari-handoff-copy" id="safariHandoffCopy">This browser can't save Home Screen apps on iPhone. Generate a one-time transfer link, paste it in Safari, then tap Share → Add to Home Screen.</p>
+        <div id="safariLinkBox" hidden>
+          <input class="steer-input" id="safariHandoffInput" readonly aria-label="Safari transfer link" />
+        </div>
         <div class="btn-row">
-          <button class="btn primary" id="openInSafariBtn" type="button">OPEN IN SAFARI</button>
-          <button class="btn" id="copySafariUrlBtn" type="button">COPY SAFARI LINK</button>
+          <button class="btn primary" id="openInSafariBtn" type="button">GET SAFARI LINK</button>
+          <button class="btn" id="copySafariUrlBtn" type="button" hidden>COPY LINK</button>
         </div>
       </section>
 

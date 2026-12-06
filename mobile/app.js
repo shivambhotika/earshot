@@ -1253,6 +1253,26 @@ async function mintSafariHandoffLink() {
   return { httpUrl, safariUrl };
 }
 
+function copyTextSyncFallback(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).catch(() => {});
+    return true;
+  }
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.focus();
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch {}
+  document.body.removeChild(ta);
+  return ok;
+}
+
 function initIOSSafariInstallHint() {
   const banner = document.getElementById("iosSafariBanner");
   if (!banner) return;
@@ -1267,33 +1287,43 @@ function initIOSSafariInstallHint() {
   banner.hidden = false;
   const openBtn = document.getElementById("openInSafariBtn");
   const copyBtn = document.getElementById("copySafariUrlBtn");
+  const linkBox = document.getElementById("safariLinkBox");
+  const linkInput = document.getElementById("safariHandoffInput");
+  const copyEl = document.getElementById("safariHandoffCopy");
   const dismissBtn = document.getElementById("dismissSafariBannerBtn");
+  let latestHttpUrl = "";
 
   if (openBtn) {
     openBtn.addEventListener("click", async () => {
-      openBtn.textContent = "TRANSFERRING…";
+      openBtn.textContent = "CREATING…";
       try {
-        const { safariUrl } = await mintSafariHandoffLink();
-        window.location.href = safariUrl;
-        setTimeout(() => { openBtn.textContent = "OPEN IN SAFARI"; }, 2000);
+        const { httpUrl, safariUrl } = await mintSafariHandoffLink();
+        latestHttpUrl = httpUrl;
+        if (linkInput) linkInput.value = httpUrl;
+        if (linkBox) linkBox.hidden = false;
+        if (copyBtn) copyBtn.hidden = false;
+        if (copyEl) copyEl.textContent = "Link ready (auto-pairs Safari in 1 step). Tap COPY LINK, then paste into Safari:";
+        openBtn.textContent = "NEW LINK";
+        if (location.protocol === "https:") {
+          window.location.href = safariUrl;
+        }
       } catch {
         openBtn.textContent = "RETRY";
-        setTimeout(() => { openBtn.textContent = "OPEN IN SAFARI"; }, 1800);
+        setTimeout(() => { openBtn.textContent = "GET SAFARI LINK"; }, 1800);
       }
     });
   }
   if (copyBtn) {
-    copyBtn.addEventListener("click", async () => {
-      copyBtn.textContent = "CREATING LINK…";
-      try {
-        const { httpUrl } = await mintSafariHandoffLink();
-        await navigator.clipboard?.writeText(httpUrl);
-        copyBtn.textContent = "COPIED — PASTE IN SAFARI";
-        setTimeout(() => { copyBtn.textContent = "COPY SAFARI LINK"; }, 2500);
-      } catch {
-        copyBtn.textContent = "FAILED — RETRY";
-        setTimeout(() => { copyBtn.textContent = "COPY SAFARI LINK"; }, 1800);
+    copyBtn.addEventListener("click", () => {
+      if (!latestHttpUrl) return;
+      const ok = copyTextSyncFallback(latestHttpUrl);
+      if (linkInput) {
+        linkInput.focus();
+        linkInput.select();
+        linkInput.setSelectionRange(0, latestHttpUrl.length);
       }
+      copyBtn.textContent = ok ? "COPIED — PASTE IN SAFARI" : "SELECTED — TAP COPY";
+      setTimeout(() => { copyBtn.textContent = "COPY LINK"; }, 2500);
     });
   }
   if (dismissBtn) {
