@@ -2,6 +2,12 @@
 
 All notable changes to Earshot (formerly Nothing Pilot) are documented here.
 
+## v1.1.1 — Instant iPhone Pairing, 1-Tap Safari Handoff & Deadlock Fix (2026-12-06)
+
+- **Instant iPhone QR pairing & Brave → Safari handoff:** Fixed per-device HMAC auth for v3 QR-paired web clients (eliminating the false "unpaired" 401/426 loop), added instant `0x16` TLS-reject on the plain-HTTP LAN port (eliminating Brave/Safari's 3–6s HTTPS-First timeout), and added authenticated 1-tap `POST /v1/pair/handoff` (`OPEN IN SAFARI` / `COPY SAFARI LINK`) so non-Safari iOS browsers transfer straight into Safari for Add-to-Home-Screen without re-scanning.
+- **Deadlock & responsiveness fix:** Eliminated all `DispatchQueue.main.sync` calls in `AgentBridgeServer` providers using a lock-protected `BridgeReadCache` and async paired-device refresh, plus timer coalescing (`tolerance = 2.0s`) for minimal idle battery impact.
+- **Notch & Setup polish:** Prevented the Notch from popping open a duplicate QR/Allow banner while the Welcome Setup window is visible, wired the Notch gear icon directly to the standalone Settings window, and added a 1-click `UPDATE NOW` pill to the Notch update banner.
+
 ## v1.1.0 — Calm Setup, Compact Settings, Local LAN HTTPS & macOS Unlocks (2026-12-06)
 
 - **Dedicated Welcome & Setup Window (`520×440`) & Compact Settings (`500×460`):** Replaced hidden first-run notch onboarding with a calm, centered Nothing-styled 3-step Setup window (auto-detects your installed coding tools → 5-second live prompt demo → optional phone QR + Launch at Login) and a standalone Settings window (`⌘,`) with progressive disclosure. Fixed the vanishing notch on system permission dialogs and double-click reopen.
