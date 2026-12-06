@@ -12,6 +12,18 @@ public struct SessionInboxItem: Identifiable, Codable, Equatable, Sendable {
     public let createdAt: Date
     public let expiresAt: Date
 
+    /// Part B3.4: Cap phone inbox messages at 2,000 characters and wrap clearly so agents never treat them as approvals.
+    public static let maxTextLength = 2000
+
+    public static func formatForAgentTurn(_ raw: String, from: String = "phone") -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let capped = String(trimmed.prefix(maxTextLength))
+        if from == "phone" || from == "mobile" {
+            return "[Message from your phone via \(Brand.appName)]: \(capped)"
+        }
+        return capped
+    }
+
     public init(
         id: String = UUID().uuidString,
         sessionID: String = "*",
@@ -24,7 +36,7 @@ public struct SessionInboxItem: Identifiable, Codable, Equatable, Sendable {
         self.id = id
         self.sessionID = sessionID.isEmpty ? "*" : sessionID
         self.repoName = repoName
-        self.text = String(text.prefix(4096))
+        self.text = Self.formatForAgentTurn(text, from: from)
         self.from = from
         self.createdAt = now
         self.expiresAt = now.addingTimeInterval(ttlSeconds)

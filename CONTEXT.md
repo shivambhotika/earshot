@@ -269,6 +269,10 @@
 - **Screen-Capture Protection & CLI (`NotchWindowController.swift`, `PilotStore.swift`, `NotchCockpitView.swift`, `PilotCLI.swift`):** Set `panel.sharingType = .none` whenever the pairing QR is visible, invalidate the token on sheet close/notch collapse/screen lock (`com.apple.screenIsLocked`), show a live 2:00 countdown + `NEW CODE`, and updated `earshot pair` to mint tokens via `POST /v1/pair/token` without ever printing the token as text.
 - **Cross-Platform Clients & Vectors (`PairingClaimV3.java`, `MainActivity.java`, `mobile/pair-v3.js`, `mobile/app.js`, `docs/test-vectors/pair-claim-v3.json`):** Implemented pure RFC 7748 X25519 + HKDF-SHA256 + AES-256-GCM in Swift, Java, and JS (works over plain LAN HTTP without WebCrypto), verified all three against shared vectors, rejected `#key=` links with `"This pairing link is from an older version. Scan the new code on your Mac."`, and kept already-paired phones working.
 
+### D-050: Earshot 1.0 Parts B2 & B3 — Mac Keychain Secrets & Security Review Fixes (2026-12-06)
+- **Mac Keychain Storage (`PairingKeychainStore.swift`, `PresenceAndPairing.swift`):** Stored base pairing key and per-device keys as local-only macOS Keychain generic-password items (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`, `kSecAttrSynchronizable = false`, service `com.nothingpilot.app.pairing`). Idempotent migration writes to Keychain, verifies readback, and only then strips inline secrets from `pairing.json` / `paired-devices.json`; failed writes leave the file intact, failed reads fall back to file or prompt re-pair without crashing. Kept `agent-token` and `shortcut-token` as `0600` files.
+- **Review Fixes (B3):** Added plain-HTTP Safe-only warning + `"RESET SHORTCUT TOKEN"` for Shortcuts (`PilotSettingsView.swift`), wrapped phone `/v1/inbox` messages with `[Message from your phone via Earshot]: …` and capped at 2,000 chars (`WebPushAndInbox.swift`), added v2 zero-plaintext and Keychain migration/failure unit tests (`AgentBridgeTests` 31/31 passing), and removed unused `tools/download-models.sh`.
+
 ---
 
 ## Open Items / Blockers

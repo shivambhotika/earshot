@@ -772,7 +772,7 @@ final class AgentBridgeTests: XCTestCase {
         _ = inbox.enqueue(sessionID: "sess-other", repoName: "other-repo", text: "Deploy staging", from: "mac", now: now)
 
         let popped = inbox.popMatching(sessionID: "sess-1", repoName: "nothing-pilot", now: now.addingTimeInterval(10))
-        XCTAssertEqual(popped.map(\.text), ["Run unit tests next", "Check lint"])
+        XCTAssertEqual(popped.map(\.text), ["[Message from your phone via \(Brand.appName)]: Run unit tests next", "Check lint"])
         XCTAssertEqual(inbox.pendingItems(now: now.addingTimeInterval(10)).map(\.text), ["Deploy staging"])
 
         // Expired after 60m TTL
@@ -926,5 +926,83 @@ final class AgentBridgeTests: XCTestCase {
                 .appendingPathComponent("docs/test-vectors/pair-claim-v3.json")
             try? vecData.write(to: repoVecURL)
         }
+    }
+
+    func testB2KeychainMigrationIdempotentFailureFallbackAndNoLeak() throws {
+        final class MockKeychainBackend: KeychainBackend, @unchecked Sendable {
+            var store: [String: String] = [:]
+            var failWrites = false
+            var failReads = false
+            func writeSecret(_ value: String, service: String, account: String) throws {
+                if failWrites { throw KeychainStoreError.osStatus(-25293) }
+                store["\(service)::\(account)"] = value
+            }
+            func readSecret(service: String, account: String) throws -> String? {
+                if failReads { throw KeychainStoreError.osStatus(-25293) }
+                return store["\(service)::\(account)"]
+            }
+            func deleteSecret(service: String, account: String) throws {
+                store.removeValue(forKey: "\(service)::\(account)")
+            }
+        }
+
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("earshot-b2-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let pairingURL = tmpDir.appendingPathComponent("pairing.json")
+        let initial = PairingCredentials(deviceID: "mac-b2-test", localHost: "192.168.1.9", port: 47321)
+        try JSONEncoder().encode(initial).write(to: pairingURL)
+
+        // 1. Failed Keychain write MUST leave the old file intact and readable
+        let failingKC = MockKeychainBackend()
+        failingKC.failWrites = true
+        let failResult = PairingKeychainStore.migratePairingFileIfNeeded(fileURL: pairingURL, backend: failingKC)
+        if case .failedLeaveFileIntact = failResult {} else {
+            XCTFail("Expected .failedLeaveFileIntact, got \(failResult)")
+        }
+        let stillLoaded = PairingKeychainStore.loadBasePairingKey(fileURL: pairingURL, backend: failingKC)
+        XCTAssertEqual(stillLoaded.key, initial.symmetricKeyBase64)
+        XCTAssertFalse(stillLoaded.needsRepair)
+
+        // 2. Successful migration writes to Keychain, verifies readback, and strips secret from pairing.json
+        let goodKC = MockKeychainBackend()
+        XCTAssertEqual(PairingKeychainStore.migratePairingFileIfNeeded(fileURL: pairingURL, backend: goodKC), .migrated)
+        let rawOnDisk = try String(contentsOf: pairingURL, encoding: .utf8)
+        XCTAssertFalse(rawOnDisk.contains(initial.symmetricKeyBase64), "pairing.json must not contain secret after migration")
+        XCTAssertTrue(rawOnDisk.contains("mac-b2-test"), "non-secret metadata must remain")
+
+        // 3. Migration is idempotent
+        XCTAssertEqual(PairingKeychainStore.migratePairingFileIfNeeded(fileURL: pairingURL, backend: goodKC), .alreadyMigrated)
+        let loadedFromKC = PairingKeychainStore.loadBasePairingKey(fileURL: pairingURL, backend: goodKC)
+        XCTAssertEqual(loadedFromKC.key, initial.symmetricKeyBase64)
+        XCTAssertFalse(loadedFromKC.needsRepair)
+
+        // 4. Failed Keychain read after migration does not crash and signals needsRepair = true
+        goodKC.failReads = true
+        let afterCertChange = PairingKeychainStore.loadBasePairingKey(fileURL: pairingURL, backend: goodKC)
+        XCTAssertNil(afterCertChange.key)
+        XCTAssertTrue(afterCertChange.needsRepair)
+    }
+
+    func testB3InboxWrapCapAndV2ZeroPlaintext() throws {
+        // B3.4: Phone inbox messages are wrapped with [Message from your phone via Earshot]: and capped at 2,000 chars
+        let longMsg = String(repeating: "a", count: 2500)
+        let store = SessionInboxStore()
+        let item = store.enqueue(sessionID: "s1", repoName: "demo", text: longMsg, from: "phone")
+        XCTAssertNotNil(item)
+        XCTAssertTrue(item!.text.hasPrefix("[Message from your phone via \(Brand.appName)]: "))
+        let bodyOnly = item!.text.replacingOccurrences(of: "[Message from your phone via \(Brand.appName)]: ", with: "")
+        XCTAssertEqual(bodyOnly.count, 2000)
+
+        // B3.3: v2 encrypted payload never contains plaintext substrings
+        let key = PairingCredentials().symmetricKeyBase64
+        let keys = BridgeKeySchedule(masterKeyBase64: key)
+        let secretBody = Data("{\"approval\":\"run tests\",\"token\":\"super-secret-body\"}".utf8)
+        let encString = try BridgeV2Crypto.encryptBase64(secretBody, schedule: keys)
+        XCTAssertFalse(encString.contains("super-secret-body"))
+        XCTAssertFalse(encString.contains("run tests"))
+        let decrypted = try BridgeV2Crypto.decryptBase64(encString, schedule: keys)
+        XCTAssertEqual(decrypted, secretBody)
     }
 }

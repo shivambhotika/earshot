@@ -177,6 +177,12 @@ public struct PilotSettingsView: View {
                     .foregroundStyle(p.textSecondary)
             }
 
+            if !store.tailscaleServeActive {
+                Text("This token is sent unencrypted on your Wi-Fi; it can only approve safe steps.")
+                    .font(NothingType.label(8))
+                    .foregroundStyle(p.textSecondary)
+            }
+
             HStack(spacing: 8) {
                 Button("COPY iOS SHORTCUT ACTION") { store.copyShortcutApproveSafeCommand() }
                     .font(NothingType.label(8, weight: .bold))
@@ -186,7 +192,7 @@ public struct PilotSettingsView: View {
                     .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                     .buttonStyle(.plain)
 
-                Button("ROTATE TOKEN") { store.rotateShortcutToken() }
+                Button("RESET SHORTCUT TOKEN") { store.rotateShortcutToken() }
                     .font(NothingType.label(8, weight: .bold))
                     .foregroundStyle(p.textSecondary)
                     .buttonStyle(.plain)

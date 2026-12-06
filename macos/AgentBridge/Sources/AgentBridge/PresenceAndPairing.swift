@@ -165,44 +165,89 @@ public enum PilotSecretStore {
         return token
     }
 
-    /// Loads or creates persistent pairing credentials (stable QR code across launches, refreshed LAN IP).
-    public static func loadOrCreatePairing(port: UInt16 = 47321) -> PairingCredentials {
+    /// Last Keychain migration warning (non-nil if migration failed and the file copy was left intact).
+    public nonisolated(unsafe) static var lastKeychainMigrationWarning: String? = nil
+
+    /// Loads or creates persistent pairing credentials (Keychain-backed with safe file fallback, refreshed LAN IP).
+    public static func loadOrCreatePairing(
+        port: UInt16 = 47321,
+        keychainBackend: KeychainBackend = SecurityKeychainBackend()
+    ) -> PairingCredentials {
         let fm = FileManager.default
         try? fm.createDirectory(at: appSupportDir, withIntermediateDirectories: true)
         let currentIP = NetworkAddressHelper.localWiFiIPv4() ?? ProcessInfo.processInfo.hostName
 
-        if let data = try? Data(contentsOf: pairingFileURL),
-           let saved = try? JSONDecoder().decode(PairingCredentials.self, from: data),
-           saved.symmetricKeyBase64.count >= 32 {
-            // Keep stable deviceID & key, refresh current Wi-Fi IP
+        // Idempotently migrate any inline file secret into Keychain (leaves file untouched on failure).
+        let migration = PairingKeychainStore.migratePairingFileIfNeeded(fileURL: pairingFileURL, backend: keychainBackend)
+        if case .failedLeaveFileIntact(let msg) = migration {
+            lastKeychainMigrationWarning = msg
+        } else {
+            lastKeychainMigrationWarning = nil
+        }
+
+        let loaded = PairingKeychainStore.loadBasePairingKey(fileURL: pairingFileURL, backend: keychainBackend)
+        if let key = loaded.key,
+           let data = try? Data(contentsOf: pairingFileURL),
+           let saved = try? JSONDecoder().decode(PairingCredentials.self, from: data) {
             return PairingCredentials(
                 deviceID: saved.deviceID,
-                symmetricKeyBase64: saved.symmetricKeyBase64,
+                symmetricKeyBase64: key,
                 localHost: currentIP,
                 port: port,
                 relayURL: saved.relayURL
             )
         }
+        if let key = loaded.key {
+            return PairingCredentials(symmetricKeyBase64: key, localHost: currentIP, port: port)
+        }
 
         let fresh = PairingCredentials(localHost: currentIP, port: port)
-        if let encoded = try? JSONEncoder().encode(fresh) {
-            try? encoded.write(to: pairingFileURL, options: .atomic)
-            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: pairingFileURL.path)
-        }
+        persistPairing(fresh, keychainBackend: keychainBackend)
         return fresh
     }
 
-    /// Rotates the pairing key + deviceID, persists `0600` `pairing.json`, and returns the new credentials.
-    public static func rotatePairing(port: UInt16 = 47321) -> PairingCredentials {
+    /// Rotates the pairing key + deviceID, stores key in Keychain (with safe file fallback), and returns new credentials.
+    public static func rotatePairing(
+        port: UInt16 = 47321,
+        keychainBackend: KeychainBackend = SecurityKeychainBackend()
+    ) -> PairingCredentials {
         let fm = FileManager.default
         try? fm.createDirectory(at: appSupportDir, withIntermediateDirectories: true)
         let currentIP = NetworkAddressHelper.localWiFiIPv4() ?? ProcessInfo.processInfo.hostName
         let fresh = PairingCredentials(localHost: currentIP, port: port)
-        if let encoded = try? JSONEncoder().encode(fresh) {
-            try? encoded.write(to: pairingFileURL, options: .atomic)
-            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: pairingFileURL.path)
-        }
+        persistPairing(fresh, keychainBackend: keychainBackend)
         return fresh
+    }
+
+    private static func persistPairing(_ creds: PairingCredentials, keychainBackend: KeychainBackend) {
+        let fm = FileManager.default
+        do {
+            try PairingKeychainStore.writeAndVerify(
+                creds.symmetricKeyBase64,
+                account: PairingKeychainStore.baseKeyAccount,
+                backend: keychainBackend
+            )
+            // Write metadata-only pairing.json (no secret on disk)
+            let meta = PairingCredentials(
+                deviceID: creds.deviceID,
+                symmetricKeyBase64: "",
+                localHost: creds.localHost,
+                port: creds.port,
+                relayURL: creds.relayURL
+            )
+            if let encoded = try? JSONEncoder().encode(meta) {
+                try? encoded.write(to: pairingFileURL, options: .atomic)
+                try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: pairingFileURL.path)
+            }
+            lastKeychainMigrationWarning = nil
+        } catch {
+            // Safe fallback: write 0600 file so pairing still works even if Keychain is unavailable.
+            lastKeychainMigrationWarning = "Could not save pairing key to Keychain. Click Fix to retry."
+            if let encoded = try? JSONEncoder().encode(creds) {
+                try? encoded.write(to: pairingFileURL, options: .atomic)
+                try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: pairingFileURL.path)
+            }
+        }
     }
 }
 
