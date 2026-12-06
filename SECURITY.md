@@ -8,7 +8,7 @@ For the full plain-English architecture, encryption details, storage model, risk
 
 Please **do not** open a public GitHub issue for security vulnerabilities.
 
-Instead, report vulnerabilities privately via **[GitHub Private Vulnerability Reporting](https://github.com/shivambhotika/nothing-pilot/security/advisories/new)**.
+Instead, report vulnerabilities privately via **[GitHub Private Vulnerability Reporting](https://github.com/shivambhotika/earshot/security/advisories/new)**.
 
 Please include:
 - A clear description of the issue and potential impact

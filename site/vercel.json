@@ -5,8 +5,8 @@
     { "source": "/install", "destination": "/install.sh" }
   ],
   "redirects": [
-    { "source": "/download", "destination": "https://github.com/shivambhotika/nothing-pilot/releases/latest", "permanent": false },
-    { "source": "/github", "destination": "https://github.com/shivambhotika/nothing-pilot", "permanent": false }
+    { "source": "/download", "destination": "https://github.com/shivambhotika/earshot/releases/latest", "permanent": false },
+    { "source": "/github", "destination": "https://github.com/shivambhotika/earshot", "permanent": false }
   ],
   "headers": [
     {

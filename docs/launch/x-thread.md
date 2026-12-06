@@ -30,4 +30,4 @@ Install on macOS 14+ in under 2 minutes:
 `curl -fsSL https://tryearshot.vercel.app/install.sh | bash`
 
 Site & security model: https://tryearshot.vercel.app
-GitHub: https://github.com/shivambhotika/nothing-pilot
+GitHub: https://github.com/shivambhotika/earshot

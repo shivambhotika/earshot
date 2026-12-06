@@ -19,6 +19,6 @@ Safety is built in: safe steps like running tests can be approved with a double-
 Everything runs 100% locally on your Mac with zero accounts or cloud servers, and there's a native Android companion app too.
 
 - Download & Security details: https://tryearshot.vercel.app
-- Source code (MIT): https://github.com/shivambhotika/nothing-pilot
+- Source code (MIT): https://github.com/shivambhotika/earshot
 
 *(Note: Earshot is an independent open-source project and is not affiliated with Nothing Technology Ltd.)*

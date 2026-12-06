@@ -22,7 +22,7 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 OWNER="${NP_GITHUB_OWNER:-shivambhotika}"
-REPO="${NP_GITHUB_REPO:-nothing-pilot}"
+REPO="${NP_GITHUB_REPO:-earshot}"
 OUT_DIR="$REPO_ROOT/dist/release-${VERSION}"
 ENTITLEMENTS="$REPO_ROOT/$ENTITLEMENTS_REL"
 PINS_FILE="$SCRIPT_DIR/release-pins.txt"
@@ -166,7 +166,7 @@ cat > "$MANIFEST_PATH" <<EOF
     "One-time 2-minute pairing QR with X25519 ephemeral claim, Mac Keychain secret storage, and screen-capture hiding.",
     "Works with any Bluetooth headphones, 3-step under-2-minute first run, Basic/Advanced Settings, earshot doctor & earshot uninstall."
   ],
-  "changelogUrl": "https://nothing-pilot.vercel.app/changelog#${ANCHOR}"
+  "changelogUrl": "https://tryearshot.vercel.app/changelog#${ANCHOR}"
 }
 EOF
 
