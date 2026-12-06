@@ -756,7 +756,7 @@ public enum PilotCLIRunner {
             }
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
-            req.setValue(token, forHTTPHeaderField: "X-Pilot-Token")
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             req.timeoutInterval = 5.0
             let sem = DispatchSemaphore(value: 0)
             var responseData: Data?
