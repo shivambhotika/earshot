@@ -276,6 +276,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
     /// Build 1.1: Non-invasive local `git write-tree` checkpoint manager for 1-click undo.
     public let checkpointManager = GitCheckpointManager()
     private var pendingPairingClaimConnection: (claimID: String, connection: NWConnection, timer: DispatchWorkItem)? = nil
+    private var autoApproveHandoffToken: String? = nil
     public var pairingClaimTimeoutSeconds: TimeInterval = 60.0
     private var shortcutToken: String
     private var pendingPhoneMediaCommand: String? = nil
@@ -1235,6 +1236,22 @@ public final class AgentBridgeServer: @unchecked Sendable {
             return
         }
 
+        // Authenticated 1-Tap Browser Handoff (`POST /v1/pair/handoff`):
+        // Lets an already-paired browser (e.g. Brave on iOS) mint a 60s single-use pre-approved token
+        // to seamlessly transfer the session into Safari for Add-to-Home-Screen without re-scanning QR.
+        if method == "POST" && rawPath == "/v1/pair/handoff" {
+            let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            switch outcome {
+            case .phone(let auth):
+                let record = pairingManager.issueToken()
+                autoApproveHandoffToken = record.token
+                sendAuthedJSON(["token": record.token], auth: auth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
+            default:
+                sendAuthFailure(outcome, on: connection)
+            }
+            return
+        }
+
         // Part B1: Phone One-Time Pairing Claim (`POST /v1/pair/claim`, X25519 ephemeral wrap, 60s Mac on-screen gate)
         if method == "POST" && rawPath == "/v1/pair/claim" {
             let ip = remoteIP(connection)
@@ -1270,6 +1287,11 @@ public final class AgentBridgeServer: @unchecked Sendable {
                     self?.resolvePairingClaimLocked(id: claimID, allow: false)
                 }
                 pendingPairingClaimConnection = (claimID: claimID, connection: connection, timer: timeoutWork)
+                if let handoff = autoApproveHandoffToken, BridgeSecurity.constantTimeEquals(handoff, req.token) {
+                    autoApproveHandoffToken = nil
+                    resolvePairingClaimLocked(id: claimID, allow: true)
+                    return
+                }
                 queue.asyncAfter(deadline: .now() + pairingClaimTimeoutSeconds, execute: timeoutWork)
                 onEvent?(.pairingClaimRequested(claim))
                 return

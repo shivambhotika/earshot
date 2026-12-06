@@ -1234,6 +1234,25 @@ async function poll() {
   }
 }
 
+async function mintSafariHandoffLink() {
+  const path = "/v1/pair/handoff";
+  const bodyStr = "{}";
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: signedHeaders("POST", path, bodyStr),
+    body: bodyStr,
+  });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const resp = await res.json();
+  if (!resp || !resp.token) {
+    throw new Error("Could not create transfer link");
+  }
+  const httpUrl = `${location.origin}/mobile/#t=${encodeURIComponent(resp.token)}&v=3`;
+  const scheme = location.protocol === "https:" ? "x-safari-https://" : "x-safari-http://";
+  const safariUrl = `${scheme}${location.host}/mobile/#t=${encodeURIComponent(resp.token)}&v=3`;
+  return { httpUrl, safariUrl };
+}
+
 function initIOSSafariInstallHint() {
   const banner = document.getElementById("iosSafariBanner");
   if (!banner) return;
@@ -1246,20 +1265,35 @@ function initIOSSafariInstallHint() {
   if (!isIOS || isStandalone || !isThirdPartyIOS) return;
 
   banner.hidden = false;
-  const cleanUrl = `${location.origin}/mobile/`;
-  const safariLink = document.getElementById("openInSafariLink");
-  if (safariLink) {
-    const scheme = location.protocol === "https:" ? "x-safari-https://" : "x-safari-http://";
-    safariLink.href = `${scheme}${location.host}/mobile/`;
-  }
+  const openBtn = document.getElementById("openInSafariBtn");
   const copyBtn = document.getElementById("copySafariUrlBtn");
   const dismissBtn = document.getElementById("dismissSafariBannerBtn");
+
+  if (openBtn) {
+    openBtn.addEventListener("click", async () => {
+      openBtn.textContent = "TRANSFERRING…";
+      try {
+        const { safariUrl } = await mintSafariHandoffLink();
+        window.location.href = safariUrl;
+        setTimeout(() => { openBtn.textContent = "OPEN IN SAFARI"; }, 2000);
+      } catch {
+        openBtn.textContent = "RETRY";
+        setTimeout(() => { openBtn.textContent = "OPEN IN SAFARI"; }, 1800);
+      }
+    });
+  }
   if (copyBtn) {
-    copyBtn.addEventListener("click", () => {
-      navigator.clipboard?.writeText(cleanUrl).then(() => {
-        copyBtn.textContent = "COPIED";
-        setTimeout(() => { copyBtn.textContent = "COPY"; }, 1800);
-      });
+    copyBtn.addEventListener("click", async () => {
+      copyBtn.textContent = "CREATING LINK…";
+      try {
+        const { httpUrl } = await mintSafariHandoffLink();
+        await navigator.clipboard?.writeText(httpUrl);
+        copyBtn.textContent = "COPIED — PASTE IN SAFARI";
+        setTimeout(() => { copyBtn.textContent = "COPY SAFARI LINK"; }, 2500);
+      } catch {
+        copyBtn.textContent = "FAILED — RETRY";
+        setTimeout(() => { copyBtn.textContent = "COPY SAFARI LINK"; }, 1800);
+      }
     });
   }
   if (dismissBtn) {

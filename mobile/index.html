@@ -44,14 +44,6 @@
       <a class="update-link" id="updateLink" href="/mobile/android/dist/NothingPilot.apk" download>UPDATE</a>
     </div>
 
-    <!-- iOS non-Safari (Brave/Firefox/etc.) Home Screen helper -->
-    <div class="update-banner" id="iosSafariBanner" hidden>
-      <span class="update-text">Want Earshot on your iPhone Home Screen?</span>
-      <a class="update-link" id="openInSafariLink" href="#">OPEN IN SAFARI</a>
-      <button class="pill-btn" id="copySafariUrlBtn" type="button">COPY</button>
-      <button class="pill-btn" id="dismissSafariBannerBtn" type="button" aria-label="Dismiss">×</button>
-    </div>
-
     <!-- Full-screen first-run welcome (replaces dashboard on QR scan before install) -->
     <section class="fullscreen-screen" id="welcome" hidden>
       <img class="welcome-icon" src="/mobile/icons/icon-192.png" width="72" height="72" alt="Earshot" />
@@ -64,8 +56,8 @@
     <!-- Full-screen pairing screen (shown when key is missing or 401 unpaired) -->
     <section class="fullscreen-screen" id="pairCard" hidden>
       <span class="label welcome-title" id="pairTitle">PAIR WITH YOUR MAC</span>
-      <p class="pair-copy" id="pairBody">On your Mac, click the QR icon in the notch and scan the code.</p>
-      <input class="steer-input" id="pairInput" placeholder="http://192.168.x.x:47321/mobile#key=…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Mac pairing link" />
+      <p class="pair-copy" id="pairBody">On your Mac, click the QR icon in the notch and scan with your Camera — or paste a Safari transfer link below.</p>
+      <input class="steer-input" id="pairInput" placeholder="Paste one-time pairing or Safari transfer link…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Mac pairing link" />
       <p class="pair-error" id="pairError" hidden></p>
       <div class="btn-row full">
         <button class="btn primary" id="pairButton" type="button">PAIR</button>
@@ -73,6 +65,19 @@
     </section>
 
     <div id="dashboard" class="dashboard">
+      <!-- iOS non-Safari (Brave/Chrome/Firefox) 1-Tap Authenticated Transfer to Safari -->
+      <section class="safari-handoff-card" id="iosSafariBanner" hidden>
+        <div class="safari-handoff-head">
+          <span class="label">ADD TO HOME SCREEN (SAFARI)</span>
+          <button class="pill-btn" id="dismissSafariBannerBtn" type="button" aria-label="Dismiss">×</button>
+        </div>
+        <p class="safari-handoff-copy">This browser can't save Home Screen apps on iPhone. Tap below to transfer your paired session straight into Safari — no QR re-scan needed.</p>
+        <div class="btn-row">
+          <button class="btn primary" id="openInSafariBtn" type="button">OPEN IN SAFARI</button>
+          <button class="btn" id="copySafariUrlBtn" type="button">COPY SAFARI LINK</button>
+        </div>
+      </section>
+
       <!-- Layer 1: Primary Asymmetric Hero -->
       <section class="hero">
         <div class="hero-left">
