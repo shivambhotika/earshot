@@ -89,6 +89,7 @@
           <span class="label">APPROVAL QUEUE</span>
           <span class="label" id="lastSync">SYNCING</span>
         </div>
+        <div id="multiMacStrip" class="btn-row" hidden style="margin-bottom:10px;flex-wrap:wrap;gap:6px;"></div>
         <div id="approvalsList" class="stack">
           <div class="empty-state">[ALL CLEAR]</div>
         </div>
@@ -112,7 +113,10 @@
         </div>
         <div class="steer-wrap">
           <input class="steer-input" id="inboxInput" placeholder="Queue instruction for next turn (e.g. run tests next)…" autocomplete="off" aria-label="Queue note for next turn" />
-          <button class="btn" id="inboxSendBtn" type="button">QUEUE FOR NEXT TURN</button>
+          <div class="btn-row">
+            <button class="btn" id="inboxMicBtn" type="button">🎙 DICTATE</button>
+            <button class="btn primary" id="inboxSendBtn" type="button">QUEUE FOR NEXT TURN</button>
+          </div>
         </div>
         <div id="inboxList" class="stack"></div>
       </section>

@@ -808,6 +808,33 @@ public struct NotchCockpitView: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
             }
 
+            // Build 1.1: 1-Click Git Checkpoint Undo & Push-to-Steer Voice Inbox pill
+            HStack(spacing: 8) {
+                Button(store.isPushToSteerRecording ? "● LISTENING (STEER)…" : "🎙 PUSH TO STEER") {
+                    store.togglePushToSteerToInbox()
+                }
+                .font(NothingType.label(8, weight: .bold))
+                .foregroundStyle(store.isPushToSteerRecording ? Color.white : p.textDisplay)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(store.isPushToSteerRecording ? p.accent : p.surface))
+                .overlay(Capsule().stroke(store.isPushToSteerRecording ? p.accent : p.borderVisible, lineWidth: 1))
+                .buttonStyle(.plain)
+
+                if let latestCk = store.gitCheckpoints.first {
+                    Button("↶ UNDO LAST TURN (\(latestCk.repoName))") {
+                        store.undoGitCheckpoint(id: latestCk.id)
+                    }
+                    .font(NothingType.label(8, weight: .bold))
+                    .foregroundStyle(p.textSecondary)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+            }
+
             // First-launch nudge until any phone has connected
             if !store.hasEverPairedPhone && store.onboardingDismissed {
                 Button {

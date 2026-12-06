@@ -351,4 +351,29 @@ final class AudioEngineTests: XCTestCase {
         XCTAssertEqual(KokoroDiscovery.evaluateStatus(uvPath: "/uv", venvPythonExists: false, modelDir: "/m", modelFilesExist: true), .runtimeNotSetUp)
         XCTAssertEqual(KokoroDiscovery.evaluateStatus(uvPath: nil, venvPythonExists: true, modelDir: "/m", modelFilesExist: true), .ready)
     }
+
+    func testCoreMLVoiceManagerSHA256AndAppleBuiltInVoice() throws {
+        let builtIn = CoreMLVoiceManager.bestAppleBuiltInVoice()
+        XCTAssertFalse(builtIn.name.isEmpty)
+        XCTAssertTrue(builtIn.qualityLabel.contains("0 MB"))
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("earshot-voice-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        XCTAssertEqual(CoreMLVoiceManager.status(packID: "test-pack", in: tmp), .coreMLNotInstalled)
+        let sample = tmp.appendingPathComponent("pack.bin")
+        try Data("earshot-coreml-voice".utf8).write(to: sample)
+        XCTAssertFalse(CoreMLVoiceManager.verifyVoicePack(at: sample, expectedSHA256: "0000"))
+
+        let modelDir = tmp.appendingPathComponent("test-pack.mlmodelc")
+        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
+        if case .coreMLReady(let id, _) = CoreMLVoiceManager.status(packID: "test-pack", in: tmp) {
+            XCTAssertEqual(id, "test-pack")
+        } else {
+            XCTFail("Expected .coreMLReady")
+        }
+        CoreMLVoiceManager.removeInstalledPack(packID: "test-pack", in: tmp)
+        XCTAssertEqual(CoreMLVoiceManager.status(packID: "test-pack", in: tmp), .coreMLNotInstalled)
+    }
 }

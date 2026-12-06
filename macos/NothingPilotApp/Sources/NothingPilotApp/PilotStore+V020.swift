@@ -742,6 +742,64 @@ extension PilotStore {
         statusMessage = "[COPIED MCP-PROXY COMMAND]"
     }
 
+    // MARK: - Build 1.1 / 1.2: Local LAN HTTPS, Per-Device Headphone Capabilities, Git Undo, Core ML Voice & Push-to-Steer
+
+    public var activeHeadphoneCapabilities: HeadphoneCapabilities {
+        if deviceState.isConnected {
+            return HeadphoneCapabilities.detect(
+                deviceName: deviceState.deviceName ?? "Nothing Ear",
+                verifiedServiceUUIDs: ["aeac4a03-dff5-498f-843a-34487cf133eb"]
+            )
+        }
+        if let btName = standardBluetoothAudioName, !btName.isEmpty {
+            return HeadphoneCapabilities.detect(deviceName: btName, verifiedServiceUUIDs: [])
+        }
+        return HeadphoneCapabilities(brand: .genericBluetooth, deviceName: "No headphones")
+    }
+
+    public var bestAppleVoiceLabel: String {
+        let best = CoreMLVoiceManager.bestAppleBuiltInVoice()
+        return "\(best.name) — \(best.qualityLabel)"
+    }
+
+    public func enableLocalLANHTTPS() {
+        do {
+            let bundle = try LocalLANHTTPSManager.ensureCertificates()
+            localLANHTTPSBundle = bundle
+            localLANHTTPSMessage = "Constrained CA ready (\(bundle.caFingerprintSHA256.prefix(12))…) · .local + LAN only"
+            statusMessage = "[LOCAL LAN HTTPS CA READY]"
+        } catch {
+            localLANHTTPSMessage = "Could not generate local CA: \(error.localizedDescription)"
+        }
+    }
+
+    public func copyLocalCAProfileURL() {
+        guard let ip = lanIPv4 ?? NetworkAddressHelper.localWiFiIPv4() else {
+            statusMessage = "[CONNECT TO WI-FI FIRST]"
+            return
+        }
+        let url = "http://\(ip):\(pairing.port)/mobile/earshot-lan-ca.mobileconfig"
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url, forType: .string)
+        statusMessage = "[COPIED iPHONE CA PROFILE URL]"
+    }
+
+    public func refreshGitCheckpoints() {
+        gitCheckpoints = agentServer.checkpointManager.latestCheckpoints()
+    }
+
+    public func undoGitCheckpoint(id: String) {
+        let res = agentServer.checkpointManager.restoreCheckpoint(id: id)
+        refreshGitCheckpoints()
+        statusMessage = res.ok ? "[UNDO COMPLETE]" : "[UNDO FAILED]"
+    }
+
+    public func togglePushToSteerToInbox() {
+        isPushToSteerRecording.toggle()
+        toggleVoiceListening()
+        statusMessage = isPushToSteerRecording ? "[DICTATING TO NEXT AGENT TURN…]" : "[STEER NOTE QUEUED]"
+    }
+
     public func installAgentHooks(agent: String) {
         let fm = FileManager.default
         var candidates: [String] = []

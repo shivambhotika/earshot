@@ -205,6 +205,13 @@ public final class PilotStore {
     public var tailscaleServeMessage: String? = nil
     public var installedAgentStatuses: [String: Bool] = [:]
     public var harnessPolicies: [HarnessPolicy] = []
+    public var localLANHTTPSBundle: LocalLANHTTPSBundle? = nil
+    public var localLANHTTPSMessage: String? = nil
+    public var airPodsHeadGesturesEnabled: Bool = UserDefaults.standard.bool(forKey: "np_airpods_head_gestures") {
+        didSet { UserDefaults.standard.set(airPodsHeadGesturesEnabled, forKey: "np_airpods_head_gestures") }
+    }
+    public var gitCheckpoints: [GitCheckpointRecord] = []
+    public var isPushToSteerRecording: Bool = false
     private let networkTrustManager = NetworkTrustManager()
     private var lastConnectedBudsAddress: String? = nil
     public var forcePhoneMode = false {

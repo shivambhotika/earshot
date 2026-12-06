@@ -273,6 +273,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
     public let forwardSecrecyStore = ForwardSecrecySessionStore()
     /// Layer 3: External/cloud agent webhook token (`0600` file, rotatable).
     private var externalWebhookToken: String = ExternalWebhookTokenStore.loadOrCreateToken()
+    /// Build 1.1: Non-invasive local `git write-tree` checkpoint manager for 1-click undo.
+    public let checkpointManager = GitCheckpointManager()
     private var pendingPairingClaimConnection: (claimID: String, connection: NWConnection, timer: DispatchWorkItem)? = nil
     public var pairingClaimTimeoutSeconds: TimeInterval = 60.0
     private var shortcutToken: String
@@ -1195,6 +1197,19 @@ public final class AgentBridgeServer: @unchecked Sendable {
         // Note: Do NOT reject rate-limited IPs before checking credentials — a valid HMAC signature
         // from a freshly re-paired phone must always succeed and reset that IP's failure count!
 
+        // Public iOS Local LAN HTTPS Constrained CA profile download
+        if method == "GET" && rawPath == "/mobile/earshot-lan-ca.mobileconfig" {
+            if let data = try? Data(contentsOf: LocalLANHTTPSManager.mobileConfigURL) {
+                let header = "HTTP/1.1 200 OK\r\nContent-Type: application/x-apple-aspen-config\r\nContent-Disposition: attachment; filename=\"earshot-lan-ca.mobileconfig\"\r\nContent-Length: \(data.count)\r\nConnection: close\r\n\r\n"
+                var resp = Data(header.utf8)
+                resp.append(data)
+                connection.send(content: resp, completion: .contentProcessed { _ in connection.cancel() })
+            } else {
+                sendText("Local LAN HTTPS profile not generated yet. Enable Local LAN HTTPS in Earshot Settings -> Advanced.", status: "404 Not Found", on: connection)
+            }
+            return
+        }
+
         // Part B1: One-Time Pairing Token Mint (strictly loopback + local agentToken, for `earshot pair` CLI)
         if method == "POST" && rawPath == "/v1/pair/token" {
             guard isAuthorizedAgent(headers, connection: connection) else {
@@ -1791,7 +1806,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 toolName: req.toolName,
                 command: req.command,
                 filePath: req.filePath,
-                mcpServer: req.mcpServer
+                mcpServer: req.mcpServer,
+                repoPath: req.repoPath
             )
 
             if policyResult.action == .passthrough || policyResult.action == .autoAllow {

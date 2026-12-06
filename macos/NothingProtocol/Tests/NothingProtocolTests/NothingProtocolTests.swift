@@ -366,4 +366,55 @@ final class NothingProtocolTests: XCTestCase {
         wait(for: [yielded, reconnected], timeout: 2.0)
         client.stop()
     }
+
+    func testPerDeviceCapabilitiesAirPodsGesturesGalaxyBudsAndSonyMDRCodecs() {
+        // 1. Strict UUID gating: name alone NEVER enables Nothing/Galaxy/Sony RFCOMM controls
+        let fakeNothing = HeadphoneCapabilities.detect(deviceName: "Nothing Ear (2)", verifiedServiceUUIDs: [])
+        XCTAssertEqual(fakeNothing.brand, .genericBluetooth)
+        XCTAssertFalse(fakeNothing.supportsANC)
+
+        let realNothing = HeadphoneCapabilities.detect(deviceName: "CMF Buds", verifiedServiceUUIDs: ["aeac4a03-dff5-498f-843a-34487cf133eb"])
+        XCTAssertEqual(realNothing.brand, .nothingCMF)
+        XCTAssertTrue(realNothing.supportsANC)
+
+        let galaxy = HeadphoneCapabilities.detect(deviceName: "Galaxy Buds2 Pro", verifiedServiceUUIDs: [GalaxyBudsCodec.sppServiceUUID])
+        XCTAssertEqual(galaxy.brand, .samsungGalaxyBuds)
+        XCTAssertTrue(galaxy.supportsTouchLock)
+
+        let sony = HeadphoneCapabilities.detect(deviceName: "WH-1000XM5", verifiedServiceUUIDs: [SonyMDRCodec.mdrServiceUUID])
+        XCTAssertEqual(sony.brand, .sonyXM)
+        XCTAssertTrue(sony.supportsAmbientSlider)
+        XCTAssertTrue(sony.supportsSpeakToChat)
+
+        let airpods = HeadphoneCapabilities.detect(deviceName: "AirPods Pro", verifiedServiceUUIDs: [])
+        XCTAssertEqual(airpods.brand, .appleAirPods)
+        XCTAssertTrue(airpods.supportsHeadGestures)
+
+        // 2. AirPods nod/shake detector + noise rejection
+        let det = AirPodsHeadGestureDetector()
+        XCTAssertNil(det.ingest(pitchRate: 2.0, yawRate: 0.1, rollRate: 2.5, timestamp: 1.0)) // heavy roll rejected
+        XCTAssertNil(det.ingest(pitchRate: 2.1, yawRate: 0.1, timestamp: 2.0))
+        XCTAssertEqual(det.ingest(pitchRate: -2.0, yawRate: 0.1, timestamp: 2.3), .nodApproveSafe)
+        XCTAssertNil(det.ingest(pitchRate: 0.1, yawRate: 2.2, timestamp: 2.6)) // within cooldown
+        XCTAssertNil(det.ingest(pitchRate: 0.1, yawRate: 2.2, timestamp: 5.0))
+        XCTAssertEqual(det.ingest(pitchRate: 0.1, yawRate: -2.1, timestamp: 5.3), .shakeDeny)
+
+        // 3. Galaxy Buds clean-room frame round-trip & CRC verification
+        let gbFrame = GalaxyBudsCodec.setNoiseMode(.anc)
+        let gbDec = GalaxyBudsCodec.decodeFrame(gbFrame)
+        XCTAssertEqual(gbDec?.msgID, GalaxyBudsCodec.msgNoiseControl)
+        XCTAssertEqual(gbDec?.payload, [GalaxyBudsNoiseMode.anc.rawValue])
+        var badGB = gbFrame
+        badGB[4] ^= 0xFF
+        XCTAssertNil(GalaxyBudsCodec.decodeFrame(badGB))
+
+        // 4. Sony MDR clean-room frame round-trip & checksum verification
+        let sonyFrame = SonyMDRCodec.setAmbientLevel(14, seq: 3)
+        let sonyDec = SonyMDRCodec.decodeFrame(sonyFrame)
+        XCTAssertEqual(sonyDec?.seq, 3)
+        XCTAssertEqual(sonyDec?.payload, [0x68, 0x02, 0x01, 14])
+        var badSony = sonyFrame
+        badSony[5] ^= 0xFF
+        XCTAssertNil(SonyMDRCodec.decodeFrame(badSony))
+    }
 }

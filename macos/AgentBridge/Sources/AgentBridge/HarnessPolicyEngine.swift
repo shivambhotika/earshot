@@ -322,16 +322,26 @@ public final class HarnessPolicyEngine: @unchecked Sendable {
         return rule
     }
 
-    /// Evaluates an incoming tool call against the harness policy while strictly enforcing the immutable safety floor.
+    /// Evaluates an incoming tool call against the harness policy (and optional per-repo `.earshot.json`)
+    /// while strictly enforcing the immutable safety floor.
     public func evaluate(
         harnessName: String,
         toolName: String,
         command: String,
         filePath: String? = nil,
-        mcpServer: String? = nil
+        mcpServer: String? = nil,
+        repoPath: String? = nil
     ) -> PolicyEvaluationResult {
         let base = RiskClassifier.classify(toolName: toolName, command: command)
-        let pol = policy(for: harnessName)
+        var pol = policy(for: harnessName)
+        if let repoCfg = RepoPolicyLoader.load(fromRepoPath: repoPath) {
+            if let repoRules = repoCfg.rules, !repoRules.isEmpty {
+                pol.rules = repoRules + pol.rules
+            }
+            if let repoPreset = repoCfg.preset, pol.rules.isEmpty {
+                pol.preset = repoPreset
+            }
+        }
 
         // 1. Harness mode: off or watch_only never blocks
         if pol.mode == .off {

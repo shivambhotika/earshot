@@ -332,11 +332,21 @@ public struct PilotSettingsView: View {
     }
 
     private var earbudsBasicCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("EARBUDS & HEADPHONES")
-                .font(NothingType.label(9, weight: .bold))
-                .tracking(0.8)
-                .foregroundStyle(p.textSecondary)
+        let caps = store.activeHeadphoneCapabilities
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("EARBUDS & HEADPHONES")
+                    .font(NothingType.label(9, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(p.textSecondary)
+                Spacer()
+                Text(caps.brand.rawValue)
+                    .font(NothingType.label(7, weight: .bold))
+                    .foregroundStyle(p.interactive)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .overlay(Capsule().stroke(p.interactive.opacity(0.5), lineWidth: 1))
+            }
             Text(store.headphoneCapabilityLine)
                 .font(NothingType.body(11))
                 .foregroundStyle(p.textDisplay)
@@ -344,6 +354,17 @@ public struct PilotSettingsView: View {
                 .font(NothingType.label(8))
                 .foregroundStyle(p.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+            if caps.supportsHeadGestures {
+                Toggle("AirPods Head Gestures (Nod = approve Safe only, Shake = deny)", isOn: $store.airPodsHeadGesturesEnabled)
+                    .font(NothingType.label(8))
+                    .foregroundStyle(p.textPrimary)
+                    .toggleStyle(.checkbox)
+            }
+
+            Text("Voice: \(store.bestAppleVoiceLabel) · Core ML Neural Engine pack optional (0 MB bundled)")
+                .font(NothingType.label(8))
+                .foregroundStyle(p.textSecondary)
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
@@ -554,6 +575,40 @@ public struct PilotSettingsView: View {
             }
             if let tsMsg = store.tailscaleServeMessage {
                 Text(tsMsg)
+                    .font(NothingType.label(8))
+                    .foregroundStyle(p.textSecondary)
+            }
+
+            Divider().overlay(p.border)
+
+            Text("LOCAL LAN HTTPS (CONSTRAINED CA — NO TAILSCALE NEEDED)")
+                .font(NothingType.label(8, weight: .bold))
+                .foregroundStyle(p.textSecondary)
+            Text("Generates a local CA name-constrained strictly to .local & private LAN IPs — mathematically cannot sign public websites.")
+                .font(NothingType.label(8))
+                .foregroundStyle(p.textSecondary)
+            HStack(spacing: 8) {
+                Button(store.localLANHTTPSBundle != nil ? "LOCAL CA READY ✓" : "ENABLE LOCAL LAN HTTPS") {
+                    store.enableLocalLANHTTPS()
+                }
+                .font(NothingType.label(8, weight: .bold))
+                .foregroundStyle(store.localLANHTTPSBundle != nil ? p.success : p.textDisplay)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .overlay(Capsule().stroke(store.localLANHTTPSBundle != nil ? p.success.opacity(0.6) : p.borderVisible, lineWidth: 1))
+                .buttonStyle(.plain)
+
+                if store.localLANHTTPSBundle != nil {
+                    Button("COPY iPHONE PROFILE (.mobileconfig)") {
+                        store.copyLocalCAProfileURL()
+                    }
+                    .font(NothingType.label(8, weight: .bold))
+                    .foregroundStyle(p.interactive)
+                    .buttonStyle(.plain)
+                }
+            }
+            if let lanMsg = store.localLANHTTPSMessage {
+                Text(lanMsg)
                     .font(NothingType.label(8))
                     .foregroundStyle(p.textSecondary)
             }

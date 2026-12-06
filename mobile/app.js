@@ -588,6 +588,20 @@ function recordPairedMac(origin, key, macName) {
 }
 
 function refreshMacSwitcherUI(activeName) {
+  const stripEl = document.getElementById("multiMacStrip");
+  const list = loadSavedMacs();
+  if (stripEl) {
+    if (list.length >= 2) {
+      stripEl.hidden = false;
+      stripEl.innerHTML = list.map((m) => {
+        const isCurrent = m.origin === window.location.origin;
+        const label = escapeHTML((m.name || m.origin).slice(0, 16).toUpperCase());
+        return `<button class="pill-btn" type="button" style="${isCurrent ? "border-color:#FFF;color:#FFF;" : ""}" onclick="window.location.href='${escapeHTML(m.origin)}/mobile'">${isCurrent ? "● " : "○ "}${label}</button>`;
+      }).join("");
+    } else {
+      stripEl.hidden = true;
+    }
+  }
   if (!macSwitcherEl) return;
   if (window.AndroidPilot && typeof window.AndroidPilot.getPairedMacCount === "function") {
     try {
@@ -599,7 +613,6 @@ function refreshMacSwitcherUI(activeName) {
       }
     } catch {}
   }
-  const list = loadSavedMacs();
   if (list.length >= 2) {
     macSwitcherEl.textContent = `${(activeName || list[0].name || "MAC").toUpperCase().slice(0, 12)} ▾`;
     macSwitcherEl.hidden = false;
@@ -655,6 +668,36 @@ async function sendInboxNote() {
   }
 }
 
+const inboxMicBtnEl = document.getElementById("inboxMicBtn");
+if (inboxMicBtnEl && inboxInputEl) {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) {
+    inboxMicBtnEl.hidden = true;
+  } else {
+    inboxMicBtnEl.addEventListener("click", () => {
+      try {
+        const rec = new SpeechRec();
+        rec.lang = "en-US";
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        inboxMicBtnEl.textContent = "● LISTENING…";
+        rec.onresult = (ev) => {
+          const text = ev.results?.[0]?.[0]?.transcript?.trim() || "";
+          if (text) {
+            inboxInputEl.value = inboxInputEl.value ? `${inboxInputEl.value} ${text}` : text;
+            flashHeaderFeedback("[VOICE NOTE READY]");
+          }
+          inboxMicBtnEl.textContent = "🎙 DICTATE";
+        };
+        rec.onerror = () => { inboxMicBtnEl.textContent = "🎙 DICTATE"; };
+        rec.onend = () => { inboxMicBtnEl.textContent = "🎙 DICTATE"; };
+        rec.start();
+      } catch {
+        inboxMicBtnEl.textContent = "🎙 DICTATE";
+      }
+    });
+  }
+}
 if (inboxSendBtnEl) inboxSendBtnEl.addEventListener("click", sendInboxNote);
 if (inboxInputEl) {
   inboxInputEl.addEventListener("keydown", (e) => {
