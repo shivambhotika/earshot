@@ -19,23 +19,23 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>1.1.1</string>
     <key>CFBundleVersion</key>
-    <string>8</string>
+    <string>10</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>Nothing Pilot connects to your Nothing and CMF earbuds to show battery and control ANC and EQ.</string>
+    <string>Earshot connects to your earbuds to show battery and control ANC and gestures.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Nothing Pilot uses your microphone for on-device voice commands.</string>
+    <string>Earshot uses your microphone for on-device Push-to-Steer voice instructions.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>Nothing Pilot uses on-device speech recognition for approve, deny, and steer commands.</string>
+    <string>Earshot uses on-device speech recognition for voice steering commands.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Nothing Pilot controls playback and volume in Spotify, Music, and supported browsers.</string>
+    <string>Earshot controls playback and volume in Spotify, Music, and supported browsers.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>Nothing Pilot reads your local calendar to quiet spoken alerts during meetings.</string>
+    <string>Earshot reads your local calendar to quiet spoken alerts during meetings.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>
