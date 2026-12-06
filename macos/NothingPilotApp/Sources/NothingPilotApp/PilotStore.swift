@@ -317,6 +317,47 @@ public final class PilotStore {
         didSet { UserDefaults.standard.set(onlySpeakInEarbuds, forKey: "np_earbuds_only") }
     }
 
+    // Low-level macOS Unlocks & Delights (D-061)
+    public var launchAtLoginEnabled: Bool = LaunchAtLoginManager.isEnabled {
+        didSet {
+            let actual = LaunchAtLoginManager.setEnabled(launchAtLoginEnabled)
+            if actual != launchAtLoginEnabled {
+                launchAtLoginEnabled = actual
+            }
+        }
+    }
+    public var keepAwakeWhileAgentsActive: Bool = UserDefaults.standard.object(forKey: "np_keep_awake_agents") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(keepAwakeWhileAgentsActive, forKey: "np_keep_awake_agents")
+            refreshSystemUnlocksState()
+        }
+    }
+    public var autoSilenceDuringCalls: Bool = UserDefaults.standard.object(forKey: "np_auto_silence_calls") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(autoSilenceDuringCalls, forKey: "np_auto_silence_calls")
+            refreshSystemUnlocksState()
+        }
+    }
+    public var hapticsEnabled: Bool = UserDefaults.standard.object(forKey: "np_haptics_enabled") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(hapticsEnabled, forKey: "np_haptics_enabled") }
+    }
+    public var presentationModeEnabled: Bool = false {
+        didSet {
+            if presentationModeEnabled {
+                tts.stop()
+                statusMessage = "[PRESENTATION MODE — PAUSED]"
+            } else {
+                statusMessage = "[LIVE]"
+            }
+            onMenuBarBadgeChanged?(agentSnapshot.pendingApprovals.count, presentationModeEnabled)
+        }
+    }
+    public var isKeepingMacAwake: Bool = false
+    public var isCallDetectedActive: Bool = false
+    public var recentActivityLog: [ActivityReceipt] = []
+    public var onMenuBarBadgeChanged: ((Int, Bool) -> Void)?
+    private let awakeManager = AgentAwakeAssertionManager()
+
     // Sweet-spot user-configurable timings
     public var approvalWindowSeconds: TimeInterval = 30.0 { // 15 / 30 / 60
         didSet { UserDefaults.standard.set(approvalWindowSeconds, forKey: "np_approval_sec") }
@@ -1202,6 +1243,12 @@ public final class PilotStore {
                 waitedSeconds: waited
             ))
             todaySessions = historyStore.loadTodaySessions()
+            recordActivityReceipt(agentName: item.agentName, summary: item.humanizedSummary, outcome: "APPROVED", decidedBy: by)
+            if item.riskTier == .critical {
+                TrackpadHaptics.criticalHoldComplete(enabled: hapticsEnabled)
+            } else {
+                TrackpadHaptics.approve(enabled: hapticsEnabled)
+            }
         }
         pinch.cancelWindow()
         activePinchApprovalID = nil
@@ -1230,12 +1277,62 @@ public final class PilotStore {
                 waitedSeconds: waited
             ))
             todaySessions = historyStore.loadTodaySessions()
+            recordActivityReceipt(agentName: item.agentName, summary: item.humanizedSummary, outcome: "DENIED", decidedBy: by)
+            TrackpadHaptics.deny(enabled: hapticsEnabled)
         }
         pinch.cancelWindow()
         activePinchApprovalID = nil
         agentServer.resolveApproval(id: id, resolution: .deny, steerMessage: steer, decidedBy: by)
         if spatialEarconsEnabled && canPlayEarbudAudio { earcons.play(.deniedTick) }
         statusMessage = "[DENIED BY \(by.uppercased())]"
+    }
+
+    public func approveCurrentSafeViaHotkey() {
+        guard let item = currentApproval else { return }
+        // Safety floor: global hotkey can NEVER approve Elevated or Critical actions
+        guard item.riskTier == .safe else {
+            statusMessage = "[RISKY ACTION — USE SCREEN]"
+            TrackpadHaptics.deny(enabled: hapticsEnabled)
+            return
+        }
+        approve(item.id, by: "hotkey")
+    }
+
+    public func denyCurrentViaHotkey() {
+        guard let item = currentApproval else { return }
+        deny(item.id, by: "hotkey")
+    }
+
+    public func recordActivityReceipt(agentName: String, summary: String, outcome: String, decidedBy: String) {
+        let receipt = ActivityReceipt(agentName: agentName, summary: summary, outcome: outcome, decidedBy: decidedBy)
+        recentActivityLog.insert(receipt, at: 0)
+        if recentActivityLog.count > 20 {
+            recentActivityLog = Array(recentActivityLog.prefix(20))
+        }
+    }
+
+    public func undoLastGitCheckpoint() {
+        refreshGitCheckpoints()
+        guard let latest = gitCheckpoints.first else {
+            statusMessage = "[NO GIT CHECKPOINT TO UNDO]"
+            return
+        }
+        undoGitCheckpoint(id: latest.id)
+        recordActivityReceipt(agentName: "Git", summary: latest.summary, outcome: "UNDONE", decidedBy: "mac")
+        TrackpadHaptics.approve(enabled: hapticsEnabled)
+    }
+
+    public func refreshSystemUnlocksState() {
+        let hasActiveWork = !agentSnapshot.pendingApprovals.isEmpty ||
+            agentSnapshot.sessions.contains(where: { $0.status == .running || $0.status == .waitingApproval })
+        awakeManager.update(enabled: keepAwakeWhileAgentsActive, hasActiveAgentWork: hasActiveWork)
+        isKeepingMacAwake = awakeManager.isHoldingAssertion
+        isCallDetectedActive = CallDetector.isMicrophoneActiveInCall(excludingOwnVoiceListening: isListeningVoice)
+        onMenuBarBadgeChanged?(agentSnapshot.pendingApprovals.count, presentationModeEnabled)
+    }
+
+    public func releaseAwakeAssertionOnQuit() {
+        awakeManager.release()
     }
 
     public func simulateApproval(critical: Bool) {
@@ -1434,9 +1531,10 @@ public final class PilotStore {
 
     /// Strictly checks macOS's actual Bluetooth audio output route (never RFCOMM!) so buds in a charging case stay silent.
     private var canPlayEarbudAudio: Bool {
-        if isMuted || isSnoozed || audioMode == .silent { return false }
+        if isMuted || isSnoozed || presentationModeEnabled || audioMode == .silent { return false }
         if onlySpeakInEarbuds && !CallDetector.isBluetoothAudioOutputActive() { return false }
-        if CallDetector.isMicrophoneActiveInCall(excludingOwnVoiceListening: isListeningVoice) { return false }
+        let inCall = CallDetector.isMicrophoneActiveInCall(excludingOwnVoiceListening: isListeningVoice)
+        if autoSilenceDuringCalls && inCall { return false }
         return true
     }
 
@@ -1636,6 +1734,7 @@ public final class PilotStore {
                 case .snapshotUpdated(let snap):
                     self.agentSnapshot = snap
                     self.refreshPinnedApprovalTimestamp()
+                    self.refreshSystemUnlocksState()
                 case .approvalRequested(let approval):
                     self.presenceTracker.recordApproval()
                     if self.activeScreen == .pairing {

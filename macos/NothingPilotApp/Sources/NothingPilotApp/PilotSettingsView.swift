@@ -62,6 +62,8 @@ public struct PilotSettingsView: View {
                     case .network:
                         phoneAndNetworkSection
                     case .health:
+                        permissionsSection
+                        recentActivitySection
                         healthSection
                         updatesAndAboutSection
                     }
@@ -367,6 +369,40 @@ public struct PilotSettingsView: View {
                 .padding(.vertical, 9)
                 Rectangle().fill(p.border).frame(height: 1)
 
+                switchRow("Launch Earshot at login", isOn: $store.launchAtLoginEnabled)
+                Rectangle().fill(p.border).frame(height: 1)
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 6) {
+                            Text("Keep Mac awake while agents work")
+                                .font(NothingType.body(12))
+                                .foregroundStyle(p.textPrimary)
+                            if store.isKeepingMacAwake {
+                                Text("AWAKE")
+                                    .font(NothingType.label(8, weight: .bold))
+                                    .foregroundStyle(p.success)
+                            }
+                        }
+                        Text("Releases automatically when all agents go idle.")
+                            .font(NothingType.body(11))
+                            .foregroundStyle(p.textDisabled)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $store.keepAwakeWhileAgentsActive)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                }
+                .padding(.vertical, 8)
+                Rectangle().fill(p.border).frame(height: 1)
+
+                switchRow("Trackpad haptics on approve & deny", isOn: $store.hapticsEnabled)
+                Rectangle().fill(p.border).frame(height: 1)
+
+                switchRow("Presentation mode (pause alerts & redact paths)", isOn: $store.presentationModeEnabled)
+                Rectangle().fill(p.border).frame(height: 1)
+
                 switchRow("Auto-hide notch when idle", isOn: $store.autoHideNotch)
                 Rectangle().fill(p.border).frame(height: 1)
 
@@ -401,6 +437,31 @@ public struct PilotSettingsView: View {
 
             VStack(spacing: 0) {
                 Rectangle().fill(p.border).frame(height: 1)
+                HStack {
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 6) {
+                            Text("Auto-silence voice during calls")
+                                .font(NothingType.body(12))
+                                .foregroundStyle(p.textPrimary)
+                            if store.isCallDetectedActive {
+                                Text("CALL ACTIVE")
+                                    .font(NothingType.label(8, weight: .bold))
+                                    .foregroundStyle(p.warning)
+                            }
+                        }
+                        Text("Switches to silent visual notch on Zoom, Meet, or FaceTime.")
+                            .font(NothingType.body(11))
+                            .foregroundStyle(p.textDisabled)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $store.autoSilenceDuringCalls)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                }
+                .padding(.vertical, 8)
+                Rectangle().fill(p.border).frame(height: 1)
+
                 if caps.supportsHeadGestures {
                     switchRow("AirPods head gestures (Nod = approve Safe, Shake = deny)", isOn: $store.airPodsHeadGesturesEnabled)
                     Rectangle().fill(p.border).frame(height: 1)
@@ -563,7 +624,97 @@ public struct PilotSettingsView: View {
         }
     }
 
-    // MARK: - Section 4: Health, Updates & Uninstall
+    // MARK: - Section 4: Permissions, Activity, Health & Updates
+
+    private var permissionsSection: some View {
+        let rows = MacPermissionsHelper.currentRows()
+        return VStack(alignment: .leading, spacing: 10) {
+            sectionHeader("MACOS PERMISSIONS")
+            VStack(spacing: 0) {
+                Rectangle().fill(p.border).frame(height: 1)
+                ForEach(rows) { row in
+                    HStack(spacing: 10) {
+                        Circle()
+                            .fill(row.granted == true ? p.success : (row.granted == false ? p.accent : p.textDisabled))
+                            .frame(width: 6, height: 6)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(row.title)
+                                .font(NothingType.body(12, weight: .medium))
+                                .foregroundStyle(p.textPrimary)
+                            Text(row.subtitle)
+                                .font(NothingType.body(11))
+                                .foregroundStyle(p.textSecondary)
+                        }
+                        Spacer()
+                        if row.granted == true {
+                            Text("GRANTED")
+                                .font(NothingType.label(8, weight: .bold))
+                                .foregroundStyle(p.success)
+                        } else {
+                            Button("Open Settings") {
+                                MacPermissionsHelper.openSettings(row.settingsURL)
+                            }
+                            .font(NothingType.body(11))
+                            .foregroundStyle(p.interactive)
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.vertical, 8)
+                    Rectangle().fill(p.border).frame(height: 1)
+                }
+            }
+        }
+    }
+
+    private var recentActivitySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                sectionHeader("WHILE YOU WERE AWAY")
+                Spacer()
+                if !store.gitCheckpoints.isEmpty {
+                    Button("Undo last Git turn") {
+                        store.undoLastGitCheckpoint()
+                    }
+                    .font(NothingType.body(11))
+                    .foregroundStyle(p.interactive)
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if store.recentActivityLog.isEmpty {
+                Text("Recent approvals and denials will appear here.")
+                    .font(NothingType.body(12))
+                    .foregroundStyle(p.textSecondary)
+            } else {
+                VStack(spacing: 0) {
+                    Rectangle().fill(p.border).frame(height: 1)
+                    ForEach(store.recentActivityLog.prefix(8)) { item in
+                        HStack(spacing: 10) {
+                            Text(item.outcome)
+                                .font(NothingType.label(8, weight: .bold))
+                                .foregroundStyle(item.outcome == "DENIED" ? p.accent : p.success)
+                                .frame(width: 58, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(item.summary)
+                                    .font(NothingType.body(11))
+                                    .foregroundStyle(p.textPrimary)
+                                    .lineLimit(1)
+                                Text("\(item.agentName) · \(item.decidedBy)")
+                                    .font(NothingType.body(10))
+                                    .foregroundStyle(p.textDisabled)
+                            }
+                            Spacer()
+                            Text(item.timestamp, style: .time)
+                                .font(NothingType.label(9))
+                                .foregroundStyle(p.textDisabled)
+                        }
+                        .padding(.vertical, 7)
+                        Rectangle().fill(p.border).frame(height: 1)
+                    }
+                }
+            }
+        }
+    }
 
     private var healthSection: some View {
         VStack(alignment: .leading, spacing: 10) {

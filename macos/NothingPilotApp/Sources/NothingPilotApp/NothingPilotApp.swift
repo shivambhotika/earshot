@@ -7,6 +7,7 @@ import AgentBridge
 final class NothingPilotApplication: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem?
     private var snoozeMenuItem: NSMenuItem?
+    private var presentationMenuItem: NSMenuItem?
     private var store: PilotStore?
     private var notchController: NotchWindowController?
     private var welcomeController: WelcomeSetupWindowController?
@@ -70,6 +71,11 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate, NSMenuDele
         setupMenuBar()
         setupKeyboardShortcuts()
 
+        store.onMenuBarBadgeChanged = { [weak self] pendingCount, isPaused in
+            self?.updateMenuBarBadge(pendingCount: pendingCount, isPaused: isPaused)
+        }
+        store.refreshSystemUnlocksState()
+
         // First launch: immediately open the centered Welcome & Setup window so the user isn't left guessing
         if !store.onboardingDismissed {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak welcome] in
@@ -129,6 +135,10 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate, NSMenuDele
         self.snoozeMenuItem = snoozeItem
         menu.addItem(snoozeItem)
 
+        let presItem = NSMenuItem(title: "Pause All (Presentation Mode)", action: #selector(togglePresentationMode), keyEquivalent: "")
+        self.presentationMenuItem = presItem
+        menu.addItem(presItem)
+
         let voiceItem = NSMenuItem(title: "Push to Steer (Voice)", action: #selector(toggleVoice), keyEquivalent: "v")
         voiceItem.keyEquivalentModifierMask = [.option, .shift]
         menu.addItem(voiceItem)
@@ -162,17 +172,46 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate, NSMenuDele
                 Task { @MainActor in self?.store?.cycleNoiseMode() }
             } else if event.charactersIgnoringModifiers?.lowercased() == "v" {
                 Task { @MainActor in self?.store?.toggleVoiceListening() }
+            } else if event.charactersIgnoringModifiers?.lowercased() == "y" {
+                Task { @MainActor in self?.store?.approveCurrentSafeViaHotkey() }
+            } else if event.charactersIgnoringModifiers?.lowercased() == "n" {
+                Task { @MainActor in self?.store?.denyCurrentViaHotkey() }
+            } else if event.charactersIgnoringModifiers?.lowercased() == "z" {
+                Task { @MainActor in self?.store?.undoLastGitCheckpoint() }
             }
         }
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        guard let store, let item = snoozeMenuItem else { return }
-        if store.isSnoozed {
-            item.title = "Resume alerts (\(store.snoozeRemainingMinutes) min left)"
+    private func updateMenuBarBadge(pendingCount: Int, isPaused: Bool) {
+        guard let button = statusItem?.button else { return }
+        if isPaused {
+            button.title = " PAUSED"
+        } else if pendingCount > 0 {
+            button.title = " • \(pendingCount)"
         } else {
-            item.title = "Snooze 30 min"
+            button.title = ""
         }
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        guard let store else { return }
+        if let item = snoozeMenuItem {
+            if store.isSnoozed {
+                item.title = "Resume Alerts (\(store.snoozeRemainingMinutes) min left)"
+            } else {
+                item.title = "Snooze 30 min"
+            }
+        }
+        if let pres = presentationMenuItem {
+            pres.state = store.presentationModeEnabled ? .on : .off
+            pres.title = store.presentationModeEnabled
+                ? "Resume from Presentation Mode"
+                : "Pause All (Presentation Mode)"
+        }
+    }
+
+    @objc private func togglePresentationMode() {
+        store?.presentationModeEnabled.toggle()
     }
 
     @objc private func toggleSnooze() {
@@ -216,7 +255,12 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate, NSMenuDele
         store?.reconnect()
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        store?.releaseAwakeAssertionOnQuit()
+    }
+
     @objc private func quitApp() {
+        store?.releaseAwakeAssertionOnQuit()
         NSApplication.shared.terminate(nil)
     }
 }

@@ -1139,17 +1139,35 @@ public struct NotchCockpitView: View {
                 }
             }
 
-            Text(item.rawCommand)
+            Text(store.presentationModeEnabled ? "[COMMAND REDACTED — PRESENTATION MODE]" : item.rawCommand)
                 .font(NothingType.label(10))
-                .foregroundStyle(p.textPrimary)
+                .foregroundStyle(store.presentationModeEnabled ? p.textDisabled : p.textPrimary)
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 8).fill(p.surfaceRaised))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
                 .lineLimit(2)
 
-            if let diff = item.diffPreview, !diff.isEmpty {
-                diffPreviewBlock(diff)
+            if !store.presentationModeEnabled {
+                if let diff = item.diffPreview, !diff.isEmpty {
+                    diffPreviewBlock(diff)
+                } else {
+                    let extracted = InlineDiffExtractor.extract(from: item, maxLines: 4)
+                    if !extracted.isEmpty {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(extracted) { line in
+                                Text("\(line.prefix) \(line.text)")
+                                    .font(NothingType.label(9))
+                                    .foregroundStyle(line.prefix == "+" ? p.success : (line.prefix == "-" ? p.accent : p.textSecondary))
+                                    .lineLimit(1)
+                            }
+                        }
+                        .padding(7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(p.black))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.border, lineWidth: 1))
+                    }
+                }
             }
 
             HStack(spacing: 8) {

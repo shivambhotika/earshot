@@ -509,6 +509,24 @@ private struct WelcomeSetupView: View {
                     }
                     .padding(.vertical, 14)
                     Rectangle().fill(p.border).frame(height: 1)
+
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Launch Earshot at login")
+                                .font(NothingType.body(13, weight: .medium))
+                                .foregroundStyle(p.textPrimary)
+                            Text("Starts quietly in your menu bar after a Mac restart.")
+                                .font(NothingType.body(12))
+                                .foregroundStyle(p.textSecondary)
+                        }
+                        Spacer()
+                        Toggle("", isOn: $store.launchAtLoginEnabled)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.mini)
+                    }
+                    .padding(.vertical, 12)
+                    Rectangle().fill(p.border).frame(height: 1)
                 }
             }
 
