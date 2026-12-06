@@ -33,6 +33,14 @@
       <h1>Changelog</h1>
       <p>Every release of Nothing Pilot for macOS and Android, including hardware safety notes.</p>
       <p>All notable changes to Earshot (formerly Nothing Pilot) are documented here.</p>
+<section class="cl-release" id="v1-1-1"><h2>v1.1.1 — Instant iPhone Pairing, 1-Tap Safari Handoff &amp; Deadlock Fix (2026-12-06)</h2>
+<ul>
+<li><strong>Instant iPhone QR pairing &amp; Brave → Safari handoff:</strong> Fixed per-device HMAC auth for v3 QR-paired web clients (eliminating the false &quot;unpaired&quot; 401/426 loop), added instant <code>0x16</code> TLS-reject on the plain-HTTP LAN port (eliminating Brave/Safari&#x27;s 3–6s HTTPS-First timeout), and added authenticated 1-tap <code>POST /v1/pair/handoff</code> (<code>OPEN IN SAFARI</code> / <code>COPY SAFARI LINK</code>) so non-Safari iOS browsers transfer straight into Safari for Add-to-Home-Screen without re-scanning.</li>
+<li><strong>Deadlock &amp; responsiveness fix:</strong> Eliminated all <code>DispatchQueue.main.sync</code> calls in <code>AgentBridgeServer</code> providers using a lock-protected <code>BridgeReadCache</code> and async paired-device refresh, plus timer coalescing (<code>tolerance = 2.0s</code>) for minimal idle battery impact.</li>
+<li><strong>Notch &amp; Setup polish:</strong> Prevented the Notch from popping open a duplicate QR/Allow banner while the Welcome Setup window is visible, wired the Notch gear icon directly to the standalone Settings window, and added a 1-click <code>UPDATE NOW</code> pill to the Notch update banner.</li>
+</ul>
+
+</section>
 <section class="cl-release" id="v1-1-0"><h2>v1.1.0 — Calm Setup, Compact Settings, Local LAN HTTPS &amp; macOS Unlocks (2026-12-06)</h2>
 <ul>
 <li><strong>Dedicated Welcome &amp; Setup Window (<code>520×440</code>) &amp; Compact Settings (<code>500×460</code>):</strong> Replaced hidden first-run notch onboarding with a calm, centered Nothing-styled 3-step Setup window (auto-detects your installed coding tools → 5-second live prompt demo → optional phone QR + Launch at Login) and a standalone Settings window (<code>⌘,</code>) with progressive disclosure. Fixed the vanishing notch on system permission dialogs and double-click reopen.</li>
