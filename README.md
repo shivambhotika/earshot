@@ -14,7 +14,7 @@ Earshot tells you in your earbuds when Claude Code, Codex, Cursor or Gemini need
 curl -fsSL https://tryearshot.vercel.app/install.sh | bash
 ```
 
-**Option 2 — Manual zip:** Download `Earshot-1.1.2.zip` from [GitHub Releases](https://github.com/shivambhotika/earshot/releases), drag `Earshot.app` to `/Applications`, then open **System Settings → Privacy & Security → Open Anyway** (macOS 15+ no longer supports right-click → Open for unnotarized apps).
+**Option 2 — Manual zip:** Download `Earshot-1.1.3.zip` from [GitHub Releases](https://github.com/shivambhotika/earshot/releases), drag `Earshot.app` to `/Applications`, then open **System Settings → Privacy & Security → Open Anyway** (macOS 15+ no longer supports right-click → Open for unnotarized apps).
 
 **Option 3 — Build from source** (requires only Xcode Command Line Tools):
 

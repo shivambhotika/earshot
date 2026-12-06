@@ -2294,17 +2294,22 @@ public final class AgentBridgeServer: @unchecked Sendable {
     static func isPublicMobileAsset(_ relative: String) -> Bool {
         let rootFiles: Set<String> = ["index.html", "app.js", "styles.css", "manifest.json", "sw.js", "brand.js", "pair-v3.js"]
         if rootFiles.contains(relative) { return true }
-        if relative == "android/dist/NothingPilot.apk" || relative == "android/dist/latest.json" {
+        if relative == "android/dist/Earshot.apk"
+            || relative == "android/dist/NothingPilot.apk"
+            || relative == "android/dist/latest.json"
+        {
             return true
         }
-        if relative.hasPrefix("android/dist/NothingPilot-") && relative.hasSuffix(".apk") {
-            let start = relative.index(relative.startIndex, offsetBy: "android/dist/NothingPilot-".count)
-            let end = relative.index(relative.endIndex, offsetBy: -".apk".count)
-            if start < end {
-                let version = relative[start..<end]
-                let allowed = CharacterSet(charactersIn: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._-")
-                if version.unicodeScalars.allSatisfy({ allowed.contains($0) }) {
-                    return true
+        for apkPrefix in ["android/dist/Earshot-", "android/dist/NothingPilot-"] {
+            if relative.hasPrefix(apkPrefix) && relative.hasSuffix(".apk") {
+                let start = relative.index(relative.startIndex, offsetBy: apkPrefix.count)
+                let end = relative.index(relative.endIndex, offsetBy: -".apk".count)
+                if start < end {
+                    let version = relative[start..<end]
+                    let allowed = CharacterSet(charactersIn: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._-")
+                    if version.unicodeScalars.allSatisfy({ allowed.contains($0) }) {
+                        return true
+                    }
                 }
             }
         }

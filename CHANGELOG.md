@@ -2,6 +2,13 @@
 
 All notable changes to Earshot (formerly Nothing Pilot) are documented here.
 
+## v1.1.3 — 1-for-1 Pairing Handoff, Beta Updater Parity & Earshot Release Assets (2026-12-07)
+
+- **1-for-1 Safari Handoff Security Fix:** `/v1/pair/handoff` now binds to the requesting device ID and revokes/replaces the source browser's key on claim — preventing any paired device from silently adding an extra unauthorized device without Mac confirmation.
+- **Beta Channel Always Tracks Newer Release:** Both macOS and Android updaters now compare `release-beta.json` and `release.json` when on beta and select whichever verified release is newer; `publish.sh` now advances `release-beta.json` automatically on every stable promotion.
+- **Media Player & Buds Tab Polish:** Prioritized active macOS `MediaRemote` Now Playing (movies & streams in any browser tab) over paused Spotify/Music/YouTube tabs, and tucked deep Nothing/CMF hardware extras (Dual Connection, Auto-ANC, Custom EQ, Gestures) under a progressive `MORE BUDS CONTROLS` disclosure hidden when buds are disconnected.
+- **Clean `shivambhotika/earshot` Assets & Docs:** Updated release manifests (`release.json` & `release-beta.json`) to point directly at `https://github.com/shivambhotika/earshot/releases/download/...`, renamed Android release APK to `Earshot-1.1.3.apk`, added a historical status banner to `SPEC.md`, and removed internal build notes from the public repo root.
+
 ## v1.1.2 — Unified Nothing Hardware UI, Calm Voice Cockpit & Plain-HTTP iOS Safari Handoff (2026-12-06)
 
 - **Unified Nothing Red (`#D71921`) Switches & Larger Notch Icons:** Replaced mixed system blue switches and checkboxes with a single mechanical `NothingToggleStyle` across Settings, Setup, and Buds; bumped Notch header icons to `14pt` (`26×26`) and collapsed wing icons to `12–13pt` for effortless legibility; upgraded Setup footer and What's New dismiss to clean monoline icons (fixing What's New dismiss reactivity).

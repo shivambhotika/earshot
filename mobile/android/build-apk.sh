@@ -88,9 +88,9 @@ else
   SIGN_ARGS=(--ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android)
 fi
 
-rm -f "$DIST_DIR"/NothingPilot-*.apk
-VERSIONED_APK="$DIST_DIR/NothingPilot-${VERSION_NAME}.apk"
-LEGACY_APK="$DIST_DIR/NothingPilot.apk"
+rm -f "$DIST_DIR"/Earshot-*.apk "$DIST_DIR"/NothingPilot-*.apk
+VERSIONED_APK="$DIST_DIR/Earshot-${VERSION_NAME}.apk"
+LEGACY_APK="$DIST_DIR/Earshot.apk"
 
 "$BUILD_TOOLS/apksigner" sign \
   "${SIGN_ARGS[@]}" \
@@ -107,7 +107,7 @@ cat > "$DIST_DIR/latest.json" <<EOF
 {
   "version": "${VERSION_NAME}",
   "versionCode": ${VERSION_CODE},
-  "filename": "NothingPilot-${VERSION_NAME}.apk",
+  "filename": "Earshot-${VERSION_NAME}.apk",
   "sha256": "${APK_SHA256}",
   "size": ${APK_SIZE}
 }

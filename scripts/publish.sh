@@ -99,7 +99,7 @@ fi
 OUT_DIR="$REPO_ROOT/dist/release-${VERSION}"
 ZIP_OUT="$OUT_DIR/${BRAND_NAME}-${VERSION}.zip"
 SHA_OUT="$ZIP_OUT.sha256"
-APK_OUT="$OUT_DIR/NothingPilot-${VERSION}.apk"
+APK_OUT="$OUT_DIR/Earshot-${VERSION}.apk"
 
 # 2. Publish GitHub Release FIRST so download URLs return 200 before manifests update
 GH_FLAGS=()

@@ -54,7 +54,7 @@ function loadInitialPairingState() {
 const initialPairing = loadInitialPairingState();
 let PAIRING_KEY = initialPairing.key;
 let DEVICE_ID = initialPairing.deviceId;
-let apkDownloadPath = "/mobile/android/dist/NothingPilot.apk";
+let apkDownloadPath = "/mobile/android/dist/Earshot.apk";
 let welcomeVerified = false;
 let activeView = "dashboard"; // "welcome" | "pair" | "dashboard"
 

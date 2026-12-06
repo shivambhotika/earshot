@@ -1,4 +1,7 @@
-# Nothing Pilot — Product & Engineering Specification (v1.0)
+# Nothing Pilot — Product & Engineering Specification (Historical Pre-1.0)
+
+> [!NOTE]
+> **Historical Design Spec:** This document was the original pre-1.0 design spec written under the working name *Nothing Pilot*. Several early ideas mentioned here — including a native iOS app and a cloud relay — were **intentionally not shipped**. **Earshot** is strictly local-first (macOS app + CLI + Android companion + local iPhone web app). For what actually shipped, see [README.md](README.md), [SECURITY.md](SECURITY.md), and [CHANGELOG.md](CHANGELOG.md).
 
 > **Vision:** A free, open-source macOS Notch & Ambient Audio Cockpit that brings full **Nothing & CMF** earbud/headphone control to Mac—and fuses it with an **Aria-style AI Agent Control Center** across your **Mac**, **Earbuds**, and **Phone**.
 

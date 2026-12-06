@@ -43,7 +43,7 @@ echo "────────────────────────�
 # 1. Build Android APK first so it can be bundled into the Mac app too
 export PATH="/opt/homebrew/opt/openjdk@17/bin:$PATH"
 "$REPO_ROOT/mobile/android/build-apk.sh"
-APK_SRC="$(ls -1 "$REPO_ROOT"/mobile/android/dist/NothingPilot-*.apk 2>/dev/null | head -n 1 || echo "$REPO_ROOT/mobile/android/dist/NothingPilot.apk")"
+APK_SRC="$(ls -1 "$REPO_ROOT"/mobile/android/dist/Earshot-*.apk 2>/dev/null | head -n 1 || echo "$REPO_ROOT/mobile/android/dist/Earshot.apk")"
 
 # 1b. Enforce pinned APK signing certificate
 if [ -f "$PINS_FILE" ]; then
@@ -61,7 +61,7 @@ if [ -f "$PINS_FILE" ]; then
   fi
 fi
 
-APK_OUT="$OUT_DIR/NothingPilot-${VERSION}.apk"
+APK_OUT="$OUT_DIR/Earshot-${VERSION}.apk"
 cp "$APK_SRC" "$APK_OUT"
 
 # 2. Build Mac app in release mode
@@ -155,7 +155,7 @@ cat > "$MANIFEST_PATH" <<EOF
   "macZipUrl": "https://github.com/${OWNER}/${REPO}/releases/download/v${VERSION}/${ZIP_NAME}",
   "sha256": "${SHA256}",
   "sizeMB": ${SIZE_MB},
-  "apkUrl": "https://github.com/${OWNER}/${REPO}/releases/download/v${VERSION}/NothingPilot-${VERSION}.apk",
+  "apkUrl": "https://github.com/${OWNER}/${REPO}/releases/download/v${VERSION}/Earshot-${VERSION}.apk",
   "apk": {
     "versionName": "${VERSION}",
     "versionCode": ${APK_VC},
