@@ -43,7 +43,7 @@
     })
     .catch(() => {});
 
-  // Interactive Live Notch Simulator
+  // Interactive Live Stageshow Device-Pair Simulator (MacBook Notch + Terminal + Satellite iPhone)
   const SCENARIOS = {
     safe: {
       agent: "CLAUDE CODE · AUTH-SERVICE",
@@ -51,6 +51,11 @@
       tierClass: "tier-safe",
       critical: false,
       title: "Run test suite in auth-service",
+      phoneTitle: "Run test suite",
+      phoneSub: "Tap to approve on Wi-Fi",
+      phoneBtn: "APPROVE",
+      termWaiting: "> waiting for approval: pytest tests/auth_test.py -q",
+      termApproved: "✓ 14 passed in 0.42s — continuing task",
       codeLines: [{ cls: "", text: "pytest tests/auth_test.py -q" }],
       voice: 'EARBUDS: "Claude wants to run pytest. Double-tap Next or nod to approve."',
       approveLabel: "APPROVE (SAFE)",
@@ -62,6 +67,11 @@
       tierClass: "tier-mod",
       critical: false,
       title: "Edit src/stripe_webhook.ts (Git checkpoint saved)",
+      phoneTitle: "Edit stripe_webhook.ts",
+      phoneSub: "Git checkpoint saved · 3s undo",
+      phoneBtn: "APPROVE",
+      termWaiting: "> waiting for approval: Edit src/stripe_webhook.ts",
+      termApproved: "✓ applied patch (checkpoint 9f4c2a saved)",
       codeLines: [
         { cls: "diff-del", text: "- if (!sig) return res.status(200).end();" },
         { cls: "diff-add", text: '+ if (!sig) return res.status(401).json({ error: "missing signature" });' }
@@ -76,6 +86,11 @@
       tierClass: "tier-crit",
       critical: true,
       title: "Delete build artifacts & force-push main",
+      phoneTitle: "rm -rf ./dist && force-push",
+      phoneSub: "Blocked on earbuds & web",
+      phoneBtn: "MAC SCREEN ONLY",
+      termWaiting: "> blocked (CRITICAL): rm -rf ./dist && git push --force",
+      termApproved: "✓ approved on Mac screen — running command",
       codeLines: [{ cls: "", text: "rm -rf ./dist && git push origin main --force" }],
       voice: "EARBUDS & VOICE LOCKED — THIS ACTION REQUIRES YOUR MAC SCREEN.",
       approveLabel: "HOLD 1.2s ON MAC SCREEN",
@@ -91,6 +106,12 @@
   const simVoice = document.getElementById("simVoice");
   const simActions = document.getElementById("simActions");
   const simBadge = document.getElementById("simMenuBadge");
+  const simTermLine = document.getElementById("simTermLine");
+  const simPhone = document.getElementById("simPhone");
+  const simPhoneTier = document.getElementById("simPhoneTier");
+  const simPhoneTitle = document.getElementById("simPhoneTitle");
+  const simPhoneSub = document.getElementById("simPhoneSub");
+  const simPhoneBtn = document.getElementById("simPhoneBtn");
   let holdTimer = null;
 
   function renderScenario(key) {
@@ -100,10 +121,27 @@
       b.classList.toggle("active", b.dataset.scenario === key);
     });
     simNotch.classList.toggle("critical", s.critical);
+    if (simPhone) simPhone.classList.toggle("critical", s.critical);
     simAgent.textContent = s.agent;
     simTier.textContent = s.tier;
     simTier.className = "tier-tag " + s.tierClass;
     simTitle.textContent = s.title;
+
+    if (simTermLine) {
+      simTermLine.textContent = s.termWaiting;
+      simTermLine.className = "term-line";
+    }
+    if (simPhoneTier) {
+      simPhoneTier.textContent = s.tier;
+      simPhoneTier.className = "phone-tier " + s.tierClass;
+    }
+    if (simPhoneTitle) simPhoneTitle.textContent = s.phoneTitle;
+    if (simPhoneSub) simPhoneSub.textContent = s.phoneSub;
+    if (simPhoneBtn) {
+      simPhoneBtn.textContent = s.phoneBtn;
+      simPhoneBtn.className = s.holdRequired ? "phone-cta locked" : "phone-cta";
+      simPhoneBtn.disabled = s.holdRequired;
+    }
 
     simCode.textContent = "";
     s.codeLines.forEach((line, idx) => {
@@ -131,17 +169,31 @@
     status.className = "notch-status";
     status.textContent = "WAITING";
 
-    function resolve(text, cls) {
+    function resolve(text, cls, approved) {
       status.textContent = text;
       status.className = "notch-status " + cls;
       simBadge.textContent = "EARSHOT · QUIET";
+      if (simTermLine) {
+        simTermLine.textContent = approved ? s.termApproved : "× denied by user — agent paused";
+        simTermLine.className = "term-line " + (approved ? "ok" : "err");
+      }
+      if (simPhoneSub) simPhoneSub.textContent = approved ? "Approved — synced" : "Denied — synced";
+      if (simPhoneBtn) {
+        simPhoneBtn.textContent = approved ? "ALL CLEAR" : "DENIED";
+        simPhoneBtn.className = "phone-cta locked";
+        simPhoneBtn.disabled = true;
+      }
+    }
+
+    if (simPhoneBtn && !s.holdRequired) {
+      simPhoneBtn.onclick = () => resolve("[APPROVED FROM PHONE]", "ok", true);
     }
 
     if (s.holdRequired) {
       const startHold = () => {
         status.textContent = "HOLDING…";
         status.className = "notch-status err";
-        holdTimer = setTimeout(() => resolve("[APPROVED ON SCREEN]", "ok"), 1200);
+        holdTimer = setTimeout(() => resolve("[APPROVED ON SCREEN]", "ok", true), 1200);
       };
       const cancelHold = () => {
         if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
@@ -156,10 +208,10 @@
       approveBtn.addEventListener("mouseleave", cancelHold);
       approveBtn.addEventListener("touchend", cancelHold);
     } else {
-      approveBtn.addEventListener("click", () => resolve("[APPROVED]", "ok"));
+      approveBtn.addEventListener("click", () => resolve("[APPROVED]", "ok", true));
     }
 
-    denyBtn.addEventListener("click", () => resolve("[DENIED]", "err"));
+    denyBtn.addEventListener("click", () => resolve("[DENIED]", "err", false));
 
     simActions.appendChild(approveBtn);
     simActions.appendChild(denyBtn);

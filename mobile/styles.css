@@ -589,10 +589,17 @@ body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px;
+  padding: 14px 16px;
   background: var(--surface);
   border: 1px solid var(--border-visible);
   border-radius: 10px;
+}
+.safari-handoff-card .btn {
+  min-height: 44px;
+}
+.safari-handoff-card .steer-input {
+  min-height: 42px;
+  font-size: 12px;
 }
 .safari-handoff-card[hidden] {
   display: none !important;

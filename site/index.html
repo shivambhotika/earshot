@@ -19,7 +19,7 @@
   <header>
     <div class="wrap nav">
       <a class="brand" href="/">
-        EARSHOT <span class="brand-ver" id="navVer">v1.1.0</span>
+        EARSHOT <span class="brand-ver" id="navVer">v1.1.1</span>
       </a>
       <nav class="nav-links">
         <a href="#try">DEMO</a>
@@ -46,7 +46,7 @@
       </div>
 
       <div class="hero-meta">
-        <a id="zipDownloadBtn" href="https://github.com/shivambhotika/nothing-pilot/releases/latest">Download .zip (v1.1.0)</a>
+        <a id="zipDownloadBtn" href="https://github.com/shivambhotika/nothing-pilot/releases/latest">Download .zip (v1.1.1)</a>
         <a href="/install.sh">Read install.sh</a>
         <a href="#build-from-source">Build from source</a>
         <a href="/security">Verify cert fingerprint</a>
@@ -55,13 +55,15 @@
         Terminal install avoids macOS Sequoia's Gatekeeper popup (Earshot is free &amp; indie-signed without Apple's $99/yr tax).
       </p>
 
-      <!-- Live Interactive Notch Simulator -->
-      <div class="sim-frame" id="try">
-        <div class="sim-screen-top">
-          <div class="sim-menubar">
-            <span>MacBook Pro · ⌥⇧Space</span>
-            <span id="simMenuBadge">EARSHOT · • 1</span>
+      <!-- Stageshow Device-Pair Hero: MacBook Notch + Background Terminal + Satellite iPhone -->
+      <div class="stage-wrap" id="try">
+        <div class="stage-viewport">
+          <div class="stage-menubar">
+            <span class="stage-menu-left">Finder · Terminal · ⌥⇧Space</span>
+            <span class="stage-menu-right" id="simMenuBadge">EARSHOT · • 1</span>
           </div>
+
+          <!-- Dynamic Island / MacBook Hardware Notch -->
           <div class="sim-notch" id="simNotch">
             <div class="notch-top">
               <span class="notch-agent" id="simAgent">CLAUDE CODE · AUTH-SERVICE</span>
@@ -69,12 +71,40 @@
             </div>
             <p class="notch-title" id="simTitle">Run test suite in auth-service</p>
             <div class="notch-code" id="simCode">pytest tests/auth_test.py -q</div>
-            <div class="notch-voice" id="simVoice">EARBUDS: "Claude wants to run pytest. Double-tap Next to approve."</div>
+            <div class="notch-voice" id="simVoice">EARBUDS: "Claude wants to run pytest. Double-tap Next or nod to approve."</div>
             <div class="notch-actions" id="simActions"></div>
           </div>
+
+          <!-- Quiet Background Terminal (real story line + muted placeholder context) -->
+          <div class="stage-terminal" aria-hidden="true">
+            <div class="term-chrome">
+              <span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span>
+              <span class="term-title">~/code/auth-service — claude</span>
+            </div>
+            <div class="term-body">
+              <div class="term-filler w-62"></div>
+              <div class="term-filler w-44"></div>
+              <div class="term-line" id="simTermLine">&gt; waiting for approval: pytest tests/auth_test.py -q</div>
+              <div class="term-filler w-54"></div>
+            </div>
+          </div>
+
+          <!-- Satellite iPhone Companion straddling bottom-right edge -->
+          <div class="stage-phone" id="simPhone">
+            <div class="phone-island"></div>
+            <div class="phone-top">
+              <span>EARSHOT</span>
+              <span class="phone-dot" id="simPhoneDot">LIVE</span>
+            </div>
+            <div class="phone-tier tier-safe" id="simPhoneTier">SAFE</div>
+            <div class="phone-title" id="simPhoneTitle">Run test suite</div>
+            <div class="phone-sub" id="simPhoneSub">Tap to approve on Wi-Fi</div>
+            <button class="phone-cta" id="simPhoneBtn" type="button">APPROVE</button>
+          </div>
         </div>
+
         <div class="sim-controls">
-          <span class="sim-label">TRY THE NOTCH LIVE</span>
+          <span class="sim-label">INTERACTIVE STAGE · TRY BOTH DEVICES</span>
           <div class="sim-pills">
             <button class="sim-pill active" data-scenario="safe" type="button">01 SAFE (PYTEST)</button>
             <button class="sim-pill" data-scenario="edit" type="button">02 EDIT (DIFF)</button>
@@ -187,7 +217,7 @@
         </div>
         <div class="install-row">
           <h3>02 — Manual .zip download</h3>
-          <p>Unzip <code>Earshot-1.1.0.zip</code>, drag <code>Earshot.app</code> to <code>/Applications</code>, open once, then approve in <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>.</p>
+          <p>Unzip <code>Earshot-1.1.1.zip</code>, drag <code>Earshot.app</code> to <code>/Applications</code>, open once, then approve in <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>.</p>
         </div>
         <div class="install-row" id="build-from-source">
           <h3>03 — Build from source</h3>

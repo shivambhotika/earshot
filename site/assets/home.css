@@ -156,37 +156,194 @@ h2 {
   font-size: 13px; color: var(--text-disabled); max-width: 640px; margin: 0 0 40px;
 }
 
-/* Interactive Live Notch Simulator */
-.sim-frame {
+/* Stageshow Device-Pair Hero Stage (MacBook Notch + Background Terminal + Satellite iPhone) */
+.stage-wrap {
   background: var(--surface);
   border: 1px solid var(--border-vis);
   border-radius: 14px;
   overflow: hidden;
 }
-.sim-screen-top {
-  background: #0A0A0A;
-  border-bottom: 1px solid var(--border);
-  padding: 0 16px 24px;
-  display: flex; flex-direction: column; align-items: center;
-  min-height: 256px;
+.stage-viewport {
   position: relative;
+  background: #080808;
+  border-bottom: 1px solid var(--border);
+  padding: 0 20px 26px;
+  min-height: 360px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow: hidden;
 }
-.sim-menubar {
-  width: 100%; display: flex; justify-content: space-between; align-items: center;
-  padding: 8px 4px; font-family: "Space Mono", monospace; font-size: 10px; color: #666;
+.stage-menubar {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 4px;
+  font-family: "Space Mono", monospace;
+  font-size: 10px;
+  color: #666666;
+  z-index: 2;
 }
 .sim-notch {
-  width: 100%; max-width: 520px;
-  background: var(--notch-bg);
-  border: 1px solid var(--notch-border);
+  position: relative;
+  z-index: 4;
+  width: 100%;
+  max-width: 510px;
+  background: #000000;
+  border: 1px solid #2A2A2A;
   border-top: none;
-  border-radius: 0 0 16px 16px;
+  border-radius: 0 0 18px 18px;
   padding: 16px 20px 18px;
-  color: var(--notch-text);
-  margin-top: -26px;
+  color: #FFFFFF;
+  margin-top: -28px;
   transition: border-color 180ms ease-out;
 }
 .sim-notch.critical { border-color: var(--accent); }
+
+/* Quiet background terminal (Stageshow restraint: filler bars + single story line) */
+.stage-terminal {
+  width: 100%;
+  max-width: 680px;
+  margin-top: 18px;
+  background: #0E0E0E;
+  border: 1px solid #1E1E1E;
+  border-radius: 10px 10px 0 0;
+  margin-bottom: -26px;
+  overflow: hidden;
+  align-self: flex-start;
+  margin-left: 12px;
+}
+.term-chrome {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border-bottom: 1px solid #1A1A1A;
+  background: #121212;
+}
+.term-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #2C2C2C;
+  display: inline-block;
+}
+.term-title {
+  margin-left: 6px;
+  font-family: "Space Mono", monospace;
+  font-size: 10px;
+  color: #666666;
+}
+.term-body {
+  padding: 14px 16px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.term-filler {
+  height: 7px;
+  border-radius: 3px;
+  background: #1B1B1B;
+}
+.term-filler.w-62 { width: 62%; }
+.term-filler.w-44 { width: 44%; }
+.term-filler.w-54 { width: 54%; }
+.term-line {
+  font-family: "Space Mono", monospace;
+  font-size: 11px;
+  color: #CFCFCF;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.term-line.ok { color: #4A9E5C; }
+.term-line.err { color: #D71921; }
+
+/* Satellite iPhone Companion straddling bottom-right margin (Stageshow device-pair) */
+.stage-phone {
+  position: absolute;
+  right: 22px;
+  bottom: -14px;
+  width: 196px;
+  background: #050505;
+  border: 1px solid #333333;
+  border-radius: 26px 26px 0 0;
+  padding: 10px 14px 26px;
+  z-index: 5;
+  color: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: border-color 180ms ease-out;
+}
+.stage-phone.critical { border-color: var(--accent); }
+.phone-island {
+  width: 56px;
+  height: 12px;
+  border-radius: 999px;
+  background: #141414;
+  margin: 0 auto 6px;
+}
+.phone-top {
+  display: flex;
+  justify-content: space-between;
+  font-family: "Space Mono", monospace;
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: #888888;
+}
+.phone-dot { color: #4A9E5C; }
+.phone-tier {
+  font-family: "Space Mono", monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  margin-top: 2px;
+}
+.phone-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: #FFFFFF;
+  line-height: 1.25;
+}
+.phone-sub {
+  font-size: 11px;
+  color: #888888;
+  line-height: 1.3;
+}
+.phone-cta {
+  margin-top: 4px;
+  font-family: "Space Mono", monospace;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 7px 10px;
+  border-radius: 999px;
+  border: 1px solid #FFFFFF;
+  background: #FFFFFF;
+  color: #000000;
+  cursor: pointer;
+}
+.phone-cta.locked {
+  background: transparent;
+  border-color: #333333;
+  color: #666666;
+  cursor: not-allowed;
+}
+@media (max-width: 780px) {
+  .stage-viewport { padding: 0 12px 18px; min-height: 0; }
+  .stage-terminal { display: none; }
+  .stage-phone {
+    position: static;
+    width: 100%;
+    max-width: 510px;
+    border-radius: 14px;
+    margin-top: 12px;
+    padding: 12px 14px 14px;
+  }
+  .phone-island { display: none; }
+}
 .notch-top {
   display: flex; justify-content: space-between; align-items: center;
   font-family: "Space Mono", monospace; font-size: 10px; letter-spacing: 0.08em;
