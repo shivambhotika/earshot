@@ -1,25 +1,25 @@
 {
   "schema": 2,
-  "channel": "beta",
-  "publishedAt": "2026-12-06T14:46:56Z",
-  "version": "1.0.0",
+  "channel": "stable",
+  "publishedAt": "2026-12-06T17:07:55Z",
+  "version": "1.1.2",
   "date": "2026-12-06",
   "public": true,
   "minMacOS": "14.0",
   "macCertSha256": "4da8c01d8f0eb78a4248c09bf732f9a8a3813d6a4c45b4ad980cf5350951070b",
-  "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v1.0.0/Earshot-1.0.0.zip",
-  "sha256": "858d7aee8038f48f556802f99c1bb60450e946f7ca3ec61d59f39ae1255a4b41",
-  "sizeMB": 3.3,
-  "apkUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v1.0.0/NothingPilot-1.0.0.apk",
+  "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v1.1.2/Earshot-1.1.2.zip",
+  "sha256": "4aef8e2dc7663f4ec94fc5381c5675707e1e3521164f84abee41e0c0990da2d1",
+  "sizeMB": 3.5,
+  "apkUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v1.1.2/NothingPilot-1.1.2.apk",
   "apk": {
-    "versionName": "1.0.0",
+    "versionName": "1.1.2",
     "versionCode": 9,
-    "sha256": "a69415c8b6a12058bb342c5d56a76b486eca382f8a4afd189fd595caef28113e"
+    "sha256": "6f070bf1f17c14aac801a4d76e6a2afe48d3bb9c2ce11f41e5b07539fbe9705a"
   },
   "notes": [
     "Nothing Pilot is now Earshot — walk away from your desk while your AI agents keep working.",
     "One-time 2-minute pairing QR with X25519 ephemeral claim, Mac Keychain secret storage, and screen-capture hiding.",
     "Works with any Bluetooth headphones, 3-step under-2-minute first run, Basic/Advanced Settings, earshot doctor & earshot uninstall."
   ],
-  "changelogUrl": "https://nothing-pilot.vercel.app/changelog#v1-0-0"
+  "changelogUrl": "https://nothing-pilot.vercel.app/changelog#v1-1-2"
 }

@@ -416,36 +416,57 @@ extension PilotStore {
                 return data
             }
 
-            let manifestFile = (channel == "beta") ? "release-beta.json" : "release.json"
-            var fetchedManifest: Data? = nil
-            var fetchedSig: Data? = nil
-            for baseURL in Brand.updateBaseURLs {
-                if let m = await fetch("\(baseURL)/\(manifestFile)"),
-                   let s = await fetch("\(baseURL)/\(manifestFile).sig") {
-                    fetchedManifest = m
-                    fetchedSig = s
-                    break
-                }
-            }
-            guard let manifestData = fetchedManifest,
-                  let sigData = fetchedSig,
-                  let sigStr = String(data: sigData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
-                if !silent {
-                    await MainActor.run { [weak self] in
-                        self?.updateStatusMessage = "[UPDATE CHECK FAILED — DOWNLOAD FROM THE SITE]"
+            func fetchVerifiedManifest(_ manifestFile: String) async -> (manifest: SignedReleaseManifest?, notNewer: Bool) {
+                var fetchedManifest: Data? = nil
+                var fetchedSig: Data? = nil
+                for baseURL in Brand.updateBaseURLs {
+                    if let m = await fetch("\(baseURL)/\(manifestFile)"),
+                       let s = await fetch("\(baseURL)/\(manifestFile).sig") {
+                        fetchedManifest = m
+                        fetchedSig = s
+                        break
                     }
                 }
-                return
+                guard let manifestData = fetchedManifest,
+                      let sigData = fetchedSig,
+                      let sigStr = String(data: sigData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                    return (nil, false)
+                }
+                do {
+                    let verified = try AppUpdateVerifier.verifyManifest(
+                        manifestBytes: manifestData,
+                        signatureBase64: sigStr,
+                        publicKeyBase64: pubKey,
+                        currentVersion: currentVer,
+                        currentMacOS: currentMacOS
+                    )
+                    return (verified, false)
+                } catch UpdateVerificationError.notNewerVersion {
+                    return (nil, true)
+                } catch {
+                    return (nil, false)
+                }
             }
 
-            do {
-                let verified = try AppUpdateVerifier.verifyManifest(
-                    manifestBytes: manifestData,
-                    signatureBase64: sigStr,
-                    publicKeyBase64: pubKey,
-                    currentVersion: currentVer,
-                    currentMacOS: currentMacOS
-                )
+            // Beta users always take whichever verified manifest is newer: beta or stable.
+            let filesToCheck = (channel == "beta") ? ["release-beta.json", "release.json"] : ["release.json"]
+            var bestManifest: SignedReleaseManifest? = nil
+            var anyUpToDate = false
+            for file in filesToCheck {
+                let res = await fetchVerifiedManifest(file)
+                if res.notNewer { anyUpToDate = true }
+                if let candidate = res.manifest {
+                    if let currentBest = bestManifest {
+                        if AppUpdateVerifier.isSemverGreater(candidate.version, than: currentBest.version) {
+                            bestManifest = candidate
+                        }
+                    } else {
+                        bestManifest = candidate
+                    }
+                }
+            }
+
+            if let verified = bestManifest {
                 await MainActor.run { [weak self] in
                     guard let self else { return }
                     if self.skippedUpdateVersion != verified.version {
@@ -453,13 +474,13 @@ extension PilotStore {
                     }
                     self.updateStatusMessage = "[UPDATE \(verified.version) AVAILABLE]"
                 }
-            } catch UpdateVerificationError.notNewerVersion {
+            } else if anyUpToDate {
                 if !silent {
                     await MainActor.run { [weak self] in
                         self?.updateStatusMessage = "[UP TO DATE (v\(currentVer))]"
                     }
                 }
-            } catch {
+            } else {
                 if !silent {
                     await MainActor.run { [weak self] in
                         self?.updateStatusMessage = "[UPDATE CHECK FAILED — DOWNLOAD FROM THE SITE]"

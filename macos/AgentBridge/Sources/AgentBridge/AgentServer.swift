@@ -276,7 +276,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
     /// Build 1.1: Non-invasive local `git write-tree` checkpoint manager for 1-click undo.
     public let checkpointManager = GitCheckpointManager()
     private var pendingPairingClaimConnection: (claimID: String, connection: NWConnection, timer: DispatchWorkItem)? = nil
-    private var autoApproveHandoffToken: String? = nil
+    private var pendingHandoffTransfer: (token: String, sourceDeviceID: String)? = nil
     public var pairingClaimTimeoutSeconds: TimeInterval = 60.0
     private var shortcutToken: String
     private var pendingPhoneMediaCommand: String? = nil
@@ -1257,14 +1257,18 @@ public final class AgentBridgeServer: @unchecked Sendable {
         }
 
         // Authenticated 1-Tap Browser Handoff (`POST /v1/pair/handoff`):
-        // Lets an already-paired browser (e.g. Brave on iOS) mint a 60s single-use pre-approved token
-        // to seamlessly transfer the session into Safari for Add-to-Home-Screen without re-scanning QR.
+        // Lets an already-paired per-device browser (e.g. Brave on iOS) transfer its slot to Safari.
+        // On claim, the source device is revoked & replaced 1-for-1 (never adds an extra device without Allow).
         if method == "POST" && rawPath == "/v1/pair/handoff" {
             let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
             switch outcome {
             case .phone(let auth):
                 let record = pairingManager.issueToken()
-                autoApproveHandoffToken = record.token
+                if let sourceID = auth.deviceID, !sourceID.isEmpty {
+                    pendingHandoffTransfer = (token: record.token, sourceDeviceID: sourceID)
+                } else {
+                    pendingHandoffTransfer = nil
+                }
                 sendAuthedJSON(["token": record.token], auth: auth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
             default:
                 sendAuthFailure(outcome, on: connection)
@@ -1307,8 +1311,11 @@ public final class AgentBridgeServer: @unchecked Sendable {
                     self?.resolvePairingClaimLocked(id: claimID, allow: false)
                 }
                 pendingPairingClaimConnection = (claimID: claimID, connection: connection, timer: timeoutWork)
-                if let handoff = autoApproveHandoffToken, BridgeSecurity.constantTimeEquals(handoff, req.token) {
-                    autoApproveHandoffToken = nil
+                if let transfer = pendingHandoffTransfer, BridgeSecurity.constantTimeEquals(transfer.token, req.token) {
+                    pendingHandoffTransfer = nil
+                    // Replace the source browser/device 1-for-1 so handoff never adds an extra unauthorized device
+                    deviceRegistry.remove(deviceID: transfer.sourceDeviceID)
+                    forwardSecrecyStore.revokeDevice(transfer.sourceDeviceID)
                     resolvePairingClaimLocked(id: claimID, allow: true)
                     return
                 }

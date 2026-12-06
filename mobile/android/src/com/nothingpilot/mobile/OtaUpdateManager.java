@@ -51,37 +51,47 @@ public final class OtaUpdateManager {
         int currentVC = MainActivity.resolveVersionCode(ctx);
         boolean useBeta = ctx.getSharedPreferences("nothing_pilot_prefs", Context.MODE_PRIVATE)
                 .getBoolean("update_channel_beta", false);
-        String manifestFile = useBeta ? "/release-beta.json" : "/release.json";
+        String[] manifestFiles = useBeta
+                ? new String[] { "/release-beta.json", "/release.json" }
+                : new String[] { "/release.json" };
         new Thread(() -> {
-            for (String base : Brand.UPDATE_BASE_URLS) {
-                try {
-                    HttpURLConnection conn = (HttpURLConnection) new URL(base + manifestFile).openConnection();
-                    conn.setRequestMethod("GET");
-                    conn.setConnectTimeout(6000);
-                    conn.setReadTimeout(8000);
-                    conn.setUseCaches(false);
-                    if (conn.getResponseCode() != 200) continue;
+            UpdateInfo best = null;
+            for (String manifestFile : manifestFiles) {
+                for (String base : Brand.UPDATE_BASE_URLS) {
+                    try {
+                        HttpURLConnection conn = (HttpURLConnection) new URL(base + manifestFile).openConnection();
+                        conn.setRequestMethod("GET");
+                        conn.setConnectTimeout(6000);
+                        conn.setReadTimeout(8000);
+                        conn.setUseCaches(false);
+                        if (conn.getResponseCode() != 200) continue;
 
-                    BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
-                    StringBuilder sb = new StringBuilder();
-                    String line;
-                    while ((line = br.readLine()) != null) sb.append(line);
-                    br.close();
+                        BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                        StringBuilder sb = new StringBuilder();
+                        String line;
+                        while ((line = br.readLine()) != null) sb.append(line);
+                        br.close();
 
-                    JSONObject json = new JSONObject(sb.toString());
-                    if (!json.optBoolean("public", true)) return;
-                    String apkUrl = json.optString("apkUrl", "");
-                    JSONObject apk = json.optJSONObject("apk");
-                    if (apk == null || apkUrl.isEmpty()) return;
+                        JSONObject json = new JSONObject(sb.toString());
+                        if (!json.optBoolean("public", true)) break;
+                        String apkUrl = json.optString("apkUrl", "");
+                        JSONObject apk = json.optJSONObject("apk");
+                        if (apk == null || apkUrl.isEmpty()) break;
 
-                    int remoteVC = apk.optInt("versionCode", 0);
-                    String remoteName = apk.optString("versionName", json.optString("version", ""));
-                    String sha256 = apk.optString("sha256", "");
-                    if (UpdateVersionPolicy.isUpdateAvailable(currentVC, remoteVC) && isAllowedHost(apkUrl) && !sha256.isEmpty()) {
-                        callback.onUpdateAvailable(new UpdateInfo(remoteName, remoteVC, apkUrl, sha256));
-                    }
-                    return;
-                } catch (Exception ignored) {}
+                        int remoteVC = apk.optInt("versionCode", 0);
+                        String remoteName = apk.optString("versionName", json.optString("version", ""));
+                        String sha256 = apk.optString("sha256", "");
+                        if (UpdateVersionPolicy.isUpdateAvailable(currentVC, remoteVC) && isAllowedHost(apkUrl) && !sha256.isEmpty()) {
+                            if (best == null || remoteVC > best.versionCode) {
+                                best = new UpdateInfo(remoteName, remoteVC, apkUrl, sha256);
+                            }
+                        }
+                        break;
+                    } catch (Exception ignored) {}
+                }
+            }
+            if (best != null) {
+                callback.onUpdateAvailable(best);
             }
         }, "EarshotOtaCheck").start();
     }

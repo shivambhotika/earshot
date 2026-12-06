@@ -117,11 +117,14 @@ else
     ${GH_FLAGS[@]+"${GH_FLAGS[@]}"}
 fi
 
-# 3. Commit & push updated manifest + .sig (beta NEVER touches site/release.json!)
+# 3. Commit & push updated manifest + .sig (beta NEVER touches site/release.json!
+#    Promoting to stable also advances site/release-beta.json so beta users never fall behind stable.)
 if [ "$CHANNEL" = "beta" ]; then
   git add site/release-beta.json site/release-beta.json.sig site/changelog.html site/assets/devices.json
 else
-  git add site/release.json site/release.json.sig site/changelog.html site/assets/devices.json
+  cp site/release.json site/release-beta.json
+  cp site/release.json.sig site/release-beta.json.sig
+  git add site/release.json site/release.json.sig site/release-beta.json site/release-beta.json.sig site/changelog.html site/assets/devices.json
 fi
 if ! git diff --cached --quiet; then
   MSG="chore(release): publish v${VERSION} (${CHANNEL}) signed OTA manifest"
