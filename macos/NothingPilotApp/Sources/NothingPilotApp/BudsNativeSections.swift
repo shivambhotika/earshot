@@ -14,42 +14,63 @@ struct BudsNativeSectionsView: View {
     @State private var copiedEQCode = false
     @State private var confirmingDualRestart = false
     @State private var confirmingDualOffDrop = false
+    @State private var showMoreControls = false
 
     var body: some View {
-        let caps = store.deviceState.capabilities
-        VStack(alignment: .leading, spacing: 14) {
-            // 2.1 Custom 3-band EQ (hidden if model lacks customPresetID!)
-            if let caps, let customID = caps.eq.customPresetID, store.deviceState.eqPresetID == customID {
-                customEQSection
-            }
-
-            // 2.2 Dual Connection (hidden if model lacks dualConnection!)
-            if let caps, caps.dualConnection != .none {
-                dualConnectionSection(caps: caps)
-            }
-
-            // 2.3 Read-Only Gestures Table (hidden unless gestureReadVerified == true!)
-            if let caps, caps.gestureReadVerified {
-                gesturesSection
-            }
-
-            // 2.4 Save / Restore Buds Setup Snapshot
-            if store.deviceState.isConnected {
-                HStack(spacing: 8) {
-                    smallPill("SAVE MY BUDS SETUP") { store.saveBudsSetupSnapshot() }
-                    if store.hasSavedBudsSetup {
-                        smallPill("RESTORE") { store.restoreBudsSetupSnapshot() }
+        if !store.deviceState.isConnected {
+            EmptyView()
+        } else {
+            let caps = store.deviceState.capabilities
+            VStack(alignment: .leading, spacing: 12) {
+                // Keep BUDS tab calm by default; reveal deeper Nothing hardware extras on demand
+                Button {
+                    withAnimation(.easeOut(duration: 0.15)) {
+                        showMoreControls.toggle()
                     }
-                    if let status = store.budsSetupStatus {
-                        Text(status)
-                            .font(NothingType.label(8, weight: .bold))
-                            .foregroundStyle(p.success)
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("MORE BUDS CONTROLS")
+                            .font(NothingType.label(9, weight: .bold))
+                            .tracking(0.9)
+                            .foregroundStyle(p.textSecondary)
+                        Spacer()
+                        Image(systemName: showMoreControls ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(p.textSecondary)
+                    }
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if showMoreControls {
+                    autoANCSection
+
+                    if let caps, let customID = caps.eq.customPresetID, store.deviceState.eqPresetID == customID {
+                        customEQSection
+                    }
+
+                    if let caps, caps.dualConnection != .none {
+                        dualConnectionSection(caps: caps)
+                    }
+
+                    if let caps, caps.gestureReadVerified {
+                        gesturesSection
+                    }
+
+                    HStack(spacing: 8) {
+                        smallPill("SAVE BUDS SETUP") { store.saveBudsSetupSnapshot() }
+                        if store.hasSavedBudsSetup {
+                            smallPill("RESTORE") { store.restoreBudsSetupSnapshot() }
+                        }
+                        if let status = store.budsSetupStatus {
+                            Text(status)
+                                .font(NothingType.label(8, weight: .bold))
+                                .foregroundStyle(p.success)
+                        }
                     }
                 }
             }
-
-            // Phase 3: Auto Noise Control + Focus 25 / 50 / 90
-            autoANCSection
         }
     }
 
