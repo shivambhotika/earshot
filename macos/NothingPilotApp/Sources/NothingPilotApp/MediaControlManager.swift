@@ -474,17 +474,24 @@ public final class MediaControlManager {
             }
         }
 
-        // Part 4 Zero-AppleScript MediaRemote Now Playing fallback (catches Firefox, Podcasts, Tidal, or denied Apple Events!)
-        if spotify == nil && music == nil && !others.contains(where: \.isPlaying),
+        // Part 4 Zero-AppleScript MediaRemote Now Playing (catches ANY browser movie/stream tab, Firefox, Podcasts, Tidal — even when Spotify/Music/YouTube are open & paused!)
+        let hasActiveNativePlayback = (spotify?.isPlaying == true) || (music?.isPlaying == true) || others.contains(where: \.isPlaying)
+        if !hasActiveNativePlayback,
            let mr = NowPlayingMediaRemoteBridge.queryNowPlaying() {
-            others.append(NowPlayingState(
+            let mrState = NowPlayingState(
                 app: .iina, // generic HID-routed system media source
                 title: mr.title,
                 artist: mr.artist.isEmpty ? "Now Playing" : mr.artist,
                 artworkURL: nil,
                 isPlaying: mr.isPlaying,
                 appVolume: previousVolume
-            ))
+            )
+            if mr.isPlaying {
+                // Active system Now Playing (e.g. movie in another browser tab) beats paused YouTube/Spotify tabs
+                others.insert(mrState, at: 0)
+            } else if spotify == nil && music == nil && others.isEmpty {
+                others.append(mrState)
+            }
         }
 
         // Dual-Device Phone Media: if Android reported playing within the last 60s, include as an active candidate
