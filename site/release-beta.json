@@ -1,25 +1,30 @@
 {
   "schema": 2,
   "channel": "beta",
-  "publishedAt": "2026-12-05T18:57:41Z",
-  "version": "0.3.0",
+  "publishedAt": "2026-12-06T09:25:29Z",
+  "version": "1.0.0",
   "date": "2026-12-06",
   "public": true,
   "minMacOS": "14.0",
-  "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.3.0/NothingPilot-0.3.0-macos.zip",
-  "sha256": "215e5250d72db867ce0f338e54a707c00ddd59dc28549ab028f23069707b2725",
-  "sizeMB": 2.8,
-  "apkUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.3.0/NothingPilot-0.3.0.apk",
+  "notarized": false,
+  "teamId": "24Z2B23848",
+  "signingTransition": "developer-id",
+  "macDmgUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v1.0.0/Earshot-1.0.0.dmg",
+  "macDmgSha256": "7cc967d6ca66a67e2af2071d8d3da35d2a4c41b3844e61ea82661759ed8b7969",
+  "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v1.0.0/Earshot-1.0.0-macos.zip",
+  "sha256": "0a27204926f2c5845b80363efb888799f28f637dc97b254ed78f84258c0959b2",
+  "sizeMB": 3.1,
+  "apkUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v1.0.0/NothingPilot-1.0.0.apk",
   "apk": {
-    "versionName": "0.3.0",
-    "versionCode": 8,
-    "sha256": "ced3ddb0cc61e1da7232e2f3b53a6b840f85cd93a29068b2a1930d1e5349dc62"
+    "versionName": "1.0.0",
+    "versionCode": 9,
+    "sha256": "c7b21c9ae4351a4db55298c2fe9acfbe52e9cb280b812a808b6e64012b3a5895"
   },
   "homebrewTap": false,
   "notes": [
-    "Universal Agent Hooks & Native Swift MCP (<5ms) for Claude Code, Cursor, Codex & Gemini CLI + inline code diffs",
-    "iPhone Web Push (RFC 8291 aes128gcm) + Tailscale HTTPS + iOS Shortcuts + Two Macs, One Phone switcher",
-    "Decluttered Notch Settings screen, 1/N approval switcher, FOCUS SESSION jump, MediaRemote & standard Bluetooth headphone support"
+    "Nothing Pilot is now Earshot — walk away from your desk while your AI agents keep working.",
+    "One-time 2-minute pairing QR with X25519 ephemeral claim, Mac Keychain secret storage, and screen-capture hiding.",
+    "Works with any Bluetooth headphones, 3-step under-2-minute first run, Basic/Advanced Settings, earshot doctor & earshot uninstall."
   ],
-  "changelogUrl": "https://nothing-pilot.vercel.app/changelog#v0-3-0"
+  "changelogUrl": "https://nothing-pilot.vercel.app/changelog#v1-0-0"
 }
