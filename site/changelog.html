@@ -33,6 +33,15 @@
       <h1>Changelog</h1>
       <p>Every release of Nothing Pilot for macOS and Android, including hardware safety notes.</p>
       <p>All notable changes to Earshot (formerly Nothing Pilot) are documented here.</p>
+<section class="cl-release" id="v1-1-3"><h2>v1.1.3 — 1-for-1 Pairing Handoff, Beta Updater Parity &amp; Earshot Release Assets (2026-12-07)</h2>
+<ul>
+<li><strong>1-for-1 Safari Handoff Security Fix:</strong> <code>/v1/pair/handoff</code> now binds to the requesting device ID and revokes/replaces the source browser&#x27;s key on claim — preventing any paired device from silently adding an extra unauthorized device without Mac confirmation.</li>
+<li><strong>Beta Channel Always Tracks Newer Release:</strong> Both macOS and Android updaters now compare <code>release-beta.json</code> and <code>release.json</code> when on beta and select whichever verified release is newer; <code>publish.sh</code> now advances <code>release-beta.json</code> automatically on every stable promotion.</li>
+<li><strong>Media Player &amp; Buds Tab Polish:</strong> Prioritized active macOS <code>MediaRemote</code> Now Playing (movies &amp; streams in any browser tab) over paused Spotify/Music/YouTube tabs, and tucked deep Nothing/CMF hardware extras (Dual Connection, Auto-ANC, Custom EQ, Gestures) under a progressive <code>MORE BUDS CONTROLS</code> disclosure hidden when buds are disconnected.</li>
+<li><strong>Clean <code>shivambhotika/earshot</code> Assets &amp; Docs:</strong> Updated release manifests (<code>release.json</code> &amp; <code>release-beta.json</code>) to point directly at <code>https://github.com/shivambhotika/earshot/releases/download/...</code>, renamed Android release APK to <code>Earshot-1.1.3.apk</code>, added a historical status banner to <code>SPEC.md</code>, and removed internal build notes from the public repo root.</li>
+</ul>
+
+</section>
 <section class="cl-release" id="v1-1-2"><h2>v1.1.2 — Unified Nothing Hardware UI, Calm Voice Cockpit &amp; Plain-HTTP iOS Safari Handoff (2026-12-06)</h2>
 <ul>
 <li><strong>Unified Nothing Red (<code>#D71921</code>) Switches &amp; Larger Notch Icons:</strong> Replaced mixed system blue switches and checkboxes with a single mechanical <code>NothingToggleStyle</code> across Settings, Setup, and Buds; bumped Notch header icons to <code>14pt</code> (<code>26×26</code>) and collapsed wing icons to <code>12–13pt</code> for effortless legibility; upgraded Setup footer and What&#x27;s New dismiss to clean monoline icons (fixing What&#x27;s New dismiss reactivity).</li>
