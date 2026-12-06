@@ -434,7 +434,7 @@ struct VoiceExtrasSectionsView: View {
                         .font(NothingType.label(9))
                         .foregroundStyle(p.textSecondary)
                 }
-                .toggleStyle(.checkbox)
+                .toggleStyle(NothingToggleStyle(palette: p))
             }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))

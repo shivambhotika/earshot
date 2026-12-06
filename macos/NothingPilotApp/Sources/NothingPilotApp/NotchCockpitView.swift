@@ -906,26 +906,55 @@ public struct NotchCockpitView: View {
             }
 
             if store.agentSnapshot.sessions.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("No agents connected yet.")
-                        .font(NothingType.body(12))
-                        .foregroundStyle(p.textSecondary)
-                    HStack(spacing: 8) {
-                        actionPill("SET UP CLAUDE CODE", filled: false) {
-                            store.installClaudeCodeHooks()
+                let connectedLabels: [String] = [
+                    ("claude", "Claude Code"), ("cursor", "Cursor"), ("codex", "Codex"),
+                    ("gemini", "Gemini"), ("windsurf", "Windsurf"), ("opencode", "OpenCode"),
+                    ("zed", "Zed"), ("t3code", "T3 Code"), ("cline", "Cline")
+                ].compactMap { store.installedAgentStatuses[$0.0] == true ? $0.1 : nil }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    if !connectedLabels.isEmpty {
+                        HStack(spacing: 6) {
+                            Circle().fill(p.success).frame(width: 6, height: 6)
+                            Text("READY · WATCHING \(connectedLabels.count) TOOL\(connectedLabels.count == 1 ? "" : "S")")
+                                .font(NothingType.label(9, weight: .bold))
+                                .tracking(0.8)
+                                .foregroundStyle(p.textDisplay)
                         }
-                    }
-                    if let msg = store.claudeHookSetupMessage {
-                        Text(msg)
-                            .font(NothingType.label(9))
+                        Text(connectedLabels.joined(separator: " · "))
+                            .font(NothingType.body(11, weight: .medium))
                             .foregroundStyle(p.textPrimary)
+                        Text("Automatic — start a task in any connected tool and Earshot will appear when it asks for permission.")
+                            .font(NothingType.body(11))
+                            .foregroundStyle(p.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("No coding tools connected yet.")
+                            .font(NothingType.body(12, weight: .medium))
+                            .foregroundStyle(p.textPrimary)
+                        Text("Connect Claude Code, Cursor, Codex, or Gemini once — Earshot listens automatically after that.")
+                            .font(NothingType.body(11))
+                            .foregroundStyle(p.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 8) {
+                            actionPill("CONNECT ALL TOOLS", filled: true) {
+                                store.installCLISymlink()
+                                store.installAgentHooks(agent: "all")
+                            }
+                        }
+                        if let msg = store.claudeHookSetupMessage {
+                            Text(msg)
+                                .font(NothingType.label(9))
+                                .foregroundStyle(p.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
+                .onAppear { store.refreshAgentHookStatuses() }
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("ACTIVE SESSIONS")

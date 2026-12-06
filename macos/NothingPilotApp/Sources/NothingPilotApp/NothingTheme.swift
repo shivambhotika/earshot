@@ -102,3 +102,40 @@ public struct SegmentedBar: View {
         }
     }
 }
+
+/// Unified Nothing hardware toggle switch (Nothing Red #D71921 when ON, flat monochrome when OFF).
+/// Replaces inconsistent macOS blue switches and checkboxes across Settings, Setup, and Notch.
+public struct NothingToggleStyle: ToggleStyle {
+    let p: NothingPalette
+
+    public init(palette: NothingPalette) {
+        self.p = palette
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.label
+            Button {
+                withAnimation(.easeOut(duration: 0.14)) {
+                    configuration.isOn.toggle()
+                }
+            } label: {
+                ZStack(alignment: configuration.isOn ? .trailing : .leading) {
+                    Capsule()
+                        .fill(configuration.isOn ? p.accent : p.surfaceRaised)
+                        .frame(width: 30, height: 17)
+                        .overlay(
+                            Capsule()
+                                .stroke(configuration.isOn ? p.accent : p.borderVisible, lineWidth: 1)
+                        )
+                    Circle()
+                        .fill(configuration.isOn ? Color.white : p.textSecondary)
+                        .frame(width: 11, height: 11)
+                        .padding(.horizontal, 3)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(.isButton)
+        }
+    }
+}

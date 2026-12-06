@@ -534,7 +534,7 @@ function render(snapshot) {
   if (sessionSig !== lastSessionsSignature) {
     lastSessionsSignature = sessionSig;
     if (sessions.length === 0) {
-      sessionsListEl.innerHTML = `<div class="empty-state">[NO AGENTS RUNNING]</div>`;
+      sessionsListEl.innerHTML = `<div class="empty-state">[READY — LISTENING FOR AGENTS]</div>`;
     } else {
       sessionsListEl.innerHTML = sessions.map((s) => `
         <div class="session-row">

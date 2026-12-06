@@ -522,8 +522,7 @@ private struct WelcomeSetupView: View {
                         Spacer()
                         Toggle("", isOn: $store.launchAtLoginEnabled)
                             .labelsHidden()
-                            .toggleStyle(.switch)
-                            .controlSize(.mini)
+                            .toggleStyle(NothingToggleStyle(palette: p))
                     }
                     .padding(.vertical, 12)
                     Rectangle().fill(p.border).frame(height: 1)

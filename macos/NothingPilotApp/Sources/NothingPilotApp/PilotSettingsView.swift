@@ -391,8 +391,7 @@ public struct PilotSettingsView: View {
                     Spacer()
                     Toggle("", isOn: $store.keepAwakeWhileAgentsActive)
                         .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
+                        .toggleStyle(NothingToggleStyle(palette: p))
                 }
                 .padding(.vertical, 8)
                 Rectangle().fill(p.border).frame(height: 1)
@@ -456,8 +455,7 @@ public struct PilotSettingsView: View {
                     Spacer()
                     Toggle("", isOn: $store.autoSilenceDuringCalls)
                         .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
+                        .toggleStyle(NothingToggleStyle(palette: p))
                 }
                 .padding(.vertical, 8)
                 Rectangle().fill(p.border).frame(height: 1)
@@ -870,8 +868,7 @@ public struct PilotSettingsView: View {
             Spacer()
             Toggle("", isOn: isOn)
                 .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
+                .toggleStyle(NothingToggleStyle(palette: p))
         }
         .padding(.vertical, 8)
     }
