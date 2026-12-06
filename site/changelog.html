@@ -33,6 +33,14 @@
       <h1>Changelog</h1>
       <p>Every release of Nothing Pilot for macOS and Android, including hardware safety notes.</p>
       <p>All notable changes to Earshot (formerly Nothing Pilot) are documented here.</p>
+<section class="cl-release" id="v1-1-2"><h2>v1.1.2 — Unified Nothing Hardware UI, Calm Voice Cockpit &amp; Plain-HTTP iOS Safari Handoff (2026-12-06)</h2>
+<ul>
+<li><strong>Unified Nothing Red (<code>#D71921</code>) Switches &amp; Larger Notch Icons:</strong> Replaced mixed system blue switches and checkboxes with a single mechanical <code>NothingToggleStyle</code> across Settings, Setup, and Buds; bumped Notch header icons to <code>14pt</code> (<code>26×26</code>) and collapsed wing icons to <code>12–13pt</code> for effortless legibility; upgraded Setup footer and What&#x27;s New dismiss to clean monoline icons (fixing What&#x27;s New dismiss reactivity).</li>
+<li><strong>Calm 3-Group <code>VOICE</code> Tab &amp; Truthful Ready State:</strong> Simplified the Notch <code>VOICE</code> tab (-300 lines of clutter) into 3 clean groups (Voice Steer, Alerts &amp; Audio, Earbud Gestures + Settings link), replaced the misleading &quot;No agents connected yet&quot; banner with a truthful <code>READY · WATCHING N TOOLS</code> status when tools are connected, and strictly gated Auto Noise Control on connected Nothing/CMF earbuds.</li>
+<li><strong>Reliable Plain-HTTP iOS Safari Handoff:</strong> Added a selectable transfer link box + synchronous <code>execCommand(&quot;copy&quot;)</code> fallback so iPhone Brave/Chrome users can copy a 60s pre-approved transfer link into Safari even on plain local Wi-Fi HTTP.</li>
+</ul>
+
+</section>
 <section class="cl-release" id="v1-1-1"><h2>v1.1.1 — Instant iPhone Pairing, 1-Tap Safari Handoff &amp; Deadlock Fix (2026-12-06)</h2>
 <ul>
 <li><strong>Instant iPhone QR pairing &amp; Brave → Safari handoff:</strong> Fixed per-device HMAC auth for v3 QR-paired web clients (eliminating the false &quot;unpaired&quot; 401/426 loop), added instant <code>0x16</code> TLS-reject on the plain-HTTP LAN port (eliminating Brave/Safari&#x27;s 3–6s HTTPS-First timeout), and added authenticated 1-tap <code>POST /v1/pair/handoff</code> (<code>OPEN IN SAFARI</code> / <code>COPY SAFARI LINK</code>) so non-Safari iOS browsers transfer straight into Safari for Add-to-Home-Screen without re-scanning.</li>
