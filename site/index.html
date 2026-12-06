@@ -1,264 +1,538 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8"/>
   <meta name="viewport" content="width=device-width,initial-scale=1"/>
-  <title>Earshot — Walk away from your desk. Your AI agents keep working.</title>
-  <meta name="description" content="Earshot tells you in your earbuds when Claude Code, Codex, Cursor or Gemini needs you. Approve safe steps with a tap; dangerous steps always need your screen. Free, open source, local."/>
+  <title>Earshot — Walk away. Your AI agents keep working.</title>
+  <meta name="description" content="Earshot tells you in your earbuds when Claude Code, Cursor, Codex, or Gemini needs you. Approve safe steps with a tap; dangerous steps always need your screen. Free, open source, local."/>
   <link rel="icon" href="/assets/icon.svg" type="image/svg+xml"/>
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png"/>
   <meta property="og:title" content="Earshot — Walk away. Your agents keep working."/>
   <meta property="og:description" content="Approve safe AI coding agent steps from your earbuds, phone, or Mac notch. Free, open source, local."/>
   <meta property="og:image" content="/assets/og.png"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+  <link href="https://fonts.googleapis.com/css2?family=Doto:wght@400;600&family=Space+Grotesk:wght@300;400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet"/>
   <style>
-    :root {
-      --bg: #000000;
-      --surface: #0D0D0D;
-      --border: #1F1F1F;
-      --border-hi: #333333;
-      --text: #E8E8E8;
-      --muted: #999999;
+    :root, [data-theme="dark"] {
+      --black: #000000;
+      --surface: #0E0E0E;
+      --surface-raised: #171717;
+      --border: #222222;
+      --border-vis: #333333;
+      --text-disabled: #666666;
+      --text-secondary: #999999;
+      --text-primary: #E8E8E8;
+      --text-display: #FFFFFF;
       --accent: #D71921;
-      --ok: #34C759;
-      --warn: #FF9F0A;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+      --success: #4A9E5C;
+      --warning: #D4A843;
+      --interactive: #5B9BF6;
+      --dot: rgba(255, 255, 255, 0.06);
+      --notch-bg: #050505;
+      --notch-border: #262626;
+      --notch-text: #FFFFFF;
+      --notch-muted: #999999;
+    }
+    [data-theme="light"] {
+      --black: #F5F5F5;
+      --surface: #FFFFFF;
+      --surface-raised: #EFEFEF;
+      --border: #E4E4E4;
+      --border-vis: #CCCCCC;
+      --text-disabled: #8A8A8A;
+      --text-secondary: #5E5E5E;
+      --text-primary: #1A1A1A;
+      --text-display: #000000;
+      --accent: #D71921;
+      --success: #2F7D42;
+      --warning: #B0831F;
+      --interactive: #007AFF;
+      --dot: rgba(0, 0, 0, 0.06);
+      --notch-bg: #050505;
+      --notch-border: #262626;
+      --notch-text: #FFFFFF;
+      --notch-muted: #999999;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); line-height: 1.6; -webkit-font-smoothing: antialiased; }
-    a { color: #FFFFFF; text-decoration: none; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--black);
+      color: var(--text-primary);
+      font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+      background-image: radial-gradient(var(--dot) 1px, transparent 1px);
+      background-size: 16px 16px;
+    }
+    a { color: var(--text-display); text-decoration: none; }
     a:hover { text-decoration: underline; }
-    .wrap { max-width: 920px; margin: 0 auto; padding: 0 24px; }
-    header { border-bottom: 1px solid var(--border); padding: 18px 0; }
-    .nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-    .brand { font-family: var(--mono); font-size: 13px; font-weight: 700; letter-spacing: .14em; color: #FFF; }
-    .nav-links { display: flex; gap: 20px; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; color: var(--muted); }
-    .nav-links a { color: var(--muted); }
-    .nav-links a:hover { color: #FFF; text-decoration: none; }
-    section { padding: 64px 0; border-bottom: 1px solid var(--border); }
-    h1 { font-size: clamp(34px, 6vw, 54px); line-height: 1.08; letter-spacing: -.03em; margin: 0 0 18px; color: #FFF; }
-    h2 { font-size: clamp(22px, 3.5vw, 30px); line-height: 1.2; letter-spacing: -.02em; margin: 0 0 14px; color: #FFF; }
-    .kicker { font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: .12em; color: var(--muted); text-transform: uppercase; margin-bottom: 12px; display: block; }
-    .lead { font-size: 18px; color: #CCCCCC; max-width: 660px; margin: 0 0 14px; }
-    .bullets { margin: 0 0 28px; padding-left: 20px; color: var(--muted); max-width: 640px; }
-    .bullets li { margin-bottom: 6px; }
-    .cta-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-    .sub-links { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 14px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
-    .sub-links a { color: #CCCCCC; text-decoration: underline; }
-    .btn { display: inline-flex; align-items: center; gap: 8px; padding: 13px 22px; border-radius: 999px; font-family: var(--mono); font-size: 12px; font-weight: 700; letter-spacing: .08em; cursor: pointer; border: 1px solid var(--border-hi); color: #FFF; background: transparent; }
-    .btn.primary { background: #FFF; color: #000; border-color: #FFF; }
-    .btn:hover { text-decoration: none; opacity: .9; }
-    .code-box { font-family: var(--mono); font-size: 12px; background: var(--surface); border: 1px solid var(--border-hi); border-radius: 10px; padding: 12px 14px; color: #E8E8E8; overflow-x: auto; margin: 10px 0; }
-    .video-box { width: 100%; border-radius: 14px; overflow: hidden; border: 1px solid var(--border-hi); background: var(--surface); }
-    .video-box video { width: 100%; display: block; aspect-ratio: 16/9; background: #000; }
-    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 24px; }
-    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-top: 24px; }
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
-    .card h3 { margin: 0 0 8px; font-size: 15px; color: #FFF; }
-    .card p { margin: 0; font-size: 14px; color: var(--muted); }
-    .badge { display: inline-block; font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: .08em; padding: 3px 8px; border-radius: 999px; margin-bottom: 10px; }
-    .b-safe { background: rgba(52,199,89,.15); color: var(--ok); }
-    .b-mod { background: rgba(255,255,255,.12); color: #FFF; }
-    .b-elev { background: rgba(255,159,10,.16); color: var(--warn); }
-    .b-crit { background: rgba(215,25,33,.2); color: #FF453A; }
-    .guide-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 12px; }
-    .guide-step { background: #070707; border: 1px solid var(--border-hi); border-radius: 8px; padding: 12px; font-size: 13px; color: #CCC; }
-    .guide-step strong { display: block; font-family: var(--mono); font-size: 10px; letter-spacing: .08em; color: #FFF; margin-bottom: 4px; }
-    details { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px; margin-bottom: 10px; }
-    summary { cursor: pointer; font-weight: 600; color: #FFF; font-size: 15px; }
-    details p { margin: 10px 0 0; color: var(--muted); font-size: 14px; }
-    footer { padding: 36px 0 56px; color: var(--muted); font-size: 13px; }
-    .foot-links { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 14px; font-family: var(--mono); font-size: 11px; letter-spacing: .06em; }
-    .foot-links a { color: #CCC; }
+    code {
+      font-family: "Space Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.9em;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+
+    /* Header */
+    header {
+      position: sticky; top: 0; z-index: 20;
+      background: var(--black);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 16px; padding: 16px 0;
+    }
+    .brand {
+      font-family: "Space Mono", monospace;
+      font-size: 13px; font-weight: 700; letter-spacing: 0.16em;
+      color: var(--text-display);
+      display: inline-flex; align-items: center; gap: 10px;
+    }
+    .brand-ver {
+      font-size: 10px; font-weight: 400; letter-spacing: 0.08em;
+      color: var(--text-disabled);
+    }
+    .nav-links {
+      display: flex; align-items: center; gap: 20px; flex-wrap: wrap;
+      font-family: "Space Mono", monospace; font-size: 11px; letter-spacing: 0.08em;
+    }
+    .nav-links a { color: var(--text-secondary); }
+    .nav-links a:hover { color: var(--text-display); text-decoration: none; }
+    .theme-btn {
+      font-family: "Space Mono", monospace; font-size: 10px; letter-spacing: 0.1em;
+      background: transparent; color: var(--text-secondary);
+      border: 1px solid var(--border-vis); border-radius: 999px;
+      padding: 4px 10px; cursor: pointer;
+    }
+    .theme-btn:hover { color: var(--text-display); border-color: var(--text-display); }
+
+    /* Sections */
+    section { padding: 72px 0; border-bottom: 1px solid var(--border); }
+    .kicker {
+      font-family: "Space Mono", monospace; font-size: 11px; font-weight: 400;
+      letter-spacing: 0.12em; color: var(--text-disabled); text-transform: uppercase;
+      margin-bottom: 14px; display: block;
+    }
+    h1 {
+      font-size: clamp(38px, 6.2vw, 64px);
+      font-weight: 400; line-height: 1.04; letter-spacing: -0.03em;
+      margin: 0 0 20px; color: var(--text-display); max-width: 780px;
+    }
+    h2 {
+      font-size: clamp(24px, 3.6vw, 34px);
+      font-weight: 400; line-height: 1.15; letter-spacing: -0.02em;
+      margin: 0 0 14px; color: var(--text-display);
+    }
+    .lead {
+      font-size: 17px; color: var(--text-secondary);
+      max-width: 620px; margin: 0 0 28px;
+    }
+
+    /* Install bar */
+    .install-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      background: var(--surface); border: 1px solid var(--border-vis);
+      border-radius: 999px; padding: 8px 8px 8px 20px;
+      max-width: 660px; margin-bottom: 14px;
+    }
+    .install-cmd {
+      font-family: "Space Mono", monospace; font-size: 12px; color: var(--text-primary);
+      overflow-x: auto; white-space: nowrap; scrollbar-width: none;
+    }
+    .install-cmd::-webkit-scrollbar { display: none; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 10px 18px; border-radius: 999px;
+      font-family: "Space Mono", monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.08em;
+      cursor: pointer; border: 1px solid var(--border-vis);
+      color: var(--text-display); background: transparent;
+      white-space: nowrap; transition: opacity 160ms ease-out;
+    }
+    .btn.primary {
+      background: var(--text-display); color: var(--black); border-color: var(--text-display);
+    }
+    .btn.danger {
+      background: var(--accent); color: #FFFFFF; border-color: var(--accent);
+    }
+    .btn:hover { opacity: 0.86; text-decoration: none; }
+
+    .hero-meta {
+      display: flex; flex-wrap: wrap; gap: 18px; align-items: center;
+      font-family: "Space Mono", monospace; font-size: 11px; color: var(--text-secondary);
+      margin-bottom: 12px;
+    }
+    .hero-meta a { color: var(--text-secondary); text-decoration: underline; }
+    .hero-meta a:hover { color: var(--text-display); }
+    .gatekeeper-note {
+      font-size: 13px; color: var(--text-disabled); max-width: 640px; margin: 0 0 40px;
+    }
+
+    /* Interactive Live Notch Simulator */
+    .sim-frame {
+      background: var(--surface);
+      border: 1px solid var(--border-vis);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .sim-screen-top {
+      background: #0A0A0A;
+      border-bottom: 1px solid var(--border);
+      padding: 0 16px 24px;
+      display: flex; flex-direction: column; align-items: center;
+      min-height: 256px;
+      position: relative;
+    }
+    .sim-menubar {
+      width: 100%; display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 4px; font-family: "Space Mono", monospace; font-size: 10px; color: #666;
+    }
+    .sim-notch {
+      width: 100%; max-width: 520px;
+      background: var(--notch-bg);
+      border: 1px solid var(--notch-border);
+      border-top: none;
+      border-radius: 0 0 16px 16px;
+      padding: 16px 20px 18px;
+      color: var(--notch-text);
+      margin-top: -26px;
+      transition: border-color 180ms ease-out;
+    }
+    .sim-notch.critical { border-color: var(--accent); }
+    .notch-top {
+      display: flex; justify-content: space-between; align-items: center;
+      font-family: "Space Mono", monospace; font-size: 10px; letter-spacing: 0.08em;
+      margin-bottom: 10px;
+    }
+    .notch-agent { color: #999; }
+    .tier-tag { font-weight: 700; }
+    .tier-safe { color: var(--success); }
+    .tier-mod { color: #FFFFFF; }
+    .tier-crit { color: var(--accent); }
+    .notch-title { font-size: 15px; font-weight: 500; margin: 0 0 8px; color: #FFF; }
+    .notch-code {
+      font-family: "Space Mono", monospace; font-size: 11px;
+      background: #111; border: 1px solid #222; border-radius: 6px;
+      padding: 8px 10px; color: #DDD; margin-bottom: 12px;
+      overflow-x: auto; white-space: pre;
+    }
+    .diff-add { color: #4A9E5C; }
+    .diff-del { color: #D71921; }
+    .notch-voice {
+      font-family: "Space Mono", monospace; font-size: 10px; color: #888;
+      margin-bottom: 12px;
+    }
+    .notch-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .notch-btn {
+      font-family: "Space Mono", monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.08em;
+      padding: 7px 14px; border-radius: 999px; cursor: pointer;
+      border: 1px solid #333; background: transparent; color: #E8E8E8;
+    }
+    .notch-btn.solid { background: #FFF; color: #000; border-color: #FFF; }
+    .notch-btn.crit { background: var(--accent); color: #FFF; border-color: var(--accent); }
+    .notch-status {
+      font-family: "Space Mono", monospace; font-size: 10px; letter-spacing: 0.08em;
+      margin-left: auto;
+    }
+    .sim-controls {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 14px 18px;
+      background: var(--surface);
+    }
+    .sim-label {
+      font-family: "Space Mono", monospace; font-size: 10px; letter-spacing: 0.1em;
+      color: var(--text-disabled);
+    }
+    .sim-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+    .sim-pill {
+      font-family: "Space Mono", monospace; font-size: 10px; font-weight: 700; letter-spacing: 0.06em;
+      padding: 6px 12px; border-radius: 999px; cursor: pointer;
+      border: 1px solid var(--border-vis); background: transparent; color: var(--text-secondary);
+    }
+    .sim-pill.active {
+      background: var(--text-display); color: var(--black); border-color: var(--text-display);
+    }
+
+    /* Hairline Step Grid */
+    .steps-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 28px; margin-top: 32px;
+    }
+    .step-num {
+      font-family: "Doto", "Space Mono", monospace;
+      font-size: 40px; line-height: 1; color: var(--text-display);
+      margin-bottom: 14px; display: block;
+    }
+    .step-item h3 { margin: 0 0 8px; font-size: 17px; font-weight: 500; color: var(--text-display); }
+    .step-item p { margin: 0; font-size: 14px; color: var(--text-secondary); }
+
+    /* Safety Table (Hairline Spec Sheet) */
+    .spec-table { margin-top: 28px; border-top: 1px solid var(--border); }
+    .spec-row {
+      display: grid; grid-template-columns: 120px 1fr 220px;
+      gap: 16px; align-items: baseline;
+      padding: 16px 0; border-bottom: 1px solid var(--border);
+    }
+    @media (max-width: 700px) {
+      .spec-row { grid-template-columns: 1fr; gap: 6px; }
+    }
+    .spec-tier {
+      font-family: "Space Mono", monospace; font-size: 11px; font-weight: 700; letter-spacing: 0.1em;
+    }
+    .spec-desc { font-size: 14px; color: var(--text-primary); }
+    .spec-desc span { color: var(--text-secondary); display: block; font-size: 13px; margin-top: 2px; }
+    .spec-rule {
+      font-family: "Space Mono", monospace; font-size: 11px; color: var(--text-secondary);
+      text-align: right;
+    }
+    @media (max-width: 700px) { .spec-rule { text-align: left; } }
+
+    /* Capabilities Grid */
+    .cap-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1px; background: var(--border);
+      border: 1px solid var(--border); margin-top: 28px;
+    }
+    .cap-cell { background: var(--black); padding: 22px; }
+    .cap-cell .kicker { margin-bottom: 8px; font-size: 10px; }
+    .cap-cell h3 { margin: 0 0 8px; font-size: 16px; font-weight: 500; color: var(--text-display); }
+    .cap-cell p { margin: 0; font-size: 13px; color: var(--text-secondary); }
+
+    /* Install Cards */
+    .install-list { margin-top: 28px; border-top: 1px solid var(--border); }
+    .install-row { padding: 22px 0; border-bottom: 1px solid var(--border); }
+    .install-row h3 { margin: 0 0 8px; font-size: 16px; font-weight: 500; color: var(--text-display); }
+    .install-row p { margin: 0 0 10px; font-size: 14px; color: var(--text-secondary); max-width: 720px; }
+    .code-box {
+      font-family: "Space Mono", monospace; font-size: 12px;
+      background: var(--surface); border: 1px solid var(--border-vis);
+      border-radius: 8px; padding: 12px 14px; color: var(--text-primary);
+      overflow-x: auto;
+    }
+
+    /* FAQ */
+    details { border-bottom: 1px solid var(--border); padding: 16px 0; }
+    details:first-of-type { border-top: 1px solid var(--border); margin-top: 24px; }
+    summary {
+      cursor: pointer; font-size: 15px; font-weight: 500; color: var(--text-display);
+      list-style: none; display: flex; justify-content: space-between; align-items: center;
+    }
+    summary::after {
+      content: "+"; font-family: "Space Mono", monospace; color: var(--text-disabled);
+    }
+    details[open] summary::after { content: "−"; color: var(--text-display); }
+    details p { margin: 10px 0 0; font-size: 14px; color: var(--text-secondary); max-width: 720px; }
+
+    footer { padding: 40px 0 64px; font-size: 13px; color: var(--text-disabled); }
+    .foot-links {
+      display: flex; flex-wrap: wrap; gap: 20px; margin-bottom: 14px;
+      font-family: "Space Mono", monospace; font-size: 11px; letter-spacing: 0.08em;
+    }
+    .foot-links a { color: var(--text-secondary); }
   </style>
 </head>
 <body>
   <header>
     <div class="wrap nav">
-      <a class="brand" href="/">EARSHOT</a>
+      <a class="brand" href="/">
+        EARSHOT <span class="brand-ver" id="navVer">v1.1.0</span>
+      </a>
       <nav class="nav-links">
-        <a href="#install">INSTALL</a>
-        <a href="#how">HOW IT WORKS</a>
+        <a href="#try">DEMO</a>
         <a href="#safety">SAFETY</a>
+        <a href="#install">INSTALL</a>
         <a href="/security">SECURITY</a>
         <a href="/changelog">CHANGELOG</a>
         <a href="https://github.com/shivambhotika/nothing-pilot">GITHUB</a>
+        <button class="theme-btn" id="themeBtn" type="button">LIGHT</button>
       </nav>
     </div>
   </header>
 
   <main class="wrap">
-    <!-- 1. Hero -->
+    <!-- 1. Hero + Interactive Notch -->
     <section id="hero">
-      <span class="kicker">MACOS 14+ · FREE · OPEN SOURCE · LOCAL</span>
-      <h1>Walk away. Your agents keep working.</h1>
-      <p class="lead">Earshot tells you in your earbuds when Claude Code, Codex, Cursor, OpenCode, Windsurf, Zed, T3 Code, Cline, Gemini, or any MCP/CLI agent needs you.</p>
-      <ul class="bullets">
-        <li>You approve safe steps with a tap on your earbuds, from your phone, or from the Mac notch.</li>
-        <li>Dangerous steps, such as deleting files, force-pushing or production deploys, always need your screen.</li>
-        <li>It's free, open source, and runs on your own Mac.</li>
-      </ul>
-      <div class="cta-row">
-        <button class="btn primary" id="copyInstallBtn" type="button">COPY TERMINAL INSTALL (RECOMMENDED)</button>
-        <a class="btn" id="zipDownloadBtn" href="https://github.com/shivambhotika/nothing-pilot/releases/latest">DOWNLOAD .ZIP</a>
+      <span class="kicker">MACOS 14+ · 3.6 MB · LOCAL · FREE &amp; MIT OPEN SOURCE</span>
+      <h1>Walk away. Your AI agents keep working.</h1>
+      <p class="lead">Earshot reads permission prompts from Claude Code, Cursor, Codex, and Gemini straight into your earbuds or phone — while keeping dangerous commands locked to your Mac screen.</p>
+
+      <div class="install-bar">
+        <div class="install-cmd" id="heroCmd">curl -fsSL https://tryearshot.vercel.app/install.sh | bash</div>
+        <button class="btn primary" id="copyInstallBtn" type="button">COPY</button>
       </div>
-      <p style="margin-top:10px;font-size:13px;color:var(--muted);max-width:640px;line-height:1.5;">
-        <strong>Why Terminal?</strong> Earshot is free &amp; indie-signed (no Apple Developer tax), so browser <code>.zip</code> downloads trigger macOS Sequoia's Gatekeeper warning. The 1-line Terminal command installs cleanly with zero popups — or if you use the <code>.zip</code>, open <em>System Settings → Privacy &amp; Security → Open Anyway</em>.
-      </p>
-      <div class="sub-links">
-        <a href="/install.sh">Read the script first</a>
+
+      <div class="hero-meta">
+        <a id="zipDownloadBtn" href="https://github.com/shivambhotika/nothing-pilot/releases/latest">Download .zip (v1.1.0)</a>
+        <a href="/install.sh">Read install.sh</a>
         <a href="#build-from-source">Build from source</a>
-        <a href="/security">Verify certificate fingerprint</a>
+        <a href="/security">Verify cert fingerprint</a>
+      </div>
+      <p class="gatekeeper-note">
+        Terminal install avoids macOS Sequoia's Gatekeeper popup (Earshot is free &amp; indie-signed without Apple's $99/yr tax).
+      </p>
+
+      <!-- Live Interactive Notch Simulator -->
+      <div class="sim-frame" id="try">
+        <div class="sim-screen-top">
+          <div class="sim-menubar">
+            <span>MacBook Pro · ⌥⇧Space</span>
+            <span id="simMenuBadge">EARSHOT · • 1</span>
+          </div>
+          <div class="sim-notch" id="simNotch">
+            <div class="notch-top">
+              <span class="notch-agent" id="simAgent">CLAUDE CODE · AUTH-SERVICE</span>
+              <span class="tier-tag tier-safe" id="simTier">SAFE</span>
+            </div>
+            <p class="notch-title" id="simTitle">Run test suite in auth-service</p>
+            <div class="notch-code" id="simCode">pytest tests/auth_test.py -q</div>
+            <div class="notch-voice" id="simVoice">EARBUDS: "Claude wants to run pytest. Double-tap Next to approve."</div>
+            <div class="notch-actions" id="simActions"></div>
+          </div>
+        </div>
+        <div class="sim-controls">
+          <span class="sim-label">TRY THE NOTCH LIVE</span>
+          <div class="sim-pills">
+            <button class="sim-pill active" data-scenario="safe" type="button">01 SAFE (PYTEST)</button>
+            <button class="sim-pill" data-scenario="edit" type="button">02 EDIT (DIFF)</button>
+            <button class="sim-pill" data-scenario="critical" type="button">03 CRITICAL (RM -RF)</button>
+          </div>
+        </div>
       </div>
     </section>
 
-    <!-- 2. 60-second video slot -->
-    <section id="demo">
-      <span class="kicker">60-SECOND DEMO</span>
-      <div class="video-box">
-        <video controls preload="none" poster="/assets/demo-poster.svg">
-          <source src="/assets/earshot-demo.mp4" type="video/mp4"/>
-        </video>
-      </div>
-    </section>
-
-    <!-- 3. How it works, in 3 steps -->
+    <!-- 2. How it works -->
     <section id="how">
       <span class="kicker">HOW IT WORKS</span>
-      <h2>Three steps. Under two minutes.</h2>
-      <div class="grid-3">
-        <div class="card">
-          <span class="kicker">STEP 01</span>
-          <h3>Connect your agent</h3>
-          <p>Turn on hooks for Claude Code, Codex, Cursor or Gemini CLI in one click (globally or just for one repo).</p>
+      <h2>Set up in under 60 seconds.</h2>
+      <div class="steps-grid">
+        <div class="step-item">
+          <span class="step-num">01</span>
+          <h3>Connect your tools</h3>
+          <p>Earshot auto-detects Claude Code, Cursor, Codex, Gemini, Windsurf, OpenCode, Zed, T3 Code, and Cline on your Mac and connects them in one click.</p>
         </div>
-        <div class="card">
-          <span class="kicker">STEP 02</span>
-          <h3>Get a ping in your ears</h3>
-          <p>When your agent pauses for permission, Earshot chimes softly and reads the action in plain English.</p>
+        <div class="step-item">
+          <span class="step-num">02</span>
+          <h3>Hear it in your ears</h3>
+          <p>When an agent pauses, Earshot speaks a concise summary in your earbuds — and automatically silences itself if you're on Zoom, Meet, or FaceTime.</p>
         </div>
-        <div class="card">
-          <span class="kicker">STEP 03</span>
-          <h3>Tap to approve safe steps</h3>
-          <p>Double-tap your earbuds (with a 3-second undo), tap your phone, or approve from the Mac notch.</p>
+        <div class="step-item">
+          <span class="step-num">03</span>
+          <h3>Approve or undo</h3>
+          <p>Tap your earbuds (or nod on AirPods), reply from your phone over local Wi-Fi, or roll back any agent edit in one click with local Git checkpoints.</p>
         </div>
       </div>
     </section>
 
-    <!-- 4. The safety rule -->
+    <!-- 3. The Safety Rule -->
     <section id="safety">
-      <span class="kicker">THE SAFETY RULE</span>
-      <h2>Dangerous steps never get approved from your ears.</h2>
-      <p class="lead">Every tool call is classified into one of four risk levels before you hear a sound. The Mac enforces these rules server-side.</p>
-      <div class="grid-4">
-        <div class="card">
-          <span class="badge b-safe">SAFE</span>
-          <h3>Read &amp; test</h3>
-          <p><code>git status</code>, <code>pytest</code>, reading files. Approvable from earbuds, notch, phone, or Shortcut.</p>
+      <span class="kicker">THE SAFETY FLOOR</span>
+      <h2>Dangerous actions never leave your Mac screen.</h2>
+      <p class="lead">Every tool call is classified locally before you hear a sound. No earbud tap, voice command, head gesture, or repo rule can ever downgrade Elevated or Critical actions.</p>
+
+      <div class="spec-table">
+        <div class="spec-row">
+          <div class="spec-tier tier-safe">SAFE</div>
+          <div class="spec-desc">Read &amp; test<span><code>git status</code>, <code>pytest</code>, reading files</span></div>
+          <div class="spec-rule">Earbuds · AirPods nod · Phone · Notch</div>
         </div>
-        <div class="card">
-          <span class="badge b-mod">MODERATE</span>
-          <h3>Edit &amp; build</h3>
-          <p>Editing code, <code>npm install</code>, local commits. Approvable from earbuds (double-tap + undo), notch, or phone app.</p>
+        <div class="spec-row">
+          <div class="spec-tier">MODERATE</div>
+          <div class="spec-desc">Edit &amp; build<span>Code edits (with inline diff), <code>npm install</code>, local commits</span></div>
+          <div class="spec-rule">Double-tap + 3s undo · Phone · Notch</div>
         </div>
-        <div class="card">
-          <span class="badge b-elev">ELEVATED</span>
-          <h3>Destructive or network</h3>
-          <p>Deleting files, <code>git push</code>, installing packages globally. <strong>Screen only</strong> (Mac notch or Android app hold).</p>
+        <div class="spec-row">
+          <div class="spec-tier" style="color:var(--warning);">ELEVATED</div>
+          <div class="spec-desc">Destructive or network<span>Deleting files, <code>git push</code>, global installs</span></div>
+          <div class="spec-rule">Screen only (Mac or Android hold)</div>
         </div>
-        <div class="card">
-          <span class="badge b-crit">CRITICAL</span>
-          <h3>Irreversible</h3>
-          <p><code>rm -rf</code>, force-push, production deploys, touching <code>.env</code>/keys. <strong>Screen + hold / Touch ID only.</strong></p>
+        <div class="spec-row">
+          <div class="spec-tier tier-crit">CRITICAL</div>
+          <div class="spec-desc">Irreversible<span><code>rm -rf</code>, force-push, prod deploys, <code>.env</code> / keys</span></div>
+          <div class="spec-rule">Mac screen + hold / Touch ID only</div>
         </div>
       </div>
     </section>
 
-    <!-- 5. Works with -->
-    <section id="works-with">
-      <span class="kicker">WORKS WITH</span>
-      <h2>Your agents. Your headphones. Your phone.</h2>
-      <div class="grid-3">
-        <div class="card">
-          <h3>Every AI coding harness</h3>
-          <p>Native hooks &amp; MCP for <strong>Claude Code, Cursor, Codex CLI, Gemini CLI, OpenCode, Windsurf, Zed, T3 Code, and Cline/Roo</strong> — plus <code>earshot mcp-proxy</code> for any MCP server, <code>earshot wrap</code> for any CLI agent (Aider, Goose), and an external webhook bridge for cloud agents like Devin. Individual per-harness rules &amp; modes.</p>
+    <!-- 4. Built for real Mac workflows -->
+    <section id="features">
+      <span class="kicker">BUILT FOR MACOS</span>
+      <h2>Zero cloud. Zero bloat. 3.6 MB.</h2>
+      <div class="cap-grid">
+        <div class="cap-cell">
+          <span class="kicker">HARNESSES</span>
+          <h3>Any coding agent</h3>
+          <p>Native hooks &amp; MCP for 9 agents, <code>earshot mcp-proxy</code> for any MCP server, <code>earshot wrap</code> for any CLI agent, plus per-repo <code>.earshot.json</code> guardrails.</p>
         </div>
-        <div class="card">
-          <h3>Any Bluetooth headphones</h3>
-          <p>AirPods, Sony, Bose, Galaxy Buds: approve with Next, deny with Previous, repeat with Play/Pause. Nothing &amp; CMF earbuds also get full ANC, EQ, gestures, and battery controls.</p>
+        <div class="cap-cell">
+          <span class="kicker">HEADPHONES</span>
+          <h3>Per-device controls</h3>
+          <p>AirPods head gestures (nod = approve Safe, shake = deny), Nothing &amp; CMF ANC/EQ/battery, Galaxy Buds &amp; Sony MDR codecs, plus universal Bluetooth media buttons.</p>
         </div>
-        <div class="card">
-          <h3>Android &amp; iPhone</h3>
-          <p>Native Android app with on-screen hold for risky steps, plus iPhone web app (with optional Tailscale HTTPS &amp; Web Push).</p>
+        <div class="cap-cell">
+          <span class="kicker">SAFETY NET</span>
+          <h3>1-click Git undo</h3>
+          <p>Non-invasive <code>git write-tree</code> checkpoints before agent file edits (never pollutes <code>git log</code> or stash). Roll back the last turn with <code>⌥⇧Z</code>.</p>
+        </div>
+        <div class="cap-cell">
+          <span class="kicker">NETWORK</span>
+          <h3>Local LAN HTTPS</h3>
+          <p>Optional ECDSA Root CA name-constrained strictly to <code>.local</code> &amp; RFC 1918 LAN IPs + 1-tap iPhone <code>.mobileconfig</code>. End-to-end X25519 + AES-256-GCM.</p>
+        </div>
+        <div class="cap-cell">
+          <span class="kicker">MACOS NATIVE</span>
+          <h3>Keep-awake &amp; call-aware</h3>
+          <p>Automatically prevents Mac sleep while agents run (releases when idle), auto-silences during Zoom/Meet/FaceTime calls, plus Trackpad Haptics &amp; Presentation Mode.</p>
+        </div>
+        <div class="cap-cell">
+          <span class="kicker">MULTI-MAC</span>
+          <h3>Push-to-steer &amp; phone</h3>
+          <p>Dictate follow-up instructions straight into an agent's inbox from your Mac notch or phone, and monitor multiple paired Macs side-by-side.</p>
         </div>
       </div>
     </section>
 
-    <!-- 6. Install options (Part C.3) -->
+    <!-- 5. Install -->
     <section id="install">
       <span class="kicker">INSTALL ON MACOS 14+</span>
       <h2>Three ways to install</h2>
-      <div class="card" style="margin-bottom:14px;">
-        <h3>1. One command (recommended)</h3>
-        <p>Downloads the zip, verifies SHA-256 and the pinned signing certificate fingerprint, moves any old version to Trash, clears quarantine on <code>Earshot.app</code> only, and opens it. <a href="/install.sh" style="text-decoration:underline;">Read the script first</a>.</p>
-        <div class="code-box">curl -fsSL https://tryearshot.vercel.app/install.sh | bash</div>
-      </div>
-      <div class="card" style="margin-bottom:14px;">
-        <h3>2. Manual zip</h3>
-        <p>Earshot is a free open-source project and is not Apple-notarized (Apple charges $99/yr). On macOS 15+, right-click → Open no longer bypasses Gatekeeper; confirm once in System Settings:</p>
-        <div class="guide-steps">
-          <div class="guide-step"><strong>1. UNZIP &amp; DRAG</strong>Unzip <code>Earshot-1.0.0.zip</code> and drag <code>Earshot.app</code> into <code>/Applications</code>.</div>
-          <div class="guide-step"><strong>2. OPEN ONCE</strong>Double-click Earshot and dismiss the macOS warning dialog.</div>
-          <div class="guide-step"><strong>3. OPEN ANYWAY</strong>Open <strong>System Settings → Privacy &amp; Security</strong>, scroll down, and click <strong>Open Anyway</strong>.</div>
+      <div class="install-list">
+        <div class="install-row">
+          <h3>01 — One-line Terminal install (recommended)</h3>
+          <p>Downloads the release zip, verifies SHA-256 and the pinned signing certificate fingerprint, installs to <code>/Applications/Earshot.app</code> with zero Gatekeeper popups, and opens Setup. <a href="/install.sh" style="text-decoration:underline;">Read the script first</a>.</p>
+          <div class="code-box">curl -fsSL https://tryearshot.vercel.app/install.sh | bash</div>
+        </div>
+        <div class="install-row">
+          <h3>02 — Manual .zip download</h3>
+          <p>Unzip <code>Earshot-1.1.0.zip</code>, drag <code>Earshot.app</code> to <code>/Applications</code>, open once, then approve in <strong>System Settings → Privacy &amp; Security → Open Anyway</strong>.</p>
+        </div>
+        <div class="install-row" id="build-from-source">
+          <h3>03 — Build from source</h3>
+          <p>Requires only macOS 14+ and Xcode Command Line Tools. Compiles, signs locally, and installs to Applications:</p>
+          <div class="code-box">git clone https://github.com/shivambhotika/nothing-pilot.git &amp;&amp; cd nothing-pilot &amp;&amp; ./scripts/build-from-source.sh</div>
         </div>
       </div>
-      <div class="card" id="build-from-source">
-        <h3>3. Build from source</h3>
-        <p>Requires only macOS 14+ and Xcode Command Line Tools (<code>xcode-select --install</code>). Signs locally ad-hoc and installs to Applications:</p>
-        <div class="code-box">git clone https://github.com/shivambhotika/nothing-pilot.git &amp;&amp; cd nothing-pilot &amp;&amp; ./scripts/build-from-source.sh</div>
-        <p style="margin-top:8px;font-size:12px;"><em>Note on Homebrew:</em> We skip Homebrew for 1.0 because Homebrew deprecated <code>--no-quarantine</code>, so an unnotarized third-party cask still hits macOS Gatekeeper instead of opening cleanly.</p>
-      </div>
     </section>
 
-    <!-- 7. Free, open source, local -->
-    <section id="local">
-      <span class="kicker">FREE · OPEN SOURCE · LOCAL</span>
-      <h2>Your code stays on your own Mac.</h2>
-      <p class="lead">No account, no subscription, no cloud proxy. Approvals, diffs, and voice transcripts stay on your Mac and your local network. Phone traffic is signed with per-device keys and encrypted with AES-256-GCM.</p>
-      <p><a class="btn" href="/security">READ THE SECURITY MODEL →</a></p>
-    </section>
-
-    <!-- 8. FAQ -->
+    <!-- 6. FAQ -->
     <section id="faq">
       <span class="kicker">FAQ</span>
       <h2>Common questions</h2>
       <details>
         <summary>Why isn't Earshot notarized by Apple?</summary>
-        <p>Earshot is a free, open-source project and Apple charges $99/year for a Developer ID certificate. If you install manually from the zip, macOS asks you to confirm once in System Settings → Privacy &amp; Security → Open Anyway. You can verify every download via its SHA-256 checksum, its pinned signing certificate fingerprint, or by building from source.</p>
+        <p>Earshot is a free, MIT open-source project and Apple charges $99/year for a Developer ID certificate. Using the 1-line Terminal install avoids the Gatekeeper popup cleanly, and every download is verified by SHA-256 checksum and our pinned certificate fingerprint (or you can build from source).</p>
       </details>
       <details>
-        <summary>Does it work with AirPods?</summary>
-        <p>Yes. Earshot works with any Bluetooth headphones — AirPods, Sony, Bose, Galaxy Buds, and more — using standard Play/Pause, Next, and Previous buttons. Nothing and CMF earbuds additionally unlock full hardware controls (ANC, EQ, gestures, battery).</p>
+        <summary>Does it send my code or voice to any server?</summary>
+        <p>No. Everything runs locally on your Mac. Phone pairing talks directly over your local Wi-Fi (or your own Tailscale tailnet) with X25519 + AES-256-GCM encryption. Voice uses built-in macOS Neural TTS (0 MB extra).</p>
       </details>
       <details>
-        <summary>Does it send my code anywhere?</summary>
-        <p>No. Everything runs locally on your Mac. Phone pairing talks directly over your Wi-Fi or your own Tailscale tailnet with AES-256-GCM encryption. Optional update checks are a plain GET request with no identifiers.</p>
+        <summary>Does it work with AirPods and other headphones?</summary>
+        <p>Yes. AirPods &amp; Beats support head gestures (nod to approve Safe, shake to deny) plus standard button controls. Nothing/CMF, Galaxy Buds, and Sony WH/WF-1000XM have dedicated codecs, and any Bluetooth headphone works via Next/Previous/Play-Pause.</p>
       </details>
       <details>
-        <summary>What if someone gets my phone?</summary>
-        <p>Remove the phone in Settings → Phone on your Mac. Its per-device key is deleted immediately and its next request is rejected. Elevated and Critical actions also require unlocking the phone and holding on-screen.</p>
-      </details>
-      <details>
-        <summary>Why not just use Claude's mobile app?</summary>
-        <p>Earshot works across Claude Code, Codex, Cursor, and Gemini CLI running locally on your Mac, speaks approvals directly into your earbuds so you don't even have to pull out your phone for safe steps, and never sends your code through a cloud relay.</p>
-      </details>
-      <details>
-        <summary>Is it affiliated with Nothing?</summary>
-        <p>No. Earshot is an independent open-source project and is not affiliated with Nothing Technology Ltd.</p>
-      </details>
-      <details>
-        <summary>How do I uninstall?</summary>
-        <p>Run <code>earshot uninstall</code> in Terminal (or click Settings → Advanced → Uninstall Earshot). It removes only Earshot's hook and MCP entries (with backups), CLI symlinks, and Login Item, and asks before deleting pairing keys.</p>
+        <summary>How do I uninstall cleanly?</summary>
+        <p>Run <code>earshot uninstall</code> in Terminal (or click Settings → Health → Uninstall). It cleanly removes Earshot's hook/MCP entries (with backups), CLI symlinks, and Login Item, and asks before deleting pairing keys.</p>
       </details>
     </section>
   </main>
@@ -274,27 +548,163 @@
   </footer>
 
   <script>
+    // Theme toggle (Nothing Dark OLED <-> Light Printed Manual)
+    const htmlEl = document.documentElement;
+    const themeBtn = document.getElementById("themeBtn");
+    const savedTheme = localStorage.getItem("earshot_theme");
+    if (savedTheme === "light" || savedTheme === "dark") {
+      htmlEl.setAttribute("data-theme", savedTheme);
+      themeBtn.textContent = savedTheme === "dark" ? "LIGHT" : "DARK";
+    }
+    themeBtn.addEventListener("click", () => {
+      const next = htmlEl.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      htmlEl.setAttribute("data-theme", next);
+      localStorage.setItem("earshot_theme", next);
+      themeBtn.textContent = next === "dark" ? "LIGHT" : "DARK";
+    });
+
+    // Copy install command
     const INSTALL_CMD = "curl -fsSL https://tryearshot.vercel.app/install.sh | bash";
     const copyBtn = document.getElementById("copyInstallBtn");
-    if (copyBtn) {
-      copyBtn.addEventListener("click", () => {
-        navigator.clipboard?.writeText(INSTALL_CMD).then(() => {
-          const orig = copyBtn.textContent;
-          copyBtn.textContent = "COPIED! PASTE IN TERMINAL";
-          setTimeout(() => { copyBtn.textContent = orig; }, 1800);
-        });
+    copyBtn.addEventListener("click", () => {
+      navigator.clipboard?.writeText(INSTALL_CMD).then(() => {
+        copyBtn.textContent = "COPIED";
+        setTimeout(() => { copyBtn.textContent = "COPY"; }, 1800);
       });
-    }
+    });
+
+    // Live release metadata
     fetch("/release.json", { cache: "no-store" })
       .then((r) => r.ok ? r.json() : null)
       .then((d) => {
-        const btn = document.getElementById("zipDownloadBtn");
-        if (btn && d && d.macZipUrl) {
-          btn.href = d.macZipUrl;
-          btn.textContent = `DOWNLOAD ZIP (v${d.version})`;
+        if (!d) return;
+        const ver = document.getElementById("navVer");
+        if (ver && d.version) ver.textContent = `v${d.version}`;
+        const zip = document.getElementById("zipDownloadBtn");
+        if (zip && d.macZipUrl) {
+          zip.href = d.macZipUrl;
+          zip.textContent = `Download .zip (v${d.version} · ${d.sizeMB || 3.6} MB)`;
         }
       })
       .catch(() => {});
+
+    // Interactive Live Notch Simulator
+    const SCENARIOS = {
+      safe: {
+        agent: "CLAUDE CODE · AUTH-SERVICE",
+        tier: "SAFE",
+        tierClass: "tier-safe",
+        critical: false,
+        title: "Run test suite in auth-service",
+        codeHtml: "pytest tests/auth_test.py -q",
+        voice: 'EARBUDS: "Claude wants to run pytest. Double-tap Next or nod to approve."',
+        approveLabel: "APPROVE (SAFE)",
+        holdRequired: false
+      },
+      edit: {
+        agent: "CURSOR · PAYMENTS-API",
+        tier: "MODERATE",
+        tierClass: "tier-mod",
+        critical: false,
+        title: "Edit src/stripe_webhook.ts (Git checkpoint saved)",
+        codeHtml: '<span class="diff-del">- if (!sig) return res.status(200).end();</span>\n<span class="diff-add">+ if (!sig) return res.status(401).json({ error: "missing signature" });</span>',
+        voice: 'EARBUDS: "Cursor wants to edit stripe_webhook.ts. Double-tap Next (3s undo)."',
+        approveLabel: "APPROVE (3S UNDO)",
+        holdRequired: false
+      },
+      critical: {
+        agent: "CODEX CLI · PROD-INFRA",
+        tier: "CRITICAL",
+        tierClass: "tier-crit",
+        critical: true,
+        title: "Delete build artifacts & force-push main",
+        codeHtml: "rm -rf ./dist && git push origin main --force",
+        voice: "EARBUDS & VOICE LOCKED — THIS ACTION REQUIRES YOUR MAC SCREEN.",
+        approveLabel: "HOLD 1.2s ON MAC SCREEN",
+        holdRequired: true
+      }
+    };
+
+    const simNotch = document.getElementById("simNotch");
+    const simAgent = document.getElementById("simAgent");
+    const simTier = document.getElementById("simTier");
+    const simTitle = document.getElementById("simTitle");
+    const simCode = document.getElementById("simCode");
+    const simVoice = document.getElementById("simVoice");
+    const simActions = document.getElementById("simActions");
+    const simBadge = document.getElementById("simMenuBadge");
+    let holdTimer = null;
+
+    function renderScenario(key) {
+      const s = SCENARIOS[key];
+      if (!s) return;
+      document.querySelectorAll(".sim-pill").forEach((b) => {
+        b.classList.toggle("active", b.dataset.scenario === key);
+      });
+      simNotch.classList.toggle("critical", s.critical);
+      simAgent.textContent = s.agent;
+      simTier.textContent = s.tier;
+      simTier.className = "tier-tag " + s.tierClass;
+      simTitle.textContent = s.title;
+      simCode.innerHTML = s.codeHtml;
+      simVoice.textContent = s.voice;
+      simBadge.textContent = "EARSHOT · • 1";
+      simActions.innerHTML = "";
+
+      const approveBtn = document.createElement("button");
+      approveBtn.type = "button";
+      approveBtn.className = s.critical ? "notch-btn crit" : "notch-btn solid";
+      approveBtn.textContent = s.approveLabel;
+
+      const denyBtn = document.createElement("button");
+      denyBtn.type = "button";
+      denyBtn.className = "notch-btn";
+      denyBtn.textContent = "DENY";
+
+      const status = document.createElement("span");
+      status.className = "notch-status";
+      status.style.color = "#666";
+      status.textContent = "WAITING";
+
+      function resolve(text, color) {
+        status.textContent = text;
+        status.style.color = color;
+        simBadge.textContent = "EARSHOT · QUIET";
+      }
+
+      if (s.holdRequired) {
+        const startHold = () => {
+          status.textContent = "HOLDING…";
+          status.style.color = "#D71921";
+          holdTimer = setTimeout(() => resolve("[APPROVED ON SCREEN]", "#4A9E5C"), 1200);
+        };
+        const cancelHold = () => {
+          if (holdTimer) { clearTimeout(holdTimer); holdTimer = null; }
+          if (status.textContent === "HOLDING…") {
+            status.textContent = "HOLD FULL 1.2s";
+            status.style.color = "#D4A843";
+          }
+        };
+        approveBtn.addEventListener("mousedown", startHold);
+        approveBtn.addEventListener("touchstart", startHold, { passive: true });
+        approveBtn.addEventListener("mouseup", cancelHold);
+        approveBtn.addEventListener("mouseleave", cancelHold);
+        approveBtn.addEventListener("touchend", cancelHold);
+      } else {
+        approveBtn.addEventListener("click", () => resolve("[APPROVED]", "#4A9E5C"));
+      }
+
+      denyBtn.addEventListener("click", () => resolve("[DENIED]", "#D71921"));
+
+      simActions.appendChild(approveBtn);
+      simActions.appendChild(denyBtn);
+      simActions.appendChild(status);
+    }
+
+    document.querySelectorAll(".sim-pill").forEach((btn) => {
+      btn.addEventListener("click", () => renderScenario(btn.dataset.scenario));
+    });
+    renderScenario("safe");
   </script>
 </body>
 </html>
