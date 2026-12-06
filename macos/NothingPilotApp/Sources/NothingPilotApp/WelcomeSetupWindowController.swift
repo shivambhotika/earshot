@@ -3,9 +3,8 @@ import CoreImage.CIFilterBuiltins
 import SwiftUI
 import AgentBridge
 
-/// Dedicated, centered macOS Welcome & Setup window that never auto-collapses on outside clicks
-/// or macOS permission dialogs. Appears automatically on first launch and whenever requested from
-/// the menu bar or by double-clicking Earshot.app while it is already running.
+/// Dedicated, centered macOS Welcome & Setup window built on Nothing Design System v3.0.
+/// Never auto-collapses on outside clicks or macOS permission dialogs.
 @MainActor
 public final class WelcomeSetupWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
@@ -31,12 +30,12 @@ public final class WelcomeSetupWindowController: NSObject, NSWindowDelegate {
         }
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 660, height: 540),
+            contentRect: NSRect(x: 0, y: 0, width: 680, height: 560),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
-        win.title = "Welcome to \(Brand.appName)"
+        win.title = "\(Brand.appName) — Setup"
         win.titlebarAppearsTransparent = true
         win.isMovableByWindowBackground = true
         win.isReleasedWhenClosed = false
@@ -82,7 +81,8 @@ public final class WelcomeSetupWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-/// Proper standalone macOS Settings window (⌘,) so settings aren't cramped inside the 376px notch.
+/// Standalone macOS Settings window (⌘,) built on Nothing Design System v3.0.
+/// First-class dark (#000000) and light (#F5F5F5) support via store.palette.
 @MainActor
 public final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
@@ -100,13 +100,14 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate {
         }
 
         let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 640, height: 580),
+            contentRect: NSRect(x: 0, y: 0, width: 680, height: 600),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
-        win.title = "\(Brand.appName) Settings"
-        win.minSize = NSSize(width: 560, height: 480)
+        win.title = "\(Brand.appName) — Settings"
+        win.titlebarAppearsTransparent = true
+        win.minSize = NSSize(width: 580, height: 480)
         win.isReleasedWhenClosed = false
         win.delegate = self
         win.center()
@@ -127,8 +128,27 @@ private struct SettingsWindowRootView: View {
         let p = store.palette
         ZStack {
             p.black.ignoresSafeArea()
-            PilotSettingsView(store: store, p: p)
-                .padding(.top, 6)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(Brand.appName.uppercased())
+                        .font(NothingType.label(11, weight: .bold))
+                        .tracking(1.6)
+                        .foregroundStyle(p.textDisplay)
+                    Text("SETTINGS")
+                        .font(NothingType.label(11))
+                        .tracking(1.2)
+                        .foregroundStyle(p.textSecondary)
+                    Spacer()
+                    Text("v\(Brand.version)")
+                        .font(NothingType.label(10))
+                        .foregroundStyle(p.textDisabled)
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 14)
+                .padding(.bottom, 10)
+
+                PilotSettingsView(store: store, p: p)
+            }
         }
         .preferredColorScheme(store.isDarkMode ? .dark : .light)
     }
@@ -146,50 +166,49 @@ private struct WelcomeSetupView: View {
     @State private var demoCompleted: Bool = false
     @State private var detectedTools: Set<String> = []
 
-    private let p = NothingPalette(isDark: true)
-
     private struct ToolEntry: Identifiable {
         let id: String
         let label: String
-        let subtitle: String
+        let kind: String
         let probePaths: [String]
     }
 
     private let tools: [ToolEntry] = [
-        ToolEntry(id: "claude", label: "Claude Code", subtitle: "Anthropic terminal coding agent", probePaths: [".claude", "/usr/local/bin/claude", "/opt/homebrew/bin/claude"]),
-        ToolEntry(id: "cursor", label: "Cursor", subtitle: "AI code editor & agent mode", probePaths: [".cursor", "/Applications/Cursor.app"]),
-        ToolEntry(id: "codex", label: "Codex CLI", subtitle: "OpenAI terminal coding agent", probePaths: [".codex", "/opt/homebrew/bin/codex"]),
-        ToolEntry(id: "gemini", label: "Gemini CLI", subtitle: "Google terminal coding agent", probePaths: [".gemini", "/opt/homebrew/bin/gemini"]),
-        ToolEntry(id: "windsurf", label: "Windsurf", subtitle: "Codeium AI IDE", probePaths: [".codeium/windsurf", "/Applications/Windsurf.app"]),
-        ToolEntry(id: "opencode", label: "OpenCode", subtitle: "Open-source terminal agent", probePaths: [".config/opencode", "/opt/homebrew/bin/opencode"]),
-        ToolEntry(id: "zed", label: "Zed", subtitle: "High-performance AI editor", probePaths: [".config/zed", "/Applications/Zed.app"]),
-        ToolEntry(id: "t3code", label: "T3 Code", subtitle: "MCP-connected coding client", probePaths: [".config/t3code"]),
-        ToolEntry(id: "cline", label: "Cline / Roo", subtitle: "VS Code autonomous agent", probePaths: ["Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev"]),
+        ToolEntry(id: "claude", label: "Claude Code", kind: "CLI AGENT", probePaths: [".claude", "/usr/local/bin/claude", "/opt/homebrew/bin/claude"]),
+        ToolEntry(id: "cursor", label: "Cursor", kind: "EDITOR", probePaths: [".cursor", "/Applications/Cursor.app"]),
+        ToolEntry(id: "codex", label: "Codex CLI", kind: "CLI AGENT", probePaths: [".codex", "/opt/homebrew/bin/codex"]),
+        ToolEntry(id: "gemini", label: "Gemini CLI", kind: "CLI AGENT", probePaths: [".gemini", "/opt/homebrew/bin/gemini"]),
+        ToolEntry(id: "windsurf", label: "Windsurf", kind: "EDITOR", probePaths: [".codeium/windsurf", "/Applications/Windsurf.app"]),
+        ToolEntry(id: "opencode", label: "OpenCode", kind: "CLI AGENT", probePaths: [".config/opencode", "/opt/homebrew/bin/opencode"]),
+        ToolEntry(id: "zed", label: "Zed", kind: "EDITOR", probePaths: [".config/zed", "/Applications/Zed.app"]),
+        ToolEntry(id: "t3code", label: "T3 Code", kind: "MCP CLIENT", probePaths: [".config/t3code"]),
+        ToolEntry(id: "cline", label: "Cline / Roo", kind: "VS CODE", probePaths: ["Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev"]),
     ]
 
     var body: some View {
+        let p = store.palette
         ZStack {
             p.black.ignoresSafeArea()
-            DotMatrixBackground(dotColor: p.border.opacity(0.6))
+            DotMatrixBackground(dotColor: p.border.opacity(store.isDarkMode ? 0.55 : 0.45))
 
-            VStack(spacing: 0) {
-                headerBar
-                Divider().overlay(p.border)
+            VStack(alignment: .leading, spacing: 0) {
+                topNavigation(p: p)
+                Rectangle().fill(p.border).frame(height: 1)
 
                 Group {
                     switch step {
-                    case 0: step1ConnectTools
-                    case 1: step2LiveDemo
-                    default: step3PhoneOptional
+                    case 0: step1Tools(p: p)
+                    case 1: step2TryIt(p: p)
+                    default: step3Phone(p: p)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
-                Divider().overlay(p.border)
-                footerBar
+                Rectangle().fill(p.border).frame(height: 1)
+                footerBar(p: p)
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(store.isDarkMode ? .dark : .light)
         .onAppear {
             store.refreshAgentHookStatuses()
             detectInstalledTools()
@@ -210,67 +229,66 @@ private struct WelcomeSetupView: View {
         }
     }
 
-    private var headerBar: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Circle().fill(p.accent).frame(width: 8, height: 8)
-                    Text(Brand.appName.uppercased())
-                        .font(NothingType.label(11, weight: .bold))
-                        .tracking(1.6)
-                        .foregroundStyle(p.textDisplay)
-                    Text("SETUP")
-                        .font(NothingType.label(10, weight: .regular))
-                        .tracking(1.2)
-                        .foregroundStyle(p.textSecondary)
-                }
-                Text("Walk away from your Mac while your AI coding agents work.")
-                    .font(NothingType.body(12))
-                    .foregroundStyle(p.textSecondary)
-            }
+    // MARK: - Top Navigation (Tertiary Layer)
+
+    private func topNavigation(p: NothingPalette) -> some View {
+        HStack(alignment: .center, spacing: 0) {
+            Text(Brand.appName.uppercased())
+                .font(NothingType.label(11, weight: .bold))
+                .tracking(1.8)
+                .foregroundStyle(p.textDisplay)
+
             Spacer()
-            HStack(spacing: 6) {
-                stepPill(index: 0, title: "1. Tools")
-                stepPill(index: 1, title: "2. Try it")
-                stepPill(index: 2, title: "3. Phone")
+
+            HStack(spacing: 20) {
+                navStep(index: 0, label: "01  TOOLS", p: p)
+                navStep(index: 1, label: "02  TEST", p: p)
+                navStep(index: 2, label: "03  PHONE", p: p)
             }
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 16)
-        .background(p.surface)
+        .padding(.horizontal, 32)
+        .padding(.vertical, 18)
     }
 
-    private func stepPill(index: Int, title: String) -> some View {
-        Button(title) {
+    private func navStep(index: Int, label: String, p: NothingPalette) -> some View {
+        Button {
             step = index
+        } label: {
+            Text(label)
+                .font(NothingType.label(10, weight: step == index ? .bold : .regular))
+                .tracking(1.1)
+                .foregroundStyle(step == index ? p.textDisplay : p.textDisabled)
         }
-        .font(NothingType.label(9, weight: .bold))
-        .foregroundStyle(step == index ? Color.white : p.textSecondary)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(Capsule().fill(step == index ? p.interactive : p.surfaceRaised))
-        .overlay(Capsule().stroke(step == index ? p.interactive : p.borderVisible, lineWidth: 1))
         .buttonStyle(.plain)
     }
 
-    // MARK: - Step 1: Connect Tools
+    // MARK: - Step 01: Connect Tools
 
-    private var step1ConnectTools: some View {
+    private func step1Tools(p: NothingPalette) -> some View {
         let connectedCount = tools.filter { store.installedAgentStatuses[$0.id] == true }.count
         let detectedUnconnected = tools.filter { detectedTools.contains($0.id) && store.installedAgentStatuses[$0.id] != true }
 
-        return VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Which AI coding tools do you use?")
-                    .font(.system(size: 18, weight: .semibold))
+        return VStack(alignment: .leading, spacing: 24) {
+            // Asymmetric hero: oversized step numeral left, headline + one-line context right
+            HStack(alignment: .top, spacing: 24) {
+                Text("01")
+                    .font(NothingType.display(42))
                     .foregroundStyle(p.textDisplay)
-                Text("Earshot listens for permission prompts from your tools and lets you approve safe actions from your earbuds, phone, or Mac notch. Dangerous actions always require your screen.")
-                    .font(NothingType.body(12))
-                    .foregroundStyle(p.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 56, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Connect your coding tools")
+                        .font(.system(size: 22, weight: .regular))
+                        .foregroundStyle(p.textDisplay)
+                    Text("When an agent pauses for permission, Earshot tells you in your earbuds or phone. You step in without staying glued to the screen.")
+                        .font(NothingType.body(13))
+                        .foregroundStyle(p.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
-            HStack(spacing: 10) {
+            // Primary action bar — inverted monochrome pill + subtle text link
+            HStack(spacing: 16) {
                 Button {
                     store.installCLISymlink()
                     if !detectedUnconnected.isEmpty {
@@ -282,28 +300,37 @@ private struct WelcomeSetupView: View {
                     }
                     store.refreshAgentHookStatuses()
                 } label: {
-                    let btnLabel = !detectedUnconnected.isEmpty
-                        ? "Connect \(detectedUnconnected.count) Detected Tool\(detectedUnconnected.count == 1 ? "" : "s")"
-                        : (connectedCount > 0 ? "Reconnect All Tools" : "Connect All Supported Tools")
-                    Text(btnLabel)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(p.interactive))
+                    let title = !detectedUnconnected.isEmpty
+                        ? "CONNECT DETECTED (\(detectedUnconnected.count))"
+                        : (connectedCount > 0 ? "RECONNECT ALL" : "CONNECT ALL TOOLS")
+                    Text(title)
+                        .font(NothingType.label(10, weight: .bold))
+                        .tracking(1.1)
+                        .foregroundStyle(p.black)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 9)
+                        .background(Capsule().fill(p.textDisplay))
                 }
                 .buttonStyle(.plain)
 
                 if connectedCount > 0 {
-                    Label("\(connectedCount) connected", systemImage: "checkmark.circle.fill")
-                        .font(NothingType.body(12, weight: .medium))
+                    Text("[\(connectedCount) CONNECTED]")
+                        .font(NothingType.label(10))
+                        .tracking(0.8)
                         .foregroundStyle(p.success)
+                } else if !detectedTools.isEmpty {
+                    Text("[\(detectedTools.count) FOUND ON THIS MAC]")
+                        .font(NothingType.label(10))
+                        .tracking(0.8)
+                        .foregroundStyle(p.textSecondary)
                 }
+
                 Spacer()
             }
 
+            // Hairline list — no heavy boxed cards
             ScrollView(.vertical, showsIndicators: true) {
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                VStack(spacing: 0) {
                     ForEach(tools) { tool in
                         let connected = store.installedAgentStatuses[tool.id] == true
                         let detected = detectedTools.contains(tool.id)
@@ -312,285 +339,315 @@ private struct WelcomeSetupView: View {
                             store.installAgentHooks(agent: tool.id)
                             store.refreshAgentHookStatuses()
                         } label: {
-                            HStack(spacing: 10) {
-                                Circle()
-                                    .fill(connected ? p.success : (detected ? p.warning : p.textDisabled))
-                                    .frame(width: 8, height: 8)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(tool.label)
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(p.textDisplay)
-                                    Text(tool.subtitle)
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(p.textSecondary)
-                                        .lineLimit(1)
-                                }
+                            HStack(spacing: 12) {
+                                Text(tool.label)
+                                    .font(NothingType.body(13, weight: .medium))
+                                    .foregroundStyle(p.textPrimary)
+                                Text(tool.kind)
+                                    .font(NothingType.label(9))
+                                    .tracking(0.9)
+                                    .foregroundStyle(p.textDisabled)
                                 Spacer()
-                                Text(connected ? "CONNECTED" : (detected ? "CONNECT" : "ADD"))
-                                    .font(NothingType.label(8, weight: .bold))
-                                    .foregroundStyle(connected ? p.success : p.textPrimary)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(Capsule().fill(connected ? p.success.opacity(0.14) : p.surfaceRaised))
+                                if connected {
+                                    Text("CONNECTED")
+                                        .font(NothingType.label(10))
+                                        .tracking(0.8)
+                                        .foregroundStyle(p.success)
+                                } else if detected {
+                                    Text("DETECTED — CONNECT")
+                                        .font(NothingType.label(10))
+                                        .tracking(0.8)
+                                        .foregroundStyle(p.textDisplay)
+                                } else {
+                                    Text("CONNECT")
+                                        .font(NothingType.label(10))
+                                        .tracking(0.8)
+                                        .foregroundStyle(p.textSecondary)
+                                }
                             }
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 9)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8)
-                                    .stroke(connected ? p.success.opacity(0.45) : p.borderVisible, lineWidth: 1)
-                            )
+                            .padding(.vertical, 10)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        Rectangle().fill(p.border).frame(height: 1)
                     }
                 }
             }
         }
-        .padding(24)
+        .padding(.horizontal, 32)
+        .padding(.vertical, 28)
     }
 
-    // MARK: - Step 2: Live 5-Second Demo
+    // MARK: - Step 02: Hear It Once
 
-    private var step2LiveDemo: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("See how Earshot works in 5 seconds")
-                    .font(.system(size: 18, weight: .semibold))
+    private func step2TryIt(p: NothingPalette) -> some View {
+        VStack(alignment: .leading, spacing: 32) {
+            HStack(alignment: .top, spacing: 24) {
+                Text("02")
+                    .font(NothingType.display(42))
                     .foregroundStyle(p.textDisplay)
-                Text("Click below to send a harmless test prompt (echo hello). The notch at the top of your screen will drop down and read it aloud — tap Approve or Deny to try it.")
-                    .font(NothingType.body(12))
-                    .foregroundStyle(p.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 56, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Hear it once")
+                        .font(.system(size: 22, weight: .regular))
+                        .foregroundStyle(p.textDisplay)
+                    Text("Trigger one harmless test prompt (echo hello). The notch at the top of your screen will drop down and read it aloud.")
+                        .font(NothingType.body(13))
+                        .foregroundStyle(p.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
-            VStack(spacing: 14) {
-                if demoCompleted {
-                    HStack(spacing: 10) {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 24))
+            // Primary action floating on the canvas — never boxed
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 16) {
+                    Button {
+                        demoSent = true
+                        store.sendOnboardingTestApproval()
+                        onRequestNotchExpand()
+                    } label: {
+                        Text(demoSent ? "SEND ANOTHER TEST" : "SEND TEST PROMPT")
+                            .font(NothingType.label(10, weight: .bold))
+                            .tracking(1.1)
+                            .foregroundStyle(p.black)
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 10)
+                            .background(Capsule().fill(p.textDisplay))
+                    }
+                    .buttonStyle(.plain)
+
+                    if demoCompleted {
+                        Text("[APPROVED — YOU'RE READY]")
+                            .font(NothingType.label(10, weight: .bold))
+                            .tracking(0.9)
                             .foregroundStyle(p.success)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Nice! You just handled your first approval.")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(p.textDisplay)
-                            Text("Whenever Claude Code, Cursor, or another connected agent asks to run a command, it will appear up in the notch just like that.")
-                                .font(NothingType.body(12))
-                                .foregroundStyle(p.textSecondary)
-                        }
+                    } else if demoSent {
+                        Text("[LOOK AT THE TOP NOTCH — TAP APPROVE OR DENY]")
+                            .font(NothingType.label(10))
+                            .tracking(0.8)
+                            .foregroundStyle(p.warning)
                     }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(p.success.opacity(0.10)))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(p.success.opacity(0.4), lineWidth: 1))
-                } else {
-                    VStack(spacing: 12) {
-                        Image(systemName: demoSent ? "waveform.circle.fill" : "earbuds")
-                            .font(.system(size: 32))
-                            .foregroundStyle(demoSent ? p.interactive : p.textDisplay)
-                        Text(demoSent
-                             ? "Look up at the top of your screen — tap Approve or Deny in the notch!"
-                             : "Ready to test a simulated agent prompt?")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(p.textDisplay)
-                            .multilineTextAlignment(.center)
-                        Button {
-                            demoSent = true
-                            store.sendOnboardingTestApproval()
-                            onRequestNotchExpand()
-                        } label: {
-                            Text(demoSent ? "Send Another Test Approval" : "Send Test Approval Now")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Color.white)
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 10)
-                                .background(RoundedRectangle(cornerRadius: 8).fill(p.interactive))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(24)
-                    .frame(maxWidth: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(p.surface))
-                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(p.borderVisible, lineWidth: 1))
-                }
-
-                HStack(spacing: 12) {
-                    tipCard(icon: "checkmark.shield", title: "Safe actions", text: "Tests & reads can be approved from earbuds, phone, or notch.")
-                    tipCard(icon: "exclamationmark.triangle", title: "Dangerous actions", text: "Deletes, git push & .env edits always stay on your screen.")
                 }
             }
+            .padding(.leading, 80)
+
+            // Safety contract — clean 2-row specification table, zero cards
+            VStack(alignment: .leading, spacing: 0) {
+                Text("THE SAFETY RULE")
+                    .font(NothingType.label(10))
+                    .tracking(1.2)
+                    .foregroundStyle(p.textDisabled)
+                    .padding(.bottom, 10)
+
+                Rectangle().fill(p.border).frame(height: 1)
+                HStack(alignment: .firstTextBaseline, spacing: 16) {
+                    Text("SAFE")
+                        .font(NothingType.label(10, weight: .bold))
+                        .tracking(1.0)
+                        .foregroundStyle(p.success)
+                        .frame(width: 72, alignment: .leading)
+                    Text("Tests, reads, status checks. Approve from earbuds, phone, or notch.")
+                        .font(NothingType.body(13))
+                        .foregroundStyle(p.textPrimary)
+                }
+                .padding(.vertical, 12)
+
+                Rectangle().fill(p.border).frame(height: 1)
+                HStack(alignment: .firstTextBaseline, spacing: 16) {
+                    Text("RISKY")
+                        .font(NothingType.label(10, weight: .bold))
+                        .tracking(1.0)
+                        .foregroundStyle(p.accent)
+                        .frame(width: 72, alignment: .leading)
+                    Text("Deletes, git push, production deploys, .env edits. Always stays on your Mac screen.")
+                        .font(NothingType.body(13))
+                        .foregroundStyle(p.textPrimary)
+                }
+                .padding(.vertical, 12)
+                Rectangle().fill(p.border).frame(height: 1)
+            }
+            .padding(.leading, 80)
 
             Spacer()
         }
-        .padding(24)
+        .padding(.horizontal, 32)
+        .padding(.vertical, 28)
     }
 
-    private func tipCard(icon: String, title: String, text: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 14))
-                .foregroundStyle(p.textSecondary)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(p.textDisplay)
-                Text(text)
-                    .font(.system(size: 11))
-                    .foregroundStyle(p.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
-    }
+    // MARK: - Step 03: Optional Phone Pairing
 
-    // MARK: - Step 3: Optional Phone Pairing
-
-    private var step3PhoneOptional: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Optional: Approve from your phone")
-                    .font(.system(size: 18, weight: .semibold))
+    private func step3Phone(p: NothingPalette) -> some View {
+        VStack(alignment: .leading, spacing: 24) {
+            HStack(alignment: .top, spacing: 24) {
+                Text("03")
+                    .font(NothingType.display(42))
                     .foregroundStyle(p.textDisplay)
-                Text("Scan this one-time QR code with your iPhone or Android camera on the same Wi-Fi. No app store download needed — or skip this and just use your Mac.")
-                    .font(NothingType.body(12))
-                    .foregroundStyle(p.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 56, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        Text("Pair your phone")
+                            .font(.system(size: 22, weight: .regular))
+                            .foregroundStyle(p.textDisplay)
+                        Text("OPTIONAL")
+                            .font(NothingType.label(9))
+                            .tracking(1.1)
+                            .foregroundStyle(p.textDisabled)
+                    }
+                    Text("Point your iPhone or Android camera at this code on the same Wi-Fi. No app store download needed.")
+                        .font(NothingType.body(13))
+                        .foregroundStyle(p.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             if let claim = store.pendingPairingClaim {
-                HStack(spacing: 12) {
+                HStack(spacing: 14) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Phone wants to pair: \(claim.deviceName)")
-                            .font(.system(size: 13, weight: .semibold))
+                        Text("PAIRING REQUEST — \(claim.deviceName.uppercased())")
+                            .font(NothingType.label(10, weight: .bold))
+                            .tracking(1.0)
                             .foregroundStyle(p.textDisplay)
-                        Text("Confirm this is your phone to complete encrypted pairing.")
-                            .font(NothingType.body(11))
+                        Text("Confirm this is your device to finish encrypted pairing.")
+                            .font(NothingType.body(12))
                             .foregroundStyle(p.textSecondary)
                     }
                     Spacer()
-                    Button("Deny") { store.resolvePairingClaim(allow: false) }
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(p.textPrimary)
+                    Button("DENY") { store.resolvePairingClaim(allow: false) }
+                        .font(NothingType.label(10, weight: .bold))
+                        .foregroundStyle(p.textSecondary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(p.surfaceRaised))
+                        .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                         .buttonStyle(.plain)
-                    Button("Allow") { store.resolvePairingClaim(allow: true) }
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.white)
-                        .padding(.horizontal, 12)
+                    Button("ALLOW") { store.resolvePairingClaim(allow: true) }
+                        .font(NothingType.label(10, weight: .bold))
+                        .foregroundStyle(p.black)
+                        .padding(.horizontal, 14)
                         .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(p.success))
+                        .background(Capsule().fill(p.textDisplay))
                         .buttonStyle(.plain)
                 }
-                .padding(14)
-                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.interactive, lineWidth: 1.5))
+                .padding(.vertical, 12)
+                .padding(.horizontal, 16)
+                .background(p.surface)
+                .overlay(Rectangle().stroke(p.borderVisible, lineWidth: 1))
+                .padding(.leading, 80)
             }
 
-            HStack(spacing: 20) {
+            HStack(alignment: .top, spacing: 28) {
                 if let url = store.activePairingURL, let qr = Self.makeQRImage(from: url) {
                     Image(nsImage: qr)
                         .interpolation(.none)
                         .resizable()
-                        .frame(width: 170, height: 170)
-                        .padding(10)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white))
+                        .frame(width: 164, height: 164)
+                        .padding(12)
+                        .background(Color.white)
+                        .overlay(Rectangle().stroke(p.borderVisible, lineWidth: 1))
                 } else {
-                    RoundedRectangle(cornerRadius: 10)
+                    Rectangle()
                         .fill(p.surface)
-                        .frame(width: 190, height: 190)
+                        .frame(width: 188, height: 188)
+                        .overlay(Rectangle().stroke(p.borderVisible, lineWidth: 1))
                         .overlay(
-                            Button("Generate QR Code") { store.regenerateOneTimePairingCode() }
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(p.interactive)
+                            Button("GENERATE QR") { store.regenerateOneTimePairingCode() }
+                                .font(NothingType.label(10, weight: .bold))
+                                .tracking(1.0)
+                                .foregroundStyle(p.textDisplay)
                                 .buttonStyle(.plain)
                         )
                 }
 
-                VStack(alignment: .leading, spacing: 10) {
-                    Label("Stays on your local Wi-Fi", systemImage: "wifi")
-                        .font(NothingType.body(12))
-                        .foregroundStyle(p.textPrimary)
-                    Label("End-to-end encrypted (X25519)", systemImage: "lock.shield")
-                        .font(NothingType.body(12))
-                        .foregroundStyle(p.textPrimary)
-                    Label("QR expires automatically in 2 minutes", systemImage: "clock")
-                        .font(NothingType.body(12))
-                        .foregroundStyle(p.textPrimary)
+                VStack(alignment: .leading, spacing: 14) {
+                    specRow(label: "NETWORK", value: "Local Wi-Fi only", p: p)
+                    specRow(label: "ENCRYPTION", value: "X25519 + AES-256-GCM", p: p)
+                    specRow(label: "EXPIRY", value: "One-time, 2 minutes", p: p)
 
-                    Button("Refresh QR Code") {
+                    Button("REFRESH CODE") {
                         store.regenerateOneTimePairingCode()
                     }
-                    .font(.system(size: 11, weight: .medium))
+                    .font(NothingType.label(10, weight: .bold))
+                    .tracking(1.0)
                     .foregroundStyle(p.interactive)
                     .padding(.top, 4)
                     .buttonStyle(.plain)
                 }
                 Spacer()
             }
-            .padding(16)
-            .background(RoundedRectangle(cornerRadius: 10).fill(p.surface))
-            .overlay(RoundedRectangle(cornerRadius: 10).stroke(p.borderVisible, lineWidth: 1))
+            .padding(.leading, 80)
 
             Spacer()
         }
-        .padding(24)
+        .padding(.horizontal, 32)
+        .padding(.vertical, 28)
+    }
+
+    private func specRow(label: String, value: String, p: NothingPalette) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .font(NothingType.label(9))
+                .tracking(1.1)
+                .foregroundStyle(p.textDisabled)
+            Text(value)
+                .font(NothingType.body(13))
+                .foregroundStyle(p.textPrimary)
+        }
     }
 
     // MARK: - Footer
 
-    private var footerBar: some View {
-        HStack {
-            Button("Open Full Settings…") {
+    private func footerBar(p: NothingPalette) -> some View {
+        HStack(spacing: 16) {
+            Button("SETTINGS") {
                 onOpenSettings()
             }
-            .font(.system(size: 11, weight: .medium))
+            .font(NothingType.label(10))
+            .tracking(1.0)
             .foregroundStyle(p.textSecondary)
             .buttonStyle(.plain)
 
             Spacer()
 
             if step > 0 {
-                Button("Back") {
+                Button("BACK") {
                     step -= 1
                 }
-                .font(.system(size: 12, weight: .medium))
+                .font(NothingType.label(10))
+                .tracking(1.0)
                 .foregroundStyle(p.textPrimary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: 7).fill(p.surfaceRaised))
+                .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                 .buttonStyle(.plain)
             }
 
             if step < 2 {
-                Button("Continue") {
+                Button("CONTINUE") {
                     step += 1
                 }
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: 7).fill(p.interactive))
+                .font(NothingType.label(10, weight: .bold))
+                .tracking(1.1)
+                .foregroundStyle(p.black)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(p.textDisplay))
                 .buttonStyle(.plain)
             } else {
-                Button("Finish & Open Notch") {
+                Button("FINISH SETUP") {
                     onFinish()
                 }
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: 7).fill(p.success))
+                .font(NothingType.label(10, weight: .bold))
+                .tracking(1.1)
+                .foregroundStyle(p.black)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(p.textDisplay))
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 14)
-        .background(p.surface)
+        .padding(.horizontal, 32)
+        .padding(.vertical, 16)
     }
 
     private func detectInstalledTools() {
@@ -617,6 +674,6 @@ private struct WelcomeSetupView: View {
         guard let output = filter.outputImage else { return nil }
         let scaled = output.transformed(by: CGAffineTransform(scaleX: 8, y: 8))
         guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
-        return NSImage(cgImage: cgImage, size: NSSize(width: 170, height: 170))
+        return NSImage(cgImage: cgImage, size: NSSize(width: 164, height: 164))
     }
 }

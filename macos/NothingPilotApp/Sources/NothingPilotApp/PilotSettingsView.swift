@@ -2,17 +2,18 @@ import SwiftUI
 import AgentBridge
 import AudioEngine
 
-/// Part D3 + D5: Clean Settings screen split into Basic, Advanced, and Health.
+/// Nothing Design System v3.0 Settings view split into 4 focused tabs: Tools, Audio, Network, Health.
 public struct PilotSettingsView: View {
     public enum SectionTab: String, CaseIterable {
-        case basic = "BASIC"
-        case advanced = "ADVANCED"
+        case tools = "TOOLS"
+        case audio = "AUDIO"
+        case network = "NETWORK"
         case health = "HEALTH"
     }
 
     @Bindable var store: PilotStore
     let p: NothingPalette
-    @State private var selectedSection: SectionTab = .basic
+    @State private var selectedSection: SectionTab = .tools
     @State private var confirmingUninstall = false
     @State private var expandedHarnessID: String? = nil
     @State private var addingRuleForHarnessID: String? = nil
@@ -22,48 +23,52 @@ public struct PilotSettingsView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
+            HStack(spacing: 20) {
                 ForEach(SectionTab.allCases, id: \.self) { tab in
-                    Button(tab.rawValue) {
+                    Button {
                         selectedSection = tab
                         if tab == .health { store.refreshHealthChecks() }
+                    } label: {
+                        VStack(spacing: 6) {
+                            Text(tab.rawValue)
+                                .font(NothingType.label(10, weight: selectedSection == tab ? .bold : .regular))
+                                .tracking(1.1)
+                                .foregroundStyle(selectedSection == tab ? p.textDisplay : p.textDisabled)
+                            Rectangle()
+                                .fill(selectedSection == tab ? p.textDisplay : Color.clear)
+                                .frame(height: 1.5)
+                        }
                     }
-                    .font(NothingType.label(9, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(selectedSection == tab ? Color.white : p.textSecondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(Capsule().fill(selectedSection == tab ? p.interactive : Color.clear))
-                    .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                     .buttonStyle(.plain)
                 }
                 Spacer()
             }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 24)
+            .padding(.top, 8)
             .overlay(Rectangle().fill(p.border).frame(height: 1), alignment: .bottom)
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 18) {
                     switch selectedSection {
-                    case .basic:
+                    case .tools:
                         agentsBasicCard
-                        earbudsBasicCard
-                        phoneBasicCard
                         alertsBasicCard
                         updatesCard
-                        aboutCard
-                    case .advanced:
+                    case .audio:
+                        earbudsBasicCard
+                        audioAndHardwareAdvancedCard
+                    case .network:
+                        phoneBasicCard
                         networkAndTailscaleAdvancedCard
                         shortcutsAndPushAdvancedCard
-                        audioAndHardwareAdvancedCard
-                        mcpAndUninstallAdvancedCard
                     case .health:
                         healthChecksCard
+                        mcpAndUninstallAdvancedCard
+                        aboutCard
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 12)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
             }
         }
     }
@@ -86,20 +91,21 @@ public struct PilotSettingsView: View {
     private var agentsBasicCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("CODING HARNESSES & PER-AGENT POLICIES")
-                    .font(NothingType.label(9, weight: .bold))
-                    .tracking(0.8)
+                Text("CONNECTED TOOLS & RULES")
+                    .font(NothingType.label(10, weight: .bold))
+                    .tracking(1.1)
                     .foregroundStyle(p.textSecondary)
                 Spacer()
                 Button("CONNECT ALL") {
                     store.installCLISymlink()
                     store.installAgentHooks(agent: "all")
                 }
-                .font(NothingType.label(8, weight: .bold))
-                .foregroundStyle(Color.white)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(Capsule().fill(p.interactive))
+                .font(NothingType.label(9, weight: .bold))
+                .tracking(0.9)
+                .foregroundStyle(p.black)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(p.textDisplay))
                 .buttonStyle(.plain)
             }
 
@@ -183,16 +189,16 @@ public struct PilotSettingsView: View {
                             store.setHarnessMode(entry.policyID, mode: mode)
                         }
                         .font(NothingType.label(7, weight: .bold))
-                        .foregroundStyle(pol.mode == mode ? Color.white : p.textSecondary)
-                        .padding(.horizontal, 5)
+                        .foregroundStyle(pol.mode == mode ? p.black : p.textSecondary)
+                        .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill(pol.mode == mode ? (mode == .gate ? p.interactive : p.borderVisible) : Color.clear))
+                        .background(Capsule().fill(pol.mode == mode ? p.textDisplay : Color.clear))
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(2)
                 .background(Capsule().fill(p.black))
-                .overlay(Capsule().stroke(p.border, lineWidth: 1))
+                .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
 
                 Button(isExpanded ? "RULES ▴" : "RULES ▾") {
                     expandedHarnessID = isExpanded ? nil : entry.policyID
@@ -211,10 +217,10 @@ public struct PilotSettingsView: View {
                                 store.setHarnessPreset(entry.policyID, preset: preset)
                             }
                             .font(NothingType.label(7, weight: .bold))
-                            .foregroundStyle(pol.preset == preset ? Color.white : p.textSecondary)
-                            .padding(.horizontal, 6)
+                            .foregroundStyle(pol.preset == preset ? p.black : p.textSecondary)
+                            .padding(.horizontal, 7)
                             .padding(.vertical, 3)
-                            .background(Capsule().fill(pol.preset == preset ? p.interactive : Color.clear))
+                            .background(Capsule().fill(pol.preset == preset ? p.textDisplay : Color.clear))
                             .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                             .buttonStyle(.plain)
                         }
@@ -425,10 +431,10 @@ public struct PilotSettingsView: View {
                 ForEach(AppAppearanceMode.allCases) { mode in
                     Button(mode.rawValue) { store.appearanceMode = mode }
                         .font(NothingType.label(8, weight: .bold))
-                        .foregroundStyle(store.appearanceMode == mode ? Color.white : p.textSecondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(store.appearanceMode == mode ? p.interactive : Color.clear))
+                        .foregroundStyle(store.appearanceMode == mode ? p.black : p.textSecondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(store.appearanceMode == mode ? p.textDisplay : Color.clear))
                         .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                         .buttonStyle(.plain)
                 }
@@ -455,10 +461,10 @@ public struct PilotSettingsView: View {
                 ForEach(["stable", "beta"], id: \.self) { ch in
                     Button(ch.uppercased()) { store.updateChannel = ch }
                         .font(NothingType.label(8, weight: .bold))
-                        .foregroundStyle(store.updateChannel == ch ? Color.white : p.textSecondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(store.updateChannel == ch ? p.interactive : Color.clear))
+                        .foregroundStyle(store.updateChannel == ch ? p.black : p.textSecondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(store.updateChannel == ch ? p.textDisplay : Color.clear))
                         .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                         .buttonStyle(.plain)
                 }
@@ -536,10 +542,10 @@ public struct PilotSettingsView: View {
                 ForEach(NetworkTrustLevel.allCases, id: \.rawValue) { level in
                     Button(level.rawValue) { store.setCurrentNetworkTrust(level) }
                         .font(NothingType.label(8, weight: .bold))
-                        .foregroundStyle(store.networkTrustInfo.trust == level ? Color.white : p.textSecondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(store.networkTrustInfo.trust == level ? p.interactive : Color.clear))
+                        .foregroundStyle(store.networkTrustInfo.trust == level ? p.black : p.textSecondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(store.networkTrustInfo.trust == level ? p.textDisplay : Color.clear))
                         .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                         .buttonStyle(.plain)
                 }
