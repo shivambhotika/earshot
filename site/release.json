@@ -1,23 +1,25 @@
 {
   "schema": 2,
-  "version": "0.2.3",
-  "date": "2026-12-05",
+  "channel": "stable",
+  "publishedAt": "2026-12-06T14:48:10Z",
+  "version": "1.0.0",
+  "date": "2026-12-06",
   "public": true,
   "minMacOS": "14.0",
-  "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.2.3/NothingPilot-0.2.3-macos.zip",
-  "sha256": "348dfd40cdc4c49842472f528fd20797001f87a313c3f4d2dd10570dfeec2d3e",
-  "sizeMB": 2.3,
-  "apkUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v0.2.3/NothingPilot-0.2.3.apk",
+  "macCertSha256": "4da8c01d8f0eb78a4248c09bf732f9a8a3813d6a4c45b4ad980cf5350951070b",
+  "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v1.0.0/Earshot-1.0.0.zip",
+  "sha256": "af26fce669eb0c75353ef6115aa23e85a4f7940e240bc8a16cb575f60c8d7b7f",
+  "sizeMB": 3.3,
+  "apkUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v1.0.0/NothingPilot-1.0.0.apk",
   "apk": {
-    "versionName": "0.2.3",
-    "versionCode": 6,
-    "sha256": "3fb893a049402d868520da4c1599b4d8660d0814974ad09386f58e06a1443d6f"
+    "versionName": "1.0.0",
+    "versionCode": 9,
+    "sha256": "38b88a20d026938b46537a217cc8e0ee67f397a40bd47c01fff0b10cc6d1c2ba"
   },
-  "homebrewTap": true,
   "notes": [
-    "Custom 3-band EQ, Dual Connection & Auto Noise Control",
-    "Android Quick Settings tile, Safe-only home widget & Flip-to-Look",
-    "1-click OTA updates on macOS and 1-tap OTA updates on Android"
+    "Nothing Pilot is now Earshot — walk away from your desk while your AI agents keep working.",
+    "One-time 2-minute pairing QR with X25519 ephemeral claim, Mac Keychain secret storage, and screen-capture hiding.",
+    "Works with any Bluetooth headphones, 3-step under-2-minute first run, Basic/Advanced Settings, earshot doctor & earshot uninstall."
   ],
-  "changelogUrl": "https://nothing-pilot.vercel.app/changelog#v0-2-3"
+  "changelogUrl": "https://nothing-pilot.vercel.app/changelog#v1-0-0"
 }
