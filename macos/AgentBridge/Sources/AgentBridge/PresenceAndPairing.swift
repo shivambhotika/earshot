@@ -233,13 +233,17 @@ public struct PairingCredentials: Codable, Equatable, Sendable {
         self.relayURL = relayURL
     }
 
+    /// One-time v3 pairing URL (`#t=<token>&h=<host>&p=<port>&v=3`). Never contains a long-term key.
+    public func oneTimePairingURL(token: String, https: Bool = false) -> String {
+        PairingClaimCrypto.oneTimePairingURL(token: token, host: localHost, port: port, https: https)
+    }
+
     public var pairingURI: String {
         var components = URLComponents()
         components.scheme = "nothingpilot"
         components.host = "pair"
         var items = [
             URLQueryItem(name: "id", value: deviceID),
-            URLQueryItem(name: "key", value: symmetricKeyBase64),
             URLQueryItem(name: "host", value: localHost),
             URLQueryItem(name: "port", value: String(port))
         ]
@@ -248,12 +252,6 @@ public struct PairingCredentials: Codable, Equatable, Sendable {
         }
         components.queryItems = items
         return components.string ?? "nothingpilot://pair?id=\(deviceID)"
-    }
-
-    /// Direct LAN web companion URL carrying the pairing key in the URL fragment (`#key=...`, never sent in HTTP logs).
-    public var localCompanionURL: String {
-        let encodedKey = symmetricKeyBase64.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        return "http://\(localHost):\(port)/mobile#key=\(encodedKey)"
     }
 
     public func encrypt(_ plaintext: Data) throws -> Data {

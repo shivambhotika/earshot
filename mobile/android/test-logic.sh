@@ -12,6 +12,8 @@ import com.nothingpilot.mobile.WidgetAndChannelPolicy;
 import com.nothingpilot.mobile.PilotCrypto;
 import com.nothingpilot.mobile.BridgeCryptoV2;
 import com.nothingpilot.mobile.PairedMacPolicy;
+import com.nothingpilot.mobile.PairingClaimV3;
+import java.util.Base64;
 import com.sun.net.httpserver.HttpServer;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -155,6 +157,21 @@ public class AndroidPolicyTests {
             String blob = PairedMacPolicy.encode(switched);
             PairedMacPolicy.RegistryState roundTrip = PairedMacPolicy.decode(blob);
             check(roundTrip.macs.size() == 2 && "np-aaaa1111".equals(roundTrip.active().id), "PairedMacPolicy encode/decode roundtrip");
+
+            // Part B1: Cross-language X25519 + HKDF-SHA256 + AES-256-GCM vector from docs/test-vectors/pair-claim-v3.json
+            byte[] vecPhonePriv = Base64.getDecoder().decode("AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=");
+            String vecPhonePub = Base64.getEncoder().encodeToString(PairingClaimV3.publicKeyFromPrivate(vecPhonePriv));
+            check("B6N8vBQgk8i3VdwbEOhstCY3StFqqFPtC9/AsrhtHHw=".equals(vecPhonePub), "B1 X25519 public key matches Swift vector");
+            String decJson = PairingClaimV3.decryptClaimResponseJson(
+                vecPhonePriv,
+                "WGmv9FBUlzLLqu1eXfmzCm2jHLDldCutWtShp2jxpns=",
+                "AQIDBAUGBwgJCgsMkUoKtC4wg0/NDm4d4CIn2KbY7OUJLrU68+LiMGTSpIDtGDstektsx09n2ujBbpOLKaOw7D92grXz0XBOJWXQBFcDMP6B0TjC1VoqHB+RqxO/podwqlqvQayMyYrRTDpCjYdrekh7VDDmamWk6zQ99V+4lYzmNzFPUthYmHd+bCxI",
+                "earshot-v3-vector-token"
+            );
+            check(decJson.contains("\"deviceID\":\"dev-vec-1\""), "B1 decrypted deviceID matches Swift vector");
+            check(decJson.contains("\"macName\":\"Earshot Mac\""), "B1 decrypted macName matches Swift vector");
+            check(PairingClaimV3.isLegacyKeyLink("http://192.168.1.5:47321/mobile#key=abc"), "B1 detects legacy #key= link");
+            check(!PairingClaimV3.isLegacyKeyLink("http://192.168.1.5:47321/mobile#t=abc&v=3"), "B1 accepts v3 #t= link");
         } catch (Exception e) {
             throw new AssertionError("PairedMacPolicy / diffPreview test failed: " + e.getMessage());
         }
@@ -172,6 +189,7 @@ javac -d "$TMP_DIR" \
   "$SCRIPT_DIR/src/com/nothingpilot/mobile/PilotCrypto.java" \
   "$SCRIPT_DIR/src/com/nothingpilot/mobile/BridgeCryptoV2.java" \
   "$SCRIPT_DIR/src/com/nothingpilot/mobile/PairedMacPolicy.java" \
+  "$SCRIPT_DIR/src/com/nothingpilot/mobile/PairingClaimV3.java" \
   "$TMP_DIR/AndroidPolicyTests.java"
 
 java -cp "$TMP_DIR" AndroidPolicyTests

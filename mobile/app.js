@@ -1,36 +1,59 @@
-// Nothing Pilot — Authenticated AFK Mobile Companion Client
-// Fixes:
-// 1. Authenticates every API request with the QR pairing key (`#key=...` stored in localStorage).
-// 2. Preserves steer input & avoids full DOM redraws unless approval/session IDs actually change.
+// Earshot — Authenticated AFK Mobile Companion Client
+// 1. Pairs via one-time QR token (#t=...&v=3 -> POST /v1/pair/claim with ephemeral X25519 key).
+// 2. Rejects legacy #key= links while keeping already-paired phones working.
 // 3. Hold-to-confirm (1.5s) required for Elevated/Critical approvals (no accidental single-tap).
 // 4. Only speaks TTS when Mac reports `presence === "AFK → PHONE"` (never double-notifies at desk).
-// 5. Steering notes are sent as `deny` + reason so Claude Code actually reads & acts on them.
+// 5. Steering notes are sent as `deny` + reason so the agent reads & acts on them.
 
 const API_BASE = window.location.origin;
+const BRAND_NAME = (window.EARSHOT_BRAND && window.EARSHOT_BRAND.appName) || "Earshot";
+const LEGACY_LINK_ERROR = (window.EarshotPairV3 && window.EarshotPairV3.LEGACY_LINK_ERROR)
+  || "This pairing link is from an older version. Scan the new code on your Mac.";
+
 let ttsEnabled = true;
 const spokenIDs = new Set();
 const steerDrafts = new Map();
 let lastApprovalsSignature = "";
 let lastSessionsSignature = "";
 
-let openedWithKeyFragment = false;
+let openedWithPairToken = false;
+let pendingPairToken = "";
+let legacyLinkError = "";
 
-function extractPairingKey() {
+function loadInitialPairingState() {
   const hash = window.location.hash || "";
-  const match = hash.match(/key=([^&]+)/);
-  if (match && match[1]) {
-    openedWithKeyFragment = true;
-    const decoded = decodeURIComponent(match[1]);
-    try { localStorage.setItem("np_pairing_key", decoded); } catch { /* storage blocked */ }
-    if (window.AndroidPilot && typeof window.AndroidPilot.savePairing === "function") {
-      try { window.AndroidPilot.savePairing(window.location.host, decoded); } catch {}
+  if (hash) {
+    try { history.replaceState(null, "", window.location.pathname); } catch {}
+    if (window.EarshotPairV3 && window.EarshotPairV3.isLegacyKeyLink(hash)) {
+      legacyLinkError = LEGACY_LINK_ERROR;
+    } else if (window.EarshotPairV3) {
+      const parsed = window.EarshotPairV3.parsePairingInput(hash);
+      if (parsed && !parsed.legacy && parsed.token) {
+        openedWithPairToken = true;
+        pendingPairToken = parsed.token;
+      }
     }
-    return decoded;
   }
-  try { return localStorage.getItem("np_pairing_key") || ""; } catch { return ""; }
+  let storedKey = "";
+  let storedDeviceId = "";
+  if (window.AndroidPilot && typeof window.AndroidPilot.getStoredPairingKey === "function") {
+    try { storedKey = window.AndroidPilot.getStoredPairingKey() || ""; } catch {}
+  }
+  if (window.AndroidPilot && typeof window.AndroidPilot.getStoredDeviceId === "function") {
+    try { storedDeviceId = window.AndroidPilot.getStoredDeviceId() || ""; } catch {}
+  }
+  if (!storedKey) {
+    try { storedKey = localStorage.getItem("np_pairing_key") || ""; } catch {}
+  }
+  if (!storedDeviceId) {
+    try { storedDeviceId = localStorage.getItem("np_device_id") || ""; } catch {}
+  }
+  return { key: storedKey, deviceId: storedDeviceId };
 }
 
-let PAIRING_KEY = extractPairingKey();
+const initialPairing = loadInitialPairingState();
+let PAIRING_KEY = initialPairing.key;
+let DEVICE_ID = initialPairing.deviceId;
 let apkDownloadPath = "/mobile/android/dist/NothingPilot.apk";
 let welcomeVerified = false;
 let activeView = "dashboard"; // "welcome" | "pair" | "dashboard"
@@ -188,6 +211,7 @@ function signedHeaders(method, path, bodyStr = "", channel = "") {
       if (ver) h["X-Pilot-Client"] = `android/${ver}`;
     } catch {}
   }
+  if (DEVICE_ID) h["X-Pilot-Device"] = DEVICE_ID;
   if (PAIRING_KEY) {
     // Ensure strictly monotonic timestamp so rapid consecutive calls never collide in replay cache
     let ts = Math.floor(Date.now() / 1000);
@@ -561,7 +585,7 @@ if (macSwitcherEl) {
     const idx = list.findIndex((m) => m.origin === window.location.origin);
     const next = list[(idx + 1) % list.length];
     if (next && next.origin) {
-      window.location.href = `${next.origin}/mobile#key=${encodeURIComponent(next.key)}`;
+      window.location.href = `${next.origin}/mobile`;
     }
   });
 }
@@ -728,7 +752,7 @@ function isInstalled() {
 }
 
 function shouldShowWelcome() {
-  if (!openedWithKeyFragment || !PAIRING_KEY || isInstalled()) return false;
+  if (!openedWithPairToken || !PAIRING_KEY || isInstalled()) return false;
   try {
     if (localStorage.getItem("np_use_browser") === "1") return false;
   } catch {}
@@ -744,10 +768,7 @@ function showScreen(view) {
     thumbBarEl.hidden = true;
     document.body.classList.remove("has-thumb-bar");
   }
-  // Keep #key= in the address bar only while iPhone welcome is showing (so Add to Home Screen starts paired)
-  if (view === "welcome" && phonePlatform() === "ios" && PAIRING_KEY) {
-    history.replaceState(null, "", `${window.location.pathname}#key=${encodeURIComponent(PAIRING_KEY)}`);
-  } else if (window.location.hash) {
+  if (window.location.hash) {
     history.replaceState(null, "", window.location.pathname);
   }
 }
@@ -756,11 +777,84 @@ function androidIntentURL() {
   const host = window.location.hostname;
   const port = window.location.port || "47321";
   const fallbackUrl = `${window.location.origin}${apkDownloadPath}`;
+  let extras = `S.pilot_host=${encodeURIComponent(host)};`
+    + `S.pilot_port=${encodeURIComponent(port)};`;
+  if (pendingPairToken) {
+    extras += `S.pilot_token=${encodeURIComponent(pendingPairToken)};`;
+  }
   return `intent://pair#Intent;scheme=nothingpilot;package=com.nothingpilot.mobile;`
-    + `S.pilot_host=${encodeURIComponent(host)};`
-    + `S.pilot_port=${encodeURIComponent(port)};`
-    + `S.pilot_key=${encodeURIComponent(PAIRING_KEY)};`
+    + extras
     + `S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end`;
+}
+
+function defaultDeviceLabel() {
+  const plat = phonePlatform();
+  if (plat === "ios") return "iPhone";
+  if (plat === "android") return "Android phone";
+  return "Browser";
+}
+
+async function claimOneTimeToken(token, targetOrigin) {
+  if (!window.EarshotPairV3) {
+    showPairScreen({ error: "Pairing helper failed to load. Refresh and scan again." });
+    return false;
+  }
+  const base = targetOrigin || API_BASE;
+  showPairScreen({ error: "Waiting for you to tap Allow on your Mac…" });
+  try {
+    const kp = window.EarshotPairV3.generateKeyPair();
+    const res = await fetch(`${base}/v1/pair/claim`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token,
+        deviceName: defaultDeviceLabel(),
+        platform: phonePlatform(),
+        ephemeralPubKeyBase64: window.EarshotPairV3.bytesToB64(kp.publicKey),
+      }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      let msg = body.message || body.error || "Could not pair with your Mac.";
+      if (res.status === 410 || body.error === "token_expired") {
+        msg = "That code expired. Tap New code on your Mac.";
+      } else if (res.status === 409 || body.error === "already_claimed") {
+        msg = "That code was already used. Tap New code on your Mac.";
+      } else if (res.status === 403 || body.error === "denied") {
+        msg = "Pairing was denied on your Mac.";
+      } else if (res.status === 408 || body.error === "timed_out") {
+        msg = "No response on your Mac after 60 seconds. Tap New code and try again.";
+      } else if (res.status === 429) {
+        msg = "Too many attempts. Wait a minute and try again.";
+      }
+      showPairScreen({ error: msg });
+      return false;
+    }
+    const payload = window.EarshotPairV3.decryptClaimPayload(
+      kp.privateKey,
+      body.macEphemeralPubKeyBase64 || body.macPublicKeyBase64,
+      token,
+      body.encryptedPayloadBase64
+    );
+    if (!payload || !payload.deviceKeyBase64) {
+      showPairScreen({ error: "Could not decrypt pairing response. Try a new code." });
+      return false;
+    }
+    PAIRING_KEY = payload.deviceKeyBase64;
+    DEVICE_ID = payload.deviceID || "";
+    pendingPairToken = "";
+    try {
+      localStorage.setItem("np_pairing_key", PAIRING_KEY);
+      if (DEVICE_ID) localStorage.setItem("np_device_id", DEVICE_ID);
+    } catch {}
+    if (window.AndroidPilot && typeof window.AndroidPilot.savePairing === "function") {
+      try { window.AndroidPilot.savePairing(window.location.host, PAIRING_KEY); } catch {}
+    }
+    return true;
+  } catch (err) {
+    showPairScreen({ error: "Could not reach your Mac. Check that both devices are on the same Wi-Fi." });
+    return false;
+  }
 }
 
 function renderWelcomeScreen() {
@@ -849,33 +943,32 @@ useBrowserBtnEl.addEventListener("click", () => {
   poll();
 });
 
-document.getElementById("pairButton").addEventListener("click", () => {
+document.getElementById("pairButton").addEventListener("click", async () => {
   const raw = pairInputEl.value.trim();
   if (!raw) {
-    showPairScreen({ error: "Paste the phone link from your Mac first." });
+    showPairScreen({ error: "Scan the QR code on your Mac, or paste a one-time pairing link." });
     return;
   }
-  let key = raw;
-  const match = raw.match(/#key=([^&]+)/);
-  if (match) {
-    try {
-      const url = new URL(raw);
-      if (url.origin !== window.location.origin) {
-        window.location.href = raw;
-        return;
-      }
-    } catch {}
-    key = decodeURIComponent(match[1]);
+  const parsed = window.EarshotPairV3 ? window.EarshotPairV3.parsePairingInput(raw) : null;
+  if (parsed && parsed.legacy) {
+    showPairScreen({ error: LEGACY_LINK_ERROR });
+    return;
   }
-  try { localStorage.setItem("np_pairing_key", key); } catch {}
-  PAIRING_KEY = key;
+  if (!parsed || !parsed.token) {
+    showPairScreen({ error: "That doesn't look like a valid Earshot pairing link. Scan the QR code on your Mac." });
+    return;
+  }
+  if (parsed.origin && parsed.origin !== window.location.origin) {
+    window.location.href = raw;
+    return;
+  }
   pairInputEl.value = "";
-  if (window.AndroidPilot && typeof window.AndroidPilot.savePairing === "function") {
-    try { window.AndroidPilot.savePairing(window.location.host, key); } catch {}
+  const ok = await claimOneTimeToken(parsed.token, parsed.origin || API_BASE);
+  if (ok) {
+    showScreen("dashboard");
+    startPolling();
+    poll();
   }
-  showScreen("dashboard");
-  startPolling();
-  poll();
 });
 
 async function fetchLatestApkMeta() {
@@ -1067,6 +1160,14 @@ async function poll() {
 
 (async function init() {
   await fetchLatestApkMeta();
+  if (legacyLinkError) {
+    showPairScreen({ error: legacyLinkError });
+    return;
+  }
+  if (pendingPairToken) {
+    const claimed = await claimOneTimeToken(pendingPairToken, API_BASE);
+    if (!claimed) return;
+  }
   if (shouldShowWelcome()) {
     renderWelcomeScreen();
   } else if (!PAIRING_KEY) {

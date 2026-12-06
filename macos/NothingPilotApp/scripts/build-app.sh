@@ -36,7 +36,7 @@ if [ -d "$APP_ROOT/../../mobile" ]; then
   MOBILE_SRC="$APP_ROOT/../../mobile"
   MOBILE_DST="$APP_BUNDLE/Contents/Resources/mobile"
   mkdir -p "$MOBILE_DST"
-  for f in index.html app.js styles.css manifest.json sw.js brand.js; do
+  for f in index.html app.js styles.css manifest.json sw.js brand.js pair-v3.js; do
     [ -f "$MOBILE_SRC/$f" ] && cp "$MOBILE_SRC/$f" "$MOBILE_DST/$f"
   done
   cp -R "$MOBILE_SRC/icons" "$MOBILE_DST/icons"

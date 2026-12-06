@@ -107,6 +107,23 @@ public final class NotchWindowController {
         store.onAutoExpandRequested = { [weak self] in
             self?.setExpanded(true)
         }
+        store.onPairingVisibilityChanged = { [weak self] _ in
+            self?.updateScreenCaptureProtection()
+        }
+
+        DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name("com.apple.screenIsLocked"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.store.activeScreen == .pairing || self.store.activePairingURL != nil {
+                    self.store.closePairingView()
+                    self.updateScreenCaptureProtection()
+                }
+            }
+        }
 
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
@@ -131,11 +148,21 @@ public final class NotchWindowController {
 
     public func openPairing() {
         store.openPairingView()
+        updateScreenCaptureProtection()
         setExpanded(true)
+    }
+
+    /// Part B1: hide the notch panel from screen recording and screen sharing while the pairing QR is visible.
+    public func updateScreenCaptureProtection() {
+        panel.sharingType = (store.activeScreen == .pairing && store.isExpanded) ? .none : .readOnly
     }
 
     public func setExpanded(_ expanded: Bool) {
         store.isExpanded = expanded
+        if !expanded && store.activeScreen == .pairing {
+            store.closePairingView()
+        }
+        updateScreenCaptureProtection()
         if expanded {
             positionPanel(size: expandedSize, animated: false)
             installOutsideClickMonitor()

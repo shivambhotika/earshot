@@ -1,0 +1,12 @@
+{
+  "encryptedPayloadBase64" : "AQIDBAUGBwgJCgsMkUoKtC4wg0/NDm4d4CIn2KbY7OUJLrU68+LiMGTSpIDtGDstektsx09n2ujBbpOLKaOw7D92grXz0XBOJWXQBFcDMP6B0TjC1VoqHB+RqxO/podwqlqvQayMyYrRTDpCjYdrekh7VDDmamWk6zQ99V+4lYzmNzFPUthYmHd+bCxI",
+  "expectedDeviceID" : "dev-vec-1",
+  "expectedDeviceKeyBase64" : "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+  "expectedMacName" : "Earshot Mac",
+  "macPrivateKeyBase64" : "ISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0A=",
+  "macPublicKeyBase64" : "WGmv9FBUlzLLqu1eXfmzCm2jHLDldCutWtShp2jxpns=",
+  "nonceBase64" : "AQIDBAUGBwgJCgsM",
+  "phonePrivateKeyBase64" : "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",
+  "phonePublicKeyBase64" : "B6N8vBQgk8i3VdwbEOhstCY3StFqqFPtC9/AsrhtHHw=",
+  "token" : "earshot-v3-vector-token"
+}

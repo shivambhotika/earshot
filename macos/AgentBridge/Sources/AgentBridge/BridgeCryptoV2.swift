@@ -336,6 +336,15 @@ public final class PairedDeviceRegistry: @unchecked Sendable {
         return rec
     }
 
+    /// B1: Creates a finalized per-device key directly after the user approves a one-time QR claim on Mac.
+    @discardableResult
+    public func createDirectDevice(name: String, platform: String, now: Date = Date()) -> PairedDeviceRecord {
+        let rec = PairedDeviceRecord(name: name, platform: platform, isPendingMigration: false, now: now)
+        devices[rec.id] = rec
+        save()
+        return rec
+    }
+
     /// Step 2 of S8 migration: finalizes once the Mac receives a valid request signed with the new device key.
     public func markFinalizedAndSeen(deviceID: String, now: Date = Date()) {
         guard var rec = devices[deviceID] else { return }

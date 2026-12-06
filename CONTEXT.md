@@ -264,6 +264,11 @@
 - **Preserved Continuity (A2):** Kept `com.nothingpilot.app`, `com.nothingpilot.mobile`, pinned APK cert, Ed25519 manifest key, `Application Support/NothingPilot/`, and `nothing-pilot.vercel.app` fallback in `Brand.updateBaseURLs` / `Brand.UPDATE_BASE_URLS`.
 - **1.0 Rename & Migration (A1, A3):** Renamed app bundle to `Earshot.app` (`1.0.0` / build 8; Android `1.0.0` / vc 9), primary CLI to `earshot` with legacy `pilot` symlink emitting a once-per-day stderr notice, MCP server key to `earshot`, updater `installHelperScript` moving legacy `Nothing Pilot.app` to `~/.Trash`, idempotent `MultiAgentConfigInstaller.migrateLegacyConfigs`, and extended `scripts/test-bundle-replace.sh`. Also applied B3.2 (`android:allowBackup="false"`) and B3.3 (`usesCleartextTraffic` comment) in `AndroidManifest.xml`.
 
+### D-049: Earshot 1.0 Part B1 — One-Time Pairing QR & X25519 Ephemeral Claim (v3) (2026-12-06)
+- **Zero-Key QR & Ephemeral Claim (`PairingClaimV3.swift`, `AgentServer.swift`):** Replaced `#key=` URLs with 128-bit, 2-minute, single-use `#t=<token>&h=<host>&p=<port>&v=3` tokens. Phones claim via `POST /v1/pair/claim` with an ephemeral X25519 public key; Mac displays an on-screen-only `"Pair <deviceName>? [Allow] [Deny]"` notch prompt (60s auto-deny, never approvable via earbuds) and returns a newly minted per-device key encrypted via X25519 + HKDF-SHA256 (`earshot-pair-v3`) + AES-256-GCM.
+- **Screen-Capture Protection & CLI (`NotchWindowController.swift`, `PilotStore.swift`, `NotchCockpitView.swift`, `PilotCLI.swift`):** Set `panel.sharingType = .none` whenever the pairing QR is visible, invalidate the token on sheet close/notch collapse/screen lock (`com.apple.screenIsLocked`), show a live 2:00 countdown + `NEW CODE`, and updated `earshot pair` to mint tokens via `POST /v1/pair/token` without ever printing the token as text.
+- **Cross-Platform Clients & Vectors (`PairingClaimV3.java`, `MainActivity.java`, `mobile/pair-v3.js`, `mobile/app.js`, `docs/test-vectors/pair-claim-v3.json`):** Implemented pure RFC 7748 X25519 + HKDF-SHA256 + AES-256-GCM in Swift, Java, and JS (works over plain LAN HTTP without WebCrypto), verified all three against shared vectors, rejected `#key=` links with `"This pairing link is from an older version. Scan the new code on your Mac."`, and kept already-paired phones working.
+
 ---
 
 ## Open Items / Blockers

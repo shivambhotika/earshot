@@ -748,14 +748,41 @@ public enum PilotCLIRunner {
 
         case .pair:
             let creds = PilotSecretStore.loadOrCreatePairing()
-            guard let qr = TerminalQRRenderer.render(text: creds.localCompanionURL) else {
-                fputs("pilot pair: could not render QR code\n", stderr)
+            let token = PilotSecretStore.loadOrCreateAgentToken()
+            guard let url = URL(string: "http://127.0.0.1:\(creds.port)/v1/pair/token") else {
+                fputs("\(Brand.cliName) pair: invalid bridge URL\n", stderr)
+                return 1
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue(token, forHTTPHeaderField: "X-Pilot-Token")
+            req.timeoutInterval = 5.0
+            let sem = DispatchSemaphore(value: 0)
+            var responseData: Data?
+            var statusCode = 0
+            URLSession.shared.dataTask(with: req) { data, resp, _ in
+                responseData = data
+                statusCode = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                sem.signal()
+            }.resume()
+            _ = sem.wait(timeout: .now() + 6.0)
+            guard statusCode == 200,
+                  let data = responseData,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let pairURL = json["url"] as? String else {
+                fputs("\(Brand.cliName) pair: \(Brand.appName) is not running. Open \(Brand.appName) on your Mac first.\n", stderr)
+                return 1
+            }
+            guard let qr = TerminalQRRenderer.render(text: pairURL) else {
+                fputs("\(Brand.cliName) pair: could not render QR code\n", stderr)
                 return 1
             }
             print("PAIR YOUR PHONE")
             print(qr)
+            print("Expires in 2:00")
             print("1. Point your phone camera at this code.")
-            print("2. Keep your phone on the same Wi-Fi (\(creds.localHost):\(creds.port)).")
+            print("2. Tap Allow in the \(Brand.appName) notch on your Mac.")
+            // Never print the one-time token or URL as text into terminal scrollback.
             return 0
 
         case .hooks(let action, let agent, let projectScope):

@@ -69,6 +69,7 @@ final class AgentBridgeTests: XCTestCase {
     func testPairingE2EEncryptionRoundTrip() throws {
         let creds = PairingCredentials(localHost: "macbook.local", port: 47321)
         XCTAssertTrue(creds.pairingURI.hasPrefix("nothingpilot://pair?"))
+        XCTAssertFalse(creds.pairingURI.contains("key="), "Long-term pairing key must never appear in pairingURI")
         let secret = Data("Approve swift test in nothing-pilot".utf8)
         let encrypted = try creds.encrypt(secret)
         XCTAssertNotEqual(encrypted, secret)
@@ -829,5 +830,101 @@ final class AgentBridgeTests: XCTestCase {
             subscriberAuthSecret: authSecret
         )
         XCTAssertEqual(decrypted, message)
+    }
+
+    func testB1OneTimePairingQRExpiryReuseRaceDenyTimeoutRemovalLegacyLinkAndVectors() throws {
+        let mgr = OneTimePairingManager(tokenTTLSeconds: 120.0)
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+        // 1. Expired token rejected
+        let tok1 = mgr.issueToken(now: t0)
+        let phoneKey1 = Curve25519.KeyAgreement.PrivateKey()
+        let phonePub1 = phoneKey1.publicKey.rawRepresentation.base64EncodedString()
+        XCTAssertEqual(
+            mgr.beginClaim(token: tok1.token, deviceName: "Pixel 9", platform: "Android", ephemeralPubKeyBase64: phonePub1, now: t0.addingTimeInterval(121)),
+            .invalidOrExpired
+        )
+
+        // 2. Two phones racing for one token: ONLY ONE wins; second gets .alreadyClaimed
+        let tok2 = mgr.issueToken(now: t0)
+        let r1 = mgr.beginClaim(token: tok2.token, deviceName: "Pixel 9", platform: "Android", ephemeralPubKeyBase64: phonePub1, now: t0.addingTimeInterval(5))
+        guard case .pending(let claim) = r1 else {
+            return XCTFail("First racer should win")
+        }
+        let phoneKey2 = Curve25519.KeyAgreement.PrivateKey()
+        let r2 = mgr.beginClaim(token: tok2.token, deviceName: "Attacker", platform: "Android", ephemeralPubKeyBase64: phoneKey2.publicKey.rawRepresentation.base64EncodedString(), now: t0.addingTimeInterval(6))
+        XCTAssertEqual(r2, .alreadyClaimed)
+
+        // 3. Approve -> encrypted to phone's ephemeral X25519 key, token destroyed (reuse fails)
+        let reg = PairedDeviceRegistry(storageURL: nil)
+        let dev = reg.createDirectDevice(name: claim.deviceName, platform: claim.platform)
+        let res = mgr.resolveClaim(claimID: claim.id, allow: true, deviceID: dev.id, deviceKeyBase64: dev.deviceKeyBase64, macName: "MacBook Pro")
+        guard case .approved(let encResp) = res else {
+            return XCTFail("Expected approved encrypted response")
+        }
+        let dec = try PairingClaimCrypto.decryptClaimResponse(response: encResp, phoneEphemeralKey: phoneKey1, token: tok2.token)
+        XCTAssertEqual(dec.deviceID, dev.id)
+        XCTAssertEqual(dec.deviceKeyBase64, dev.deviceKeyBase64)
+        XCTAssertEqual(dec.macName, "MacBook Pro")
+        // Reusing the same token after approval fails
+        XCTAssertEqual(
+            mgr.beginClaim(token: tok2.token, deviceName: "Replay", platform: "Android", ephemeralPubKeyBase64: phonePub1, now: t0.addingTimeInterval(10)),
+            .invalidOrExpired
+        )
+
+        // 4. Denied claim destroys token
+        let tok3 = mgr.issueToken(now: t0)
+        guard case .pending(let denyClaim) = mgr.beginClaim(token: tok3.token, deviceName: "Stranger", platform: "iOS", ephemeralPubKeyBase64: phonePub1, now: t0) else {
+            return XCTFail("Expected pending claim")
+        }
+        XCTAssertEqual(mgr.resolveClaim(claimID: denyClaim.id, allow: false), .denied)
+        XCTAssertNil(mgr.currentToken(now: t0))
+
+        // 5. Removing device immediately invalidates its key
+        XCTAssertNotNil(reg.device(for: dev.id))
+        reg.remove(deviceID: dev.id)
+        XCTAssertNil(reg.device(for: dev.id))
+
+        // 6. Legacy #key= link detection & v3 URL format (no #key=)
+        XCTAssertTrue(PairingClaimCrypto.isLegacyKeyLink("http://192.168.1.5:47321/mobile#key=abc123"))
+        let v3URL = PairingClaimCrypto.oneTimePairingURL(token: "tok_test_123", host: "192.168.1.5", port: 47321)
+        XCTAssertFalse(PairingClaimCrypto.isLegacyKeyLink(v3URL))
+        XCTAssertTrue(v3URL.contains("#t=tok_test_123&h=192.168.1.5&p=47321&v=3"))
+
+        // 7. Deterministic cross-language X25519 + HKDF-SHA256 + AES-256-GCM vector check
+        let fixedPhonePriv = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: Data((1...32).map { UInt8($0) }))
+        let fixedMacPriv = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: Data((33...64).map { UInt8($0) }))
+        let fixedNonce = try AES.GCM.Nonce(data: Data((1...12).map { UInt8($0) }))
+        let fixedToken = "earshot-v3-vector-token"
+        let vecSecret = PairingClaimSecretPayload(deviceID: "dev-vec-1", deviceKeyBase64: "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=", macName: "Earshot Mac")
+        let vecEnc = try PairingClaimCrypto.encryptClaimResponse(
+            payload: vecSecret,
+            phoneEphemeralPubKeyBase64: fixedPhonePriv.publicKey.rawRepresentation.base64EncodedString(),
+            token: fixedToken,
+            macEphemeralKey: fixedMacPriv,
+            nonce: fixedNonce
+        )
+        let vecDec = try PairingClaimCrypto.decryptClaimResponse(response: vecEnc, phoneEphemeralKey: fixedPhonePriv, token: fixedToken)
+        XCTAssertEqual(vecDec, vecSecret)
+
+        // Emit cross-language vector JSON for Java & JS parity tests
+        let vectorObj: [String: String] = [
+            "token": fixedToken,
+            "phonePrivateKeyBase64": fixedPhonePriv.rawRepresentation.base64EncodedString(),
+            "phonePublicKeyBase64": fixedPhonePriv.publicKey.rawRepresentation.base64EncodedString(),
+            "macPrivateKeyBase64": fixedMacPriv.rawRepresentation.base64EncodedString(),
+            "macPublicKeyBase64": vecEnc.macEphemeralPubKeyBase64,
+            "nonceBase64": Data((1...12).map { UInt8($0) }).base64EncodedString(),
+            "encryptedPayloadBase64": vecEnc.encryptedPayloadBase64,
+            "expectedDeviceID": vecSecret.deviceID,
+            "expectedDeviceKeyBase64": vecSecret.deviceKeyBase64,
+            "expectedMacName": vecSecret.macName,
+        ]
+        if let vecData = try? JSONSerialization.data(withJSONObject: vectorObj, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
+            let repoVecURL = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("docs/test-vectors/pair-claim-v3.json")
+            try? vecData.write(to: repoVecURL)
+        }
     }
 }

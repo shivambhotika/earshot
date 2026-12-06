@@ -25,7 +25,15 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.Locale;
+import org.json.JSONObject;
 
 /**
  * Nothing Pilot — Native Android AFK Companion
@@ -193,15 +201,23 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         loadHost(host, key);
     }
 
+    private static final String LEGACY_LINK_ERROR =
+            "This pairing link is from an older version. Scan the new code on your Mac.";
+
     private boolean applyPairingFromIntent(Intent intent, SharedPreferences prefs) {
         if (intent == null) return false;
         boolean changed = false;
 
-        // 1. Preferred: Chrome intent:// string extras (key never in URL query string)
+        // 1. Preferred: Chrome intent:// string extras (one-time token, never a long-term key)
         String extraHost = intent.getStringExtra("pilot_host");
         String extraPort = intent.getStringExtra("pilot_port");
+        String extraToken = intent.getStringExtra("pilot_token");
         String extraKey = intent.getStringExtra("pilot_key");
         String extraFallback = intent.getStringExtra("pilot_fallback");
+        if (extraKey != null && !extraKey.isEmpty()) {
+            showFirstLaunchPairScreen(LEGACY_LINK_ERROR);
+            return false;
+        }
         if (extraFallback != null && !extraFallback.isEmpty()) {
             prefs.edit().putString("fallback_host", extraFallback).apply();
             changed = true;
@@ -210,38 +226,123 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             String combined = extraHost.contains(":")
                     ? extraHost
                     : extraHost + ":" + ((extraPort != null && !extraPort.isEmpty()) ? extraPort : "47321");
+            if (extraToken != null && !extraToken.isEmpty()) {
+                claimOneTimeTokenAsync(combined, extraToken);
+                return false;
+            }
             prefs.edit().putString(KEY_HOST, combined).apply();
             changed = true;
         }
-        if (extraKey != null && !extraKey.isEmpty()) {
-            KeystoreSecretStore.putSecret(this, KEY_PAIRING, extraKey);
-            changed = true;
-        }
 
-        // 2. Legacy: nothingpilot://pair?host=...&port=...#key=...
+        // 2. Deep link: nothingpilot://pair or https://.../mobile#t=<token>&h=<host>&p=<port>&v=3
         Uri uri = intent.getData();
         if (uri != null) {
+            String raw = uri.toString();
+            if (PairingClaimV3.isLegacyKeyLink(raw)) {
+                showFirstLaunchPairScreen(LEGACY_LINK_ERROR);
+                return false;
+            }
+            String frag = uri.getFragment();
+            String token = null;
             String h = uri.getQueryParameter("host");
             String p = uri.getQueryParameter("port");
-            String k = uri.getQueryParameter("key");
-            String fb = uri.getQueryParameter("fallback");
-            if (fb != null && !fb.isEmpty()) {
-                prefs.edit().putString("fallback_host", fb).apply();
-                changed = true;
+            if (frag != null) {
+                for (String part : frag.split("&")) {
+                    int eq = part.indexOf('=');
+                    if (eq <= 0) continue;
+                    String k = part.substring(0, eq);
+                    String v = Uri.decode(part.substring(eq + 1));
+                    if ("t".equals(k)) token = v;
+                    else if ("h".equals(k) && (h == null || h.isEmpty())) h = v;
+                    else if ("p".equals(k) && (p == null || p.isEmpty())) p = v;
+                }
             }
-            if ((k == null || k.isEmpty()) && uri.getFragment() != null && uri.getFragment().startsWith("key=")) {
-                k = Uri.decode(uri.getFragment().substring(4));
+            if ((h == null || h.isEmpty()) && uri.getHost() != null && !"pair".equals(uri.getHost())) {
+                h = uri.getHost();
+                if (uri.getPort() > 0) p = String.valueOf(uri.getPort());
             }
-            if (h != null && !h.isEmpty()) {
-                prefs.edit().putString(KEY_HOST, h + ":" + (p != null ? p : "47321")).apply();
-                changed = true;
-            }
-            if (k != null && !k.isEmpty()) {
-                KeystoreSecretStore.putSecret(this, KEY_PAIRING, k);
-                changed = true;
+            if (h != null && !h.isEmpty() && token != null && !token.isEmpty()) {
+                claimOneTimeTokenAsync(h + ":" + (p != null && !p.isEmpty() ? p : "47321"), token);
+                return false;
             }
         }
         return changed;
+    }
+
+    private void claimOneTimeTokenAsync(String hostAndPort, String token) {
+        runOnUiThread(() -> showFirstLaunchPairScreen("Waiting for you to tap Allow on your Mac…"));
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            try {
+                byte[] privKey = PairingClaimV3.generatePrivateKey();
+                byte[] pubKey = PairingClaimV3.publicKeyFromPrivate(privKey);
+                String pubB64 = Base64.getEncoder().encodeToString(pubKey);
+                String deviceName = (Build.MODEL != null && !Build.MODEL.isEmpty()) ? Build.MODEL : "Android phone";
+                JSONObject req = new JSONObject();
+                req.put("token", token);
+                req.put("deviceName", deviceName);
+                req.put("platform", "android");
+                req.put("ephemeralPubKeyBase64", pubB64);
+
+                String urlStr = hostAndPort.startsWith("http")
+                        ? hostAndPort + "/v1/pair/claim"
+                        : "http://" + hostAndPort + "/v1/pair/claim";
+                conn = (HttpURLConnection) new URL(urlStr).openConnection();
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(10_000);
+                conn.setReadTimeout(65_000);
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json");
+                byte[] bodyBytes = req.toString().getBytes(StandardCharsets.UTF_8);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(bodyBytes);
+                }
+                int code = conn.getResponseCode();
+                InputStream is = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+                String respText = "";
+                if (is != null) {
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = is.read(buf)) != -1) baos.write(buf, 0, n);
+                    respText = new String(baos.toByteArray(), StandardCharsets.UTF_8);
+                }
+                if (code != 200) {
+                    String err = "Could not pair with your Mac.";
+                    if (code == 410) err = "That code expired. Tap New code on your Mac.";
+                    else if (code == 409) err = "That code was already used. Tap New code on your Mac.";
+                    else if (code == 403) err = "Pairing was denied on your Mac.";
+                    else if (code == 408) err = "No response on your Mac after 60 seconds. Tap New code and try again.";
+                    else if (code == 429) err = "Too many attempts. Wait a minute and try again.";
+                    final String finalErr = err;
+                    runOnUiThread(() -> showFirstLaunchPairScreen(finalErr));
+                    return;
+                }
+                JSONObject resp = new JSONObject(respText);
+                String macPub = resp.getString("macEphemeralPubKeyBase64");
+                String encPayload = resp.getString("encryptedPayloadBase64");
+                String plainJson = PairingClaimV3.decryptClaimResponseJson(privKey, macPub, encPayload, token);
+                JSONObject payload = new JSONObject(plainJson);
+                String deviceId = payload.optString("deviceID", "");
+                String deviceKey = payload.getString("deviceKeyBase64");
+                String macName = payload.optString("macName", hostAndPort);
+                SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+                prefs.edit()
+                        .putString(KEY_HOST, hostAndPort)
+                        .putString("device_id", deviceId)
+                        .putString("cache_mac_name", macName)
+                        .apply();
+                KeystoreSecretStore.putSecret(MainActivity.this, KEY_PAIRING, deviceKey);
+                KeystoreSecretStore.putSecret(MainActivity.this, "device_key", deviceKey);
+                saveMacToRegistry(hostAndPort, deviceKey);
+                runOnUiThread(() -> routeCurrentState(prefs));
+            } catch (Exception e) {
+                runOnUiThread(() -> showFirstLaunchPairScreen(
+                        "Could not reach your Mac. Check that both devices are on the same Wi-Fi."));
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
     }
 
     private void maybeStartWatcher(SharedPreferences prefs) {
@@ -256,13 +357,15 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         String url = hostAndPort.startsWith("http")
                 ? hostAndPort
                 : "http://" + hostAndPort + "/mobile";
-        if (!url.contains("#") && key != null && !key.isEmpty()) {
-            url = url + "#key=" + Uri.encode(key);
-        }
         webView.loadUrl(url);
     }
 
     private void showFirstLaunchPairScreen() {
+        showFirstLaunchPairScreen("");
+    }
+
+    private void showFirstLaunchPairScreen(String initialError) {
+        String safeErr = initialError == null ? "" : initialError.replace("<", "&lt;").replace(">", "&gt;");
         String html = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'/>"
                 + "<meta name='viewport' content='width=device-width,initial-scale=1'/>"
                 + "<style>"
@@ -277,9 +380,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 + "#err{color:#D71921;font-family:monospace;font-size:11px;min-height:16px;}"
                 + "</style></head><body>"
                 + "<div class='lbl'>PAIR WITH YOUR MAC</div>"
-                + "<p>Scan the code on your Mac with your camera app, then tap OPEN PILOT on the page that opens. Or paste the link here.</p>"
-                + "<input id='inp' placeholder='http://192.168.x.x:47321/mobile#key=...' autocomplete='off' autocapitalize='off' spellcheck='false'/>"
-                + "<div id='err'></div>"
+                + "<p>Scan the one-time QR code on your Mac, or paste the pairing link here.</p>"
+                + "<input id='inp' placeholder='http://192.168.x.x:47321/mobile#t=...&v=3' autocomplete='off' autocapitalize='off' spellcheck='false'/>"
+                + "<div id='err'>" + safeErr + "</div>"
                 + "<div class='row'>"
                 + "<button class='sec' type='button' onclick='pasteFromClip()'>PASTE LINK</button>"
                 + "<button class='pri' type='button' onclick='submitLink()'>PAIR</button>"
@@ -293,8 +396,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 + "function submitLink(){"
                 + "  var raw = document.getElementById('inp').value.trim();"
                 + "  if(!raw){ document.getElementById('err').textContent = 'Paste the link from your Mac first.'; return; }"
-                + "  var ok = window.AndroidPilot ? AndroidPilot.pairWithLink(raw) : false;"
-                + "  if(!ok){ document.getElementById('err').textContent = 'Link must look like http://192.168.x.x:47321/mobile#key=...'; }"
+                + "  var err = window.AndroidPilot ? AndroidPilot.pairWithLinkError(raw) : 'Pairing unavailable.';"
+                + "  if(err){ document.getElementById('err').textContent = err; }"
                 + "}"
                 + "</script></body></html>";
         webView.loadDataWithBaseURL("https://local.nothingpilot/", html, "text/html", "utf-8", null);
@@ -353,34 +456,56 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         }
 
         @JavascriptInterface
-        public boolean pairWithLink(String rawLink) {
-            if (rawLink == null) return false;
+        public String getStoredPairingKey() {
+            return KeystoreSecretStore.getSecret(MainActivity.this, KEY_PAIRING);
+        }
+
+        @JavascriptInterface
+        public String getStoredDeviceId() {
+            return getSharedPreferences(PREFS, MODE_PRIVATE).getString("device_id", "");
+        }
+
+        @JavascriptInterface
+        public String pairWithLinkError(String rawLink) {
+            if (rawLink == null || rawLink.trim().isEmpty()) {
+                return "Paste the link from your Mac first.";
+            }
+            String trimmed = rawLink.trim();
+            if (PairingClaimV3.isLegacyKeyLink(trimmed)) {
+                return LEGACY_LINK_ERROR;
+            }
             try {
-                Uri uri = Uri.parse(rawLink.trim());
+                Uri uri = Uri.parse(trimmed);
                 String host = uri.getHost();
                 int port = uri.getPort() > 0 ? uri.getPort() : 47321;
                 String frag = uri.getFragment();
-                String key = "";
+                String token = "";
                 if (frag != null) {
                     for (String part : frag.split("&")) {
-                        if (part.startsWith("key=")) {
-                            key = Uri.decode(part.substring(4));
-                            break;
+                        int eq = part.indexOf('=');
+                        if (eq <= 0) continue;
+                        String k = part.substring(0, eq);
+                        String v = Uri.decode(part.substring(eq + 1));
+                        if ("t".equals(k)) token = v;
+                        else if ("h".equals(k) && (host == null || host.isEmpty())) host = v;
+                        else if ("p".equals(k)) {
+                            try { port = Integer.parseInt(v); } catch (Exception ignored) {}
                         }
                     }
                 }
-                if (host == null || host.isEmpty() || key.isEmpty()) return false;
-                String combined = host + ":" + port;
-                SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-                prefs.edit().putString(KEY_HOST, combined).remove("device_id").apply();
-                KeystoreSecretStore.putSecret(MainActivity.this, KEY_PAIRING, key);
-                KeystoreSecretStore.putSecret(MainActivity.this, "device_key", "");
-                saveMacToRegistry(combined, key);
-                runOnUiThread(() -> routeCurrentState(prefs));
-                return true;
+                if (host == null || host.isEmpty() || token.isEmpty()) {
+                    return "Link must look like http://192.168.x.x:47321/mobile#t=...&v=3";
+                }
+                claimOneTimeTokenAsync(host + ":" + port, token);
+                return "";
             } catch (Exception ignored) {
-                return false;
+                return "Link must look like http://192.168.x.x:47321/mobile#t=...&v=3";
             }
+        }
+
+        @JavascriptInterface
+        public boolean pairWithLink(String rawLink) {
+            return pairWithLinkError(rawLink).isEmpty();
         }
 
         @JavascriptInterface

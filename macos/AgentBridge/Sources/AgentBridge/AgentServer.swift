@@ -260,6 +260,9 @@ public final class AgentBridgeServer: @unchecked Sendable {
     private let handoffGuard = HandoffGuard(maxPerMinute: 10)
     public let inboxStore = SessionInboxStore()
     public let webPush: WebPushManager
+    public let pairingManager = OneTimePairingManager(tokenTTLSeconds: 120.0)
+    private var pendingPairingClaimConnection: (claimID: String, connection: NWConnection, timer: DispatchWorkItem)? = nil
+    public var pairingClaimTimeoutSeconds: TimeInterval = 60.0
     private var shortcutToken: String
     private var pendingPhoneMediaCommand: String? = nil
     public let macDisplayName: String = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
@@ -376,6 +379,69 @@ public final class AgentBridgeServer: @unchecked Sendable {
             self.pendingPhoneMediaCommand = command
             self.emitSnapshot()
         }
+    }
+
+    // MARK: - Part B1: One-Time Pairing Token & On-Screen Claim Approval
+
+    @discardableResult
+    public func issueOneTimePairingToken() -> PairingTokenRecord {
+        queue.sync {
+            if let pending = pendingPairingClaimConnection {
+                pending.timer.cancel()
+                sendJSON(["error": "superseded"], status: "409 Conflict", on: pending.connection)
+                pendingPairingClaimConnection = nil
+            }
+            return pairingManager.issueToken()
+        }
+    }
+
+    public func invalidateOneTimePairingToken() {
+        queue.async {
+            if let pending = self.pendingPairingClaimConnection {
+                pending.timer.cancel()
+                self.sendJSON(["error": "denied"], status: "403 Forbidden", on: pending.connection)
+                self.pendingPairingClaimConnection = nil
+            }
+            self.pairingManager.invalidate()
+        }
+    }
+
+    public func resolvePairingClaim(id claimID: String, allow: Bool) {
+        queue.async {
+            self.resolvePairingClaimLocked(id: claimID, allow: allow)
+        }
+    }
+
+    private func resolvePairingClaimLocked(id claimID: String, allow: Bool) {
+        let pendingConn = pendingPairingClaimConnection
+        if let pendingConn, pendingConn.claimID == claimID {
+            pendingConn.timer.cancel()
+            pendingPairingClaimConnection = nil
+        }
+
+        if allow, let claim = pairingManager.pendingClaim, claim.id == claimID {
+            let newDev = deviceRegistry.createDirectDevice(name: claim.deviceName, platform: claim.platform)
+            let res = pairingManager.resolveClaim(
+                claimID: claimID,
+                allow: true,
+                deviceID: newDev.id,
+                deviceKeyBase64: newDev.deviceKeyBase64,
+                macName: macDisplayName
+            )
+            if case .approved(let encrypted) = res, let pendingConn, pendingConn.claimID == claimID {
+                sendJSON(encrypted, status: "200 OK", on: pendingConn.connection)
+                updateBonjourServiceLocked()
+                emitSnapshot()
+                onEvent?(.pairingClaimResolved(claimID: claimID, approved: true))
+                return
+            }
+        }
+
+        _ = pairingManager.resolveClaim(claimID: claimID, allow: false)
+        if let pendingConn, pendingConn.claimID == claimID {
+            sendJSON(["error": "denied"], status: "403 Forbidden", on: pendingConn.connection)
+        }
+        onEvent?(.pairingClaimResolved(claimID: claimID, approved: false))
     }
 
     public var currentPhoneOnLocalLAN: Bool? {
@@ -1104,6 +1170,65 @@ public final class AgentBridgeServer: @unchecked Sendable {
 
         // Note: Do NOT reject rate-limited IPs before checking credentials — a valid HMAC signature
         // from a freshly re-paired phone must always succeed and reset that IP's failure count!
+
+        // Part B1: One-Time Pairing Token Mint (strictly loopback + local agentToken, for `earshot pair` CLI)
+        if method == "POST" && rawPath == "/v1/pair/token" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            let rec = pairingManager.issueToken()
+            let host = NetworkAddressHelper.localWiFiIPv4() ?? "127.0.0.1"
+            let url = PairingClaimCrypto.oneTimePairingURL(token: rec.token, host: host, port: port)
+            struct PairTokenResp: Encodable {
+                let token: String
+                let expiresAt: Date
+                let url: String
+            }
+            sendJSON(PairTokenResp(token: rec.token, expiresAt: rec.expiresAt, url: url), status: "200 OK", on: connection)
+            return
+        }
+
+        // Part B1: Phone One-Time Pairing Claim (`POST /v1/pair/claim`, X25519 ephemeral wrap, 60s Mac on-screen gate)
+        if method == "POST" && rawPath == "/v1/pair/claim" {
+            let ip = remoteIP(connection)
+            if rateLimiter.isRateLimited(ip: ip) {
+                sendText("Too Many Requests", status: "429 Too Many Requests", on: connection)
+                return
+            }
+            guard let req = try? decoder.decode(PairingClaimRequestPayload.self, from: body) else {
+                _ = rateLimiter.recordFailure(ip: ip)
+                sendJSON(["error": "invalid_payload"], status: "400 Bad Request", on: connection)
+                return
+            }
+            switch pairingManager.beginClaim(
+                token: req.token,
+                deviceName: req.deviceName,
+                platform: req.platform,
+                ephemeralPubKeyBase64: req.ephemeralPubKeyBase64
+            ) {
+            case .invalidOrExpired:
+                _ = rateLimiter.recordFailure(ip: ip)
+                sendJSON(["error": "invalid_or_expired_token"], status: "401 Unauthorized", on: connection)
+                return
+            case .alreadyClaimed:
+                sendJSON(["error": "already_claimed"], status: "409 Conflict", on: connection)
+                return
+            case .invalidPublicKey:
+                sendJSON(["error": "invalid_public_key"], status: "400 Bad Request", on: connection)
+                return
+            case .pending(let claim):
+                rateLimiter.reset(ip: ip)
+                let claimID = claim.id
+                let timeoutWork = DispatchWorkItem { [weak self] in
+                    self?.resolvePairingClaimLocked(id: claimID, allow: false)
+                }
+                pendingPairingClaimConnection = (claimID: claimID, connection: connection, timer: timeoutWork)
+                queue.asyncAfter(deadline: .now() + pairingClaimTimeoutSeconds, execute: timeoutWork)
+                onEvent?(.pairingClaimRequested(claim))
+                return
+            }
+        }
 
         // Phone + Local State (S1/S2 v2 E2EE + proof, or loopback agentToken)
         if method == "GET" && rawPath == "/v1/state" {
@@ -1909,7 +2034,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
     }
 
     static func isPublicMobileAsset(_ relative: String) -> Bool {
-        let rootFiles: Set<String> = ["index.html", "app.js", "styles.css", "manifest.json", "sw.js", "brand.js"]
+        let rootFiles: Set<String> = ["index.html", "app.js", "styles.css", "manifest.json", "sw.js", "brand.js", "pair-v3.js"]
         if rootFiles.contains(relative) { return true }
         if relative == "android/dist/NothingPilot.apk" || relative == "android/dist/latest.json" {
             return true

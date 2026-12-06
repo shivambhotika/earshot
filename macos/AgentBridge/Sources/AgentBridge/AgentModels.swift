@@ -348,4 +348,6 @@ public enum AgentBridgeEvent: Sendable {
     case cliNotify(text: String, level: String)
     case legacyV1ClientConnected(client: String)
     case handoffReceived(IncomingHandoffItem)
+    case pairingClaimRequested(PendingPairingClaim)
+    case pairingClaimResolved(claimID: String, approved: Bool)
 }

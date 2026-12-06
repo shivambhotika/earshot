@@ -101,16 +101,29 @@ public final class PilotStore {
             if !isExpanded {
                 hasUserClickedNotchSinceExpand = false
                 cancelKeyboardApproveHold()
-                if activeScreen == .pairing || activeScreen == .settings {
+                if activeScreen == .pairing {
+                    closePairingView()
+                } else if activeScreen == .settings {
                     activeScreen = .main
                     pairingStatusOverride = nil
                 }
             }
         }
     }
-    public var activeScreen: CockpitScreen = .main
+    public var activeScreen: CockpitScreen = .main {
+        didSet {
+            onPairingVisibilityChanged?(activeScreen == .pairing)
+        }
+    }
     public var selectedTab: CockpitTab = .agents
     public var pairingStatusOverride: String? = nil
+    /// Part B1: one-time v3 pairing URL (nil when pairing sheet is closed or expired).
+    public var activePairingURL: String? = nil
+    public var pairingSecondsRemaining: Int = 0
+    /// Part B1: on-screen-only notch approval when a phone claims a one-time token.
+    public var pendingPairingClaim: PendingPairingClaim? = nil
+    private var pairingCountdownTask: Task<Void, Never>?
+    public var onPairingVisibilityChanged: ((Bool) -> Void)?
     public var hasEverPairedPhone: Bool = UserDefaults.standard.bool(forKey: "np_ever_paired_phone")
     public var lanIPv4: String? = NetworkAddressHelper.localWiFiIPv4()
     public var isBridgeRunning: Bool = false
@@ -1000,12 +1013,74 @@ public final class PilotStore {
         refreshLANAddress()
         pairingStatusOverride = nil
         activeScreen = .pairing
+        regenerateOneTimePairingCode()
         onAutoExpandRequested?()
     }
 
+    public func regenerateOneTimePairingCode() {
+        refreshLANAddress()
+        pairingCountdownTask?.cancel()
+        let useHTTPS = tailscaleServeActive && tailscaleMagicDNS != nil
+        guard let host = (useHTTPS ? tailscaleMagicDNS : lanIPv4) ?? lanIPv4 ?? tailscaleMagicDNS else {
+            activePairingURL = nil
+            pairingSecondsRemaining = 0
+            return
+        }
+        let issued = agentServer.issueOneTimePairingToken()
+        activePairingURL = PairingClaimCrypto.oneTimePairingURL(
+            token: issued.token,
+            host: host,
+            port: useHTTPS ? 443 : pairing.port,
+            https: useHTTPS
+        )
+        pairingSecondsRemaining = max(1, Int(ceil(issued.expiresAt.timeIntervalSinceNow)))
+        pairingCountdownTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                let left = Int(ceil(issued.expiresAt.timeIntervalSinceNow))
+                if left <= 0 {
+                    self.pairingSecondsRemaining = 0
+                    self.activePairingURL = nil
+                    self.agentServer.invalidateOneTimePairingToken()
+                    return
+                }
+                self.pairingSecondsRemaining = left
+            }
+        }
+    }
+
     public func closePairingView() {
+        pairingCountdownTask?.cancel()
+        pairingCountdownTask = nil
+        activePairingURL = nil
+        pairingSecondsRemaining = 0
+        agentServer.invalidateOneTimePairingToken()
         activeScreen = .main
         pairingStatusOverride = nil
+    }
+
+    /// Part B1: On-screen-only approval for a phone claiming a one-time QR token.
+    public func resolvePairingClaim(allow: Bool) {
+        guard let claim = pendingPairingClaim else { return }
+        pendingPairingClaim = nil
+        agentServer.resolvePairingClaim(id: claim.id, allow: allow)
+        if allow {
+            pairedDevices = agentServer.listPairedDevices()
+            if !hasEverPairedPhone {
+                hasEverPairedPhone = true
+                UserDefaults.standard.set(true, forKey: "np_ever_paired_phone")
+            }
+            pairingStatusOverride = "[\(claim.deviceName.uppercased()) PAIRED ✓]"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                guard let self, self.activeScreen == .pairing else { return }
+                self.closePairingView()
+            }
+        } else {
+            pairingStatusOverride = "[PAIRING DENIED]"
+            activePairingURL = nil
+            pairingSecondsRemaining = 0
+        }
     }
 
     public func rotatePairingCode() {
@@ -1575,6 +1650,19 @@ public final class PilotStore {
                             guard let self, self.activeScreen == .pairing else { return }
                             self.closePairingView()
                         }
+                    }
+                case .pairingClaimRequested(let claim):
+                    self.pendingPairingClaim = claim
+                    self.onAutoExpandRequested?()
+                case .pairingClaimResolved(let claimID, let approved):
+                    if self.pendingPairingClaim?.id == claimID {
+                        self.pendingPairingClaim = nil
+                    }
+                    self.pairedDevices = self.agentServer.listPairedDevices()
+                    if approved {
+                        self.activePairingURL = nil
+                        self.pairingSecondsRemaining = 0
+                        self.pairingCountdownTask?.cancel()
                     }
                 case .approvalResolved:
                     self.activePinchApprovalID = nil

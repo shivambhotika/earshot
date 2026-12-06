@@ -98,6 +98,9 @@ public struct NotchCockpitView: View {
 
         VStack(spacing: 0) {
             if store.isExpanded {
+                if let claim = store.pendingPairingClaim {
+                    pairingClaimBanner(claim)
+                }
                 if store.activeScreen == .pairing {
                     pairingTopBar
                         .frame(height: topBarHeight)
@@ -2063,35 +2066,23 @@ public struct NotchCockpitView: View {
                     .tracking(0.6)
                     .foregroundStyle(isConnectedStatus ? p.success : p.textSecondary)
 
-                if confirmingNewCode {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Unpair every phone and make a new code?")
-                            .font(NothingType.body(11))
-                            .foregroundStyle(p.textPrimary)
-                        HStack(spacing: 12) {
-                            Button("YES, NEW CODE") {
-                                confirmingNewCode = false
-                                store.rotatePairingCode()
-                            }
-                            .font(NothingType.label(9, weight: .bold))
-                            .tracking(0.6)
-                            .foregroundStyle(p.accent)
-                            .buttonStyle(.plain)
+                if store.pairingSecondsRemaining > 0, store.activePairingURL != nil {
+                    let mins = store.pairingSecondsRemaining / 60
+                    let secs = store.pairingSecondsRemaining % 60
+                    Text(String(format: "Expires in %d:%02d · one-time code", mins, secs))
+                        .font(NothingType.label(9, weight: .bold))
+                        .foregroundStyle(store.pairingSecondsRemaining <= 20 ? p.accent : p.textSecondary)
+                } else if store.isBridgeRunning && store.lanIPv4 != nil {
+                    Text("Code expired. Generate a new one to pair.")
+                        .font(NothingType.label(9, weight: .bold))
+                        .foregroundStyle(p.accent)
+                }
 
-                            Button("CANCEL") {
-                                confirmingNewCode = false
-                            }
-                            .font(NothingType.label(9, weight: .bold))
-                            .tracking(0.6)
-                            .foregroundStyle(p.textSecondary)
-                            .buttonStyle(.plain)
-                        }
-                    }
-                } else {
-                    HStack(spacing: 8) {
-                        Button("COPY LINK") {
+                HStack(spacing: 8) {
+                    if let pairURL = store.activePairingURL {
+                        Button(copiedPhoneLink ? "COPIED" : "COPY LINK") {
                             NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(store.pairing.localCompanionURL, forType: .string)
+                            NSPasteboard.general.setString(pairURL, forType: .string)
                             copiedPhoneLink = true
                             DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
                                 copiedPhoneLink = false
@@ -2105,15 +2096,15 @@ public struct NotchCockpitView: View {
                         Text("·")
                             .font(NothingType.label(9))
                             .foregroundStyle(p.textDisabled)
-
-                        Button("NEW CODE") {
-                            confirmingNewCode = true
-                        }
-                        .font(NothingType.label(9, weight: .bold))
-                        .tracking(0.6)
-                        .foregroundStyle(p.textSecondary)
-                        .buttonStyle(.plain)
                     }
+
+                    Button("NEW CODE") {
+                        store.regenerateOneTimePairingCode()
+                    }
+                    .font(NothingType.label(9, weight: .bold))
+                    .tracking(0.6)
+                    .foregroundStyle(p.textSecondary)
+                    .buttonStyle(.plain)
                 }
 
                 if let ip = store.lanIPv4 {
@@ -2125,6 +2116,44 @@ public struct NotchCockpitView: View {
             .frame(maxWidth: 260, alignment: .leading)
         }
         .padding(.horizontal, 22)
+    }
+
+    private func pairingClaimBanner(_ claim: PendingPairingClaim) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Pair \(claim.deviceName)?")
+                    .font(NothingType.body(13))
+                    .fontWeight(.semibold)
+                    .foregroundStyle(p.textDisplay)
+                Text("On-screen approval only · expires in 60s")
+                    .font(NothingType.label(9))
+                    .foregroundStyle(p.textSecondary)
+            }
+            Spacer()
+            Button("Deny") {
+                store.resolvePairingClaim(allow: false)
+            }
+            .font(NothingType.label(10, weight: .bold))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(Capsule().stroke(p.borderVisible, lineWidth: 1))
+            .foregroundStyle(p.textPrimary)
+            .buttonStyle(.plain)
+
+            Button("Allow") {
+                store.resolvePairingClaim(allow: true)
+            }
+            .font(NothingType.label(10, weight: .bold))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(p.textDisplay))
+            .foregroundStyle(store.isDarkMode ? Color.black : Color.white)
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 10)
+        .background(p.surface)
+        .overlay(Rectangle().fill(p.accent).frame(height: 1), alignment: .bottom)
     }
 
     @ViewBuilder
@@ -2157,7 +2186,7 @@ public struct NotchCockpitView: View {
             .frame(width: 184, height: 184)
             .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
-        } else if let qr = generateQRCode(from: store.pairing.localCompanionURL) {
+        } else if let pairURL = store.activePairingURL, let qr = generateQRCode(from: pairURL) {
             Image(nsImage: qr)
                 .interpolation(.none)
                 .resizable()
@@ -2167,6 +2196,25 @@ public struct NotchCockpitView: View {
                 .frame(width: 184, height: 184)
                 .background(Color.white)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
+        } else {
+            VStack(spacing: 10) {
+                Text("[CODE EXPIRED]")
+                    .font(NothingType.label(10, weight: .bold))
+                    .foregroundStyle(p.accent)
+                Button("NEW CODE") {
+                    store.regenerateOneTimePairingCode()
+                }
+                .font(NothingType.label(10, weight: .bold))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(p.textDisplay))
+                .foregroundStyle(store.isDarkMode ? Color.black : Color.white)
+                .buttonStyle(.plain)
+            }
+            .padding(16)
+            .frame(width: 184, height: 184)
+            .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
         }
     }
 
