@@ -55,7 +55,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 return info.versionName;
             }
         } catch (Exception ignored) {}
-        return "0.3.0";
+        return Brand.APP_VERSION;
     }
 
     public static int resolveVersionCode(Context ctx) {
@@ -66,7 +66,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             }
             return info.versionCode;
         } catch (Exception ignored) {}
-        return 8;
+        return Brand.APP_VERSION_CODE;
     }
 
     @Override

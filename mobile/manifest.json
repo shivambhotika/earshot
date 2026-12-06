@@ -1,8 +1,8 @@
 {
   "id": "/mobile",
-  "name": "Nothing Pilot",
-  "short_name": "Pilot",
-  "description": "Approve, deny and steer your AI coding agents from your phone.",
+  "name": "Earshot",
+  "short_name": "Earshot",
+  "description": "Walk away from your desk. Your AI agents keep working.",
   "scope": "/mobile",
   "display": "standalone",
   "orientation": "portrait",

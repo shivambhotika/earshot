@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.nothingpilot.mobile"
-    android:versionCode="8"
-    android:versionName="0.3.0">
+    android:versionCode="9"
+    android:versionName="1.0.0">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -15,10 +15,14 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="com.nothing.ketchum.permission.ENABLE" />
 
+    <!-- B3.2 & B3.3: allowBackup=false keeps local prefs out of cloud/ADB backups.
+         usesCleartextTraffic=true is required for LAN HTTP transport; every /v1/* payload body is
+         encrypted with AES-256-GCM (k_enc) and authenticated with HMAC-SHA256 + X-Pilot-Proof. -->
     <application
-        android:label="Nothing Pilot"
+        android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
+        android:allowBackup="false"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity
@@ -44,7 +48,7 @@
         <service
             android:name=".PilotMediaSessionListener"
             android:exported="true"
-            android:label="Nothing Pilot Media Sync"
+            android:label="@string/media_sync_label"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
@@ -56,7 +60,7 @@
         <service
             android:name=".PilotTileService"
             android:exported="true"
-            android:label="Pilot"
+            android:label="@string/tile_label"
             android:icon="@drawable/ic_pilot_tile"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
@@ -66,7 +70,7 @@
         <receiver
             android:name=".PilotWidgetProvider"
             android:exported="true"
-            android:label="Nothing Pilot">
+            android:label="@string/widget_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

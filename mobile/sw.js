@@ -1,4 +1,4 @@
-// Nothing Pilot — Web Push Service Worker (iPhone Home-Screen PWA & Desktop/Mobile Browsers)
+// Earshot — Web Push Service Worker (iPhone Home-Screen PWA & Desktop/Mobile Browsers)
 self.addEventListener("install", () => {
   self.skipWaiting();
 });
@@ -9,9 +9,9 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("push", (event) => {
   let payload = {
-    title: "Nothing Pilot",
+    title: "Earshot",
     body: "An agent needs your attention.",
-    tag: "pilot-alert",
+    tag: "earshot-alert",
   };
   if (event.data) {
     try {

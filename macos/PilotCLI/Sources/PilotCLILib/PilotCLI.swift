@@ -369,7 +369,24 @@ public final class PilotBridgeHTTPClient: Sendable {
 }
 
 public enum PilotCLIRunner {
+    /// A1: Prints "`pilot` is now `earshot`" to stderr at most once per day when invoked via legacy `pilot` symlink.
+    private static func maybeEmitLegacyCLINotice(argv0: String?) {
+        guard let raw = argv0 else { return }
+        let invoked = URL(fileURLWithPath: raw).lastPathComponent
+        guard invoked == Brand.legacyCLIName else { return }
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd"
+        let today = df.string(from: Date())
+        let markerURL = PilotSecretStore.appSupportDir.appendingPathComponent(".pilot-notice-day")
+        let lastDay = (try? String(contentsOf: markerURL, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard lastDay != today else { return }
+        try? FileManager.default.createDirectory(at: PilotSecretStore.appSupportDir, withIntermediateDirectories: true)
+        try? today.write(to: markerURL, atomically: true, encoding: .utf8)
+        fputs("`\(Brand.legacyCLIName)` is now `\(Brand.cliName)`\n", stderr)
+    }
+
     public static func run(args: [String], client: PilotBridgeHTTPClient = PilotBridgeHTTPClient()) -> Int32 {
+        maybeEmitLegacyCLINotice(argv0: args.first)
         let cmd = PilotCLIParser.parse(args)
         switch cmd {
         case .help:
@@ -377,7 +394,7 @@ public enum PilotCLIRunner {
             return 0
 
         case .version:
-            print("0.3.0")
+            print(Brand.version)
             return 0
 
         case .mcp:

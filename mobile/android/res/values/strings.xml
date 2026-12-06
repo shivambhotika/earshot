@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Earshot</string>
+    <string name="tile_label">Earshot</string>
+    <string name="widget_label">Earshot</string>
+    <string name="media_sync_label">Earshot Media Sync</string>
+    <string name="non_affiliation">Earshot is an independent project and is not affiliated with Nothing Technology Ltd.</string>
+</resources>

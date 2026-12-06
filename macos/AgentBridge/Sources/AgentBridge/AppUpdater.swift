@@ -13,6 +13,7 @@ public struct SignedReleaseManifest: Codable, Equatable, Sendable {
     public let date: String
     public let `public`: Bool
     public let macZipUrl: String
+    public let macDmgUrl: String?
     public let sha256: String
     public let sizeMB: Double?
     public let minMacOS: String?
@@ -21,6 +22,8 @@ public struct SignedReleaseManifest: Codable, Equatable, Sendable {
     public let apkUrl: String?
     public let apk: ReleaseAPKMetadata?
     public let homebrewTap: Bool?
+    public let teamId: String?
+    public let signingTransition: String?
 }
 
 public enum UpdateVerificationError: Error, Equatable, Sendable {
@@ -144,13 +147,41 @@ public enum AppUpdateVerifier {
         }
     }
 
-    /// Generates the standalone rollback-safe replacement helper script (Phase 6.2).
+    /// Part C.3: Enforces Team ID continuity on signed updates, while allowing the one-time
+    /// signed transition from ad-hoc/self-signed to Developer ID when `signingTransition == "developer-id"`.
+    public static func verifyTeamIDContinuity(
+        currentTeamID: String?,
+        newTeamID: String?,
+        expectedManifestTeamID: String?,
+        signingTransition: String?
+    ) throws {
+        if let expected = expectedManifestTeamID, !expected.isEmpty {
+            guard newTeamID == expected else {
+                throw UpdateVerificationError.signerMismatch
+            }
+        }
+        if let cur = currentTeamID, !cur.isEmpty, cur != "not set" {
+            if signingTransition == "developer-id" {
+                guard let newT = newTeamID, !newT.isEmpty, newT != "not set" else {
+                    throw UpdateVerificationError.signerMismatch
+                }
+                return
+            }
+            guard newTeamID == cur else {
+                throw UpdateVerificationError.signerMismatch
+            }
+        }
+    }
+
+    /// Generates the standalone rollback-safe replacement helper script (A3.1: installs Earshot.app
+    /// and moves legacy Nothing Pilot.app to ~/.Trash rather than deleting outright).
     public static func installHelperScript(
         pid: Int32,
         oldAppPath: String,
         newAppPath: String,
         rollbackDir: String,
-        oldVersion: String
+        oldVersion: String,
+        targetAppName: String = "\(Brand.appName).app"
     ) -> String {
         """
         #!/usr/bin/env bash
@@ -159,19 +190,32 @@ public enum AppUpdateVerifier {
         OLD_APP="\(oldAppPath)"
         NEW_APP="\(newAppPath)"
         ROLLBACK_DIR="\(rollbackDir)"
-        ROLLBACK_APP="$ROLLBACK_DIR/Nothing Pilot \(oldVersion).app"
+        PARENT_DIR="$(dirname "$OLD_APP")"
+        TARGET_APP="$PARENT_DIR/\(targetAppName)"
+        ROLLBACK_APP="$ROLLBACK_DIR/\(Brand.appName) \(oldVersion).app"
         for _ in $(seq 1 40); do
           kill -0 "$PID" 2>/dev/null || break
           sleep 0.25
         done
         mkdir -p "$ROLLBACK_DIR"
         rm -rf "$ROLLBACK_DIR"/*
-        if [ -d "$OLD_APP" ]; then
-          mv "$OLD_APP" "$ROLLBACK_APP"
+        if [ "$OLD_APP" = "$TARGET_APP" ]; then
+          if [ -d "$OLD_APP" ]; then
+            mv "$OLD_APP" "$ROLLBACK_APP"
+          fi
+          mv "$NEW_APP" "$TARGET_APP"
+        else
+          # A3.1: Rename upgrade (e.g. Nothing Pilot.app -> Earshot.app): install new bundle, then move old app to Trash.
+          if [ -d "$TARGET_APP" ]; then
+            mv "$TARGET_APP" "$ROLLBACK_APP"
+          fi
+          mv "$NEW_APP" "$TARGET_APP"
+          if [ -d "$OLD_APP" ]; then
+            TRASH_DST="$HOME/.Trash/$(basename "$OLD_APP" .app)-\(oldVersion)-$(date +%s).app"
+            mv "$OLD_APP" "$TRASH_DST" 2>/dev/null || mv "$OLD_APP" "$ROLLBACK_APP"
+          fi
         fi
-        mv "$NEW_APP" "$OLD_APP"
-        xattr -dr com.apple.quarantine "$OLD_APP" 2>/dev/null || true
-        open "$OLD_APP"
+        open "$TARGET_APP"
         """
     }
 }

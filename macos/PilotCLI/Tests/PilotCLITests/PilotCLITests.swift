@@ -83,7 +83,7 @@ final class PilotCLITests: XCTestCase {
         // Initialize returns protocolVersion + serverInfo
         let initResp = PilotMCPServer.handleJSONRPCLine(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#, client: deadClient)
         XCTAssertNotNil(initResp)
-        XCTAssertTrue(initResp!.contains("nothing-pilot"))
+        XCTAssertTrue(initResp!.contains("earshot"))
 
         // tools/list includes pilot_request_approval and pilot_check_inbox
         let listResp = PilotMCPServer.handleJSONRPCLine(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#, client: deadClient)
@@ -119,19 +119,52 @@ final class PilotCLITests: XCTestCase {
         XCTAssertNotNil(notifyRange)
         XCTAssertNotNil(tableRange)
         XCTAssertTrue(notifyRange!.lowerBound < tableRange!.lowerBound)
-        XCTAssertTrue(codexTOML.contains("[mcp_servers.nothing_pilot]"))
+        XCTAssertTrue(codexTOML.contains("[mcp_servers.earshot]"))
 
-        // Uninstall removes Pilot entries while keeping [model_providers.openai] intact!
+        // Uninstall removes Earshot entries while keeping [model_providers.openai] intact!
         _ = try MultiAgentConfigInstaller.apply(
             action: "uninstall",
             agents: [.claude, .cursor, .codex, .gemini],
             projectScope: false,
             homeDir: tmp,
             cwd: tmp,
-            pilotBinary: "/usr/local/bin/pilot"
+            pilotBinary: "/usr/local/bin/earshot"
         )
         let codexAfter = try String(contentsOf: codexDir.appendingPathComponent("config.toml"), encoding: .utf8)
-        XCTAssertFalse(codexAfter.contains("nothing_pilot"))
+        XCTAssertFalse(codexAfter.contains("earshot"))
         XCTAssertTrue(codexAfter.contains("[model_providers.openai]"))
+    }
+
+    func testA3MigrationRunsOnceAndPreservesUserEntries() throws {
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("earshot-mig-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        // Seed legacy Claude settings with an unrelated user hook + legacy pilot hook
+        let claudeDir = tmp.appendingPathComponent(".claude", isDirectory: true)
+        try FileManager.default.createDirectory(at: claudeDir, withIntermediateDirectories: true)
+        let legacyClaude = """
+        {
+          "hooks": {
+            "PreToolUse": [
+              {"matcher": "Bash", "hooks": [{"type": "command", "command": "/usr/local/bin/my-custom-lint"}]},
+              {"matcher": "Bash|Edit", "hooks": [{"type": "command", "command": "/tmp/tools/claude-hook.sh PreToolUse"}]}
+            ]
+          }
+        }
+        """
+        try legacyClaude.write(to: claudeDir.appendingPathComponent("settings.json"), atomically: true, encoding: .utf8)
+
+        // First migration updates Claude Code and preserves user's custom hook
+        let first = try MultiAgentConfigInstaller.migrateLegacyConfigs(homeDir: tmp, pilotBinary: "/usr/local/bin/earshot")
+        XCTAssertEqual(first, ["Claude Code"])
+        let migratedText = try String(contentsOf: claudeDir.appendingPathComponent("settings.json"), encoding: .utf8)
+        XCTAssertTrue(migratedText.contains("my-custom-lint"))
+        XCTAssertTrue(migratedText.contains("/usr/local/bin/earshot"))
+        XCTAssertFalse(migratedText.contains("claude-hook.sh"))
+
+        // Second migration is a complete no-op (idempotent)
+        let second = try MultiAgentConfigInstaller.migrateLegacyConfigs(homeDir: tmp, pilotBinary: "/usr/local/bin/earshot")
+        XCTAssertTrue(second.isEmpty)
     }
 }

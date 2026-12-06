@@ -580,10 +580,11 @@ final class AgentBridgeTests: XCTestCase {
         XCTAssertThrowsError(try AppUpdateVerifier.verifyArtifact(zipData: zipBytes, expectedSHA256: zipSHA, runningSignerSHA256: "abc", newSignerSHA256: "def", newBundleID: "com.nothingpilot.app"))
         XCTAssertThrowsError(try AppUpdateVerifier.verifyArtifact(zipData: zipBytes, expectedSHA256: zipSHA, runningSignerSHA256: "abc", newSignerSHA256: "abc", newBundleID: "com.evil.app"))
 
-        // 6. Install helper script syntax check
-        let script = AppUpdateVerifier.installHelperScript(pid: 999999, oldAppPath: "/tmp/Old.app", newAppPath: "/tmp/New.app", rollbackDir: "/tmp/rb", oldVersion: "0.2.0")
-        XCTAssertTrue(script.contains("Nothing Pilot 0.2.0.app"))
-        XCTAssertTrue(script.contains("com.apple.quarantine"))
+        // 6. Install helper script check (A3.1 Earshot.app + Trash move; C.4 no quarantine stripping)
+        let script = AppUpdateVerifier.installHelperScript(pid: 999999, oldAppPath: "/tmp/Nothing Pilot.app", newAppPath: "/tmp/Earshot.app", rollbackDir: "/tmp/rb", oldVersion: "0.3.0")
+        XCTAssertTrue(script.contains("Earshot 0.3.0.app"))
+        XCTAssertTrue(script.contains("$HOME/.Trash"))
+        XCTAssertFalse(script.contains("com.apple.quarantine"))
     }
 
     func testNetworkAddressHelperHandlesHotspotUSBTetherAndTailscale() {

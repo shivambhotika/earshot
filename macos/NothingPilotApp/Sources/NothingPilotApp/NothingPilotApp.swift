@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import AgentBridge
 
 @main
 @MainActor
@@ -48,10 +49,10 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate, NSMenuDele
             if let mark = Bundle.main.image(forResource: "MenuBarIcon") {
                 mark.isTemplate = true
                 mark.size = NSSize(width: 18, height: 18)
-                mark.accessibilityDescription = "Nothing Pilot"
+                mark.accessibilityDescription = Brand.appName
                 button.image = mark
             } else {
-                button.image = NSImage(systemSymbolName: "earbuds", accessibilityDescription: "Nothing Pilot")
+                button.image = NSImage(systemSymbolName: "earbuds", accessibilityDescription: Brand.appName)
             }
         }
 

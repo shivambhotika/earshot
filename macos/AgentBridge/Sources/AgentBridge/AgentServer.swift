@@ -1909,7 +1909,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
     }
 
     static func isPublicMobileAsset(_ relative: String) -> Bool {
-        let rootFiles: Set<String> = ["index.html", "app.js", "styles.css", "manifest.json", "sw.js"]
+        let rootFiles: Set<String> = ["index.html", "app.js", "styles.css", "manifest.json", "sw.js", "brand.js"]
         if rootFiles.contains(relative) { return true }
         if relative == "android/dist/NothingPilot.apk" || relative == "android/dist/latest.json" {
             return true

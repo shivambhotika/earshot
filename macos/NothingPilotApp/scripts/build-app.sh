@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+BRAND_NAME="Earshot"
+BRAND_CLI="earshot"
+LEGACY_CLI="pilot"
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 CONFIG="${1:-debug}"
@@ -14,43 +18,40 @@ else
   swift build -c "$CONFIG"
   BIN_PATH="$APP_ROOT/.build/$CONFIG/NothingPilotApp"
 fi
-APP_BUNDLE="$APP_ROOT/dist/Nothing Pilot.app"
+APP_BUNDLE="$APP_ROOT/dist/${BRAND_NAME}.app"
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/NothingPilotApp"
 cp "$APP_ROOT/Resources/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
-# App icon (Finder, Settings, permission prompts) + menu bar template icon
 cp "$APP_ROOT/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 cp "$APP_ROOT/Resources/MenuBarIcon.png" "$APP_ROOT/Resources/MenuBarIcon@2x.png" "$APP_BUNDLE/Contents/Resources/"
 if [ -f "$APP_ROOT/Resources/release-pubkey.txt" ]; then
   cp "$APP_ROOT/Resources/release-pubkey.txt" "$APP_BUNDLE/Contents/Resources/release-pubkey.txt"
 fi
-# Web companion: only what the phone needs (not the Android/iOS sources or build output)
+
+# Web companion assets (including brand.js & sw.js)
 if [ -d "$APP_ROOT/../../mobile" ]; then
   MOBILE_SRC="$APP_ROOT/../../mobile"
   MOBILE_DST="$APP_BUNDLE/Contents/Resources/mobile"
   mkdir -p "$MOBILE_DST"
-  cp "$MOBILE_SRC"/index.html "$MOBILE_SRC"/app.js "$MOBILE_SRC"/styles.css "$MOBILE_SRC"/manifest.json "$MOBILE_DST/"
+  for f in index.html app.js styles.css manifest.json sw.js brand.js; do
+    [ -f "$MOBILE_SRC/$f" ] && cp "$MOBILE_SRC/$f" "$MOBILE_DST/$f"
+  done
   cp -R "$MOBILE_SRC/icons" "$MOBILE_DST/icons"
   if [ -d "$MOBILE_SRC/fonts" ]; then
     cp -R "$MOBILE_SRC/fonts" "$MOBILE_DST/fonts"
   fi
   if [ -d "$MOBILE_SRC/android/dist" ]; then
     mkdir -p "$MOBILE_DST/android/dist"
-    for apk in "$MOBILE_SRC"/android/dist/NothingPilot*.apk; do
+    for apk in "$MOBILE_SRC"/android/dist/*.apk; do
       [ -f "$apk" ] && cp "$apk" "$MOBILE_DST/android/dist/"
     done
-    if [ -f "$MOBILE_SRC/android/dist/latest.json" ]; then
-      cp "$MOBILE_SRC/android/dist/latest.json" "$MOBILE_DST/android/dist/latest.json"
-    elif [ -f "$MOBILE_DST/android/dist/NothingPilot.apk" ]; then
-      APK_SHA256="$(shasum -a 256 "$MOBILE_DST/android/dist/NothingPilot.apk" | awk '{print $1}')"
-      APK_SIZE="$(stat -f%z "$MOBILE_DST/android/dist/NothingPilot.apk")"
-      printf '{\n  "version": "0.2.0",\n  "versionCode": 3,\n  "filename": "NothingPilot-0.2.0.apk",\n  "sha256": "%s",\n  "size": %s\n}\n' "$APK_SHA256" "$APK_SIZE" > "$MOBILE_DST/android/dist/latest.json"
-    fi
+    [ -f "$MOBILE_SRC/android/dist/latest.json" ] && cp "$MOBILE_SRC/android/dist/latest.json" "$MOBILE_DST/android/dist/latest.json"
   fi
 fi
+
 if [ -f "$APP_ROOT/../../tools/kokoro-speak.py" ]; then
   mkdir -p "$APP_BUNDLE/Contents/Resources/tools"
   cp "$APP_ROOT/../../tools/kokoro-speak.py" "$APP_BUNDLE/Contents/Resources/tools/kokoro-speak.py"
@@ -63,27 +64,30 @@ for script in install-claude-hooks.sh claude-hook.sh; do
   fi
 done
 
-# Build and bundle the standalone `pilot` CLI at Contents/Resources/bin/pilot
+# Build and bundle the standalone `earshot` CLI (+ legacy `pilot` symlink)
 if [ -d "$APP_ROOT/../PilotCLI" ]; then
   CLI_SCRATCH="${NP_SCRATCH_ROOT:+$NP_SCRATCH_ROOT/cli}"
   if [ -n "$CLI_SCRATCH" ]; then
     (cd "$APP_ROOT/../PilotCLI" && swift build -c "$CONFIG" --scratch-path "$CLI_SCRATCH")
-    PILOT_BIN="$CLI_SCRATCH/$CONFIG/pilot"
+    CLI_BIN="$CLI_SCRATCH/$CONFIG/pilot"
   else
     (cd "$APP_ROOT/../PilotCLI" && swift build -c "$CONFIG")
-    PILOT_BIN="$APP_ROOT/../PilotCLI/.build/$CONFIG/pilot"
+    CLI_BIN="$APP_ROOT/../PilotCLI/.build/$CONFIG/pilot"
   fi
-  if [ -f "$PILOT_BIN" ]; then
+  if [ -f "$CLI_BIN" ]; then
     mkdir -p "$APP_BUNDLE/Contents/Resources/bin"
-    cp "$PILOT_BIN" "$APP_BUNDLE/Contents/Resources/bin/pilot"
-    chmod +x "$APP_BUNDLE/Contents/Resources/bin/pilot"
+    cp "$CLI_BIN" "$APP_BUNDLE/Contents/Resources/bin/${BRAND_CLI}"
+    chmod +x "$APP_BUNDLE/Contents/Resources/bin/${BRAND_CLI}"
+    ln -sf "${BRAND_CLI}" "$APP_BUNDLE/Contents/Resources/bin/${LEGACY_CLI}"
   fi
 fi
 
-# Strip any Finder/resource-fork xattrs before codesign
 xattr -cr "$APP_BUNDLE" 2>/dev/null || true
 
-# Ad-hoc sign so macOS TCC Bluetooth permission sticks cleanly across launches
-codesign --force --deep --sign - "$APP_BUNDLE"
+# Sign nested CLI binary first, then app bundle (inside-out, no --deep)
+if [ -f "$APP_BUNDLE/Contents/Resources/bin/${BRAND_CLI}" ]; then
+  codesign --force --sign - "$APP_BUNDLE/Contents/Resources/bin/${BRAND_CLI}"
+fi
+codesign --force --sign - "$APP_BUNDLE"
 
 echo "✓ Built: $APP_BUNDLE"

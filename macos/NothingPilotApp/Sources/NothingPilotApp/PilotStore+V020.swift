@@ -319,9 +319,11 @@ extension PilotStore {
                     return
                 }
 
-                let newAppURL = stageDir.appendingPathComponent("Nothing Pilot.app")
+                let newAppURL = FileManager.default.fileExists(atPath: stageDir.appendingPathComponent("\(Brand.appName).app").path)
+                    ? stageDir.appendingPathComponent("\(Brand.appName).app")
+                    : stageDir.appendingPathComponent("\(Brand.legacyAppName).app")
                 guard let newBundle = Bundle(url: newAppURL),
-                      newBundle.bundleIdentifier == "com.nothingpilot.app" else {
+                      newBundle.bundleIdentifier == Brand.bundleIdentifier else {
                     await MainActor.run { self?.updateStatusMessage = "[INVALID APP BUNDLE — ABORTED]" }
                     return
                 }
@@ -390,8 +392,18 @@ extension PilotStore {
             }
 
             let manifestFile = (channel == "beta") ? "release-beta.json" : "release.json"
-            guard let manifestData = await fetch("https://nothing-pilot.vercel.app/\(manifestFile)"),
-                  let sigData = await fetch("https://nothing-pilot.vercel.app/\(manifestFile).sig"),
+            var fetchedManifest: Data? = nil
+            var fetchedSig: Data? = nil
+            for baseURL in Brand.updateBaseURLs {
+                if let m = await fetch("\(baseURL)/\(manifestFile)"),
+                   let s = await fetch("\(baseURL)/\(manifestFile).sig") {
+                    fetchedManifest = m
+                    fetchedSig = s
+                    break
+                }
+            }
+            guard let manifestData = fetchedManifest,
+                  let sigData = fetchedSig,
                   let sigStr = String(data: sigData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
                 if !silent {
                     await MainActor.run { [weak self] in

@@ -340,13 +340,14 @@ public enum MultiAgentConfigInstaller {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser.path
         let candidates = [
-            "\(home)/.local/bin/pilot",
-            "/opt/homebrew/bin/pilot",
-            "/usr/local/bin/pilot",
-            "/Applications/Nothing Pilot.app/Contents/Resources/bin/pilot",
-            CommandLine.arguments.first ?? "pilot",
+            "\(home)/.local/bin/\(Brand.cliName)",
+            "/opt/homebrew/bin/\(Brand.cliName)",
+            "/usr/local/bin/\(Brand.cliName)",
+            "/Applications/\(Brand.appName).app/Contents/Resources/bin/\(Brand.cliName)",
+            "\(home)/.local/bin/\(Brand.legacyCLIName)",
+            CommandLine.arguments.first ?? Brand.cliName,
         ]
-        return candidates.first(where: { fm.isExecutableFile(atPath: $0) }) ?? "pilot"
+        return candidates.first(where: { fm.isExecutableFile(atPath: $0) }) ?? Brand.cliName
     }
 
     public static func apply(
@@ -415,14 +416,19 @@ public enum MultiAgentConfigInstaller {
     }
 
     private static func writeJSON(_ dict: [String: Any], to url: URL) throws {
-        let data = try JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys])
+        let data = try JSONSerialization.data(withJSONObject: dict, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         var out = String(data: data, encoding: .utf8) ?? "{}"
         out.append("\n")
         try out.write(to: url, atomically: true, encoding: .utf8)
     }
 
     private static func isPilotHookCommand(_ cmd: String) -> Bool {
-        cmd.contains("claude-hook.sh") || cmd.contains(" hook claude ") || cmd.contains(" hook cursor ") || cmd.contains(" hook gemini ")
+        cmd.contains("claude-hook.sh")
+            || cmd.contains("np-notify")
+            || cmd.contains(" hook claude ")
+            || cmd.contains(" hook cursor ")
+            || cmd.contains(" hook gemini ")
+            || cmd.contains(" hook codex ")
     }
 
     private static func configureClaude(at url: URL, pilotBin: String, install: Bool) throws {
@@ -474,13 +480,17 @@ public enum MultiAgentConfigInstaller {
     private static func configureMCPServersJSON(at url: URL, rootKey: String, pilotBin: String, install: Bool) throws {
         var root = try loadAndBackupJSON(at: url)
         var servers = (root[rootKey] as? [String: Any]) ?? [:]
+        // Always clean legacy keys during install/migration/uninstall
+        for legacyKey in Brand.legacyMCPServerKeys {
+            servers.removeValue(forKey: legacyKey)
+        }
         if install {
-            servers["nothing-pilot"] = [
+            servers[Brand.mcpServerKey] = [
                 "command": pilotBin,
                 "args": ["mcp"],
             ]
         } else {
-            servers.removeValue(forKey: "nothing-pilot")
+            servers.removeValue(forKey: Brand.mcpServerKey)
         }
         root[rootKey] = servers
         try writeJSON(root, to: url)
@@ -489,10 +499,13 @@ public enum MultiAgentConfigInstaller {
     private static func configureGemini(at url: URL, pilotBin: String, install: Bool) throws {
         var root = try loadAndBackupJSON(at: url)
         var servers = (root["mcpServers"] as? [String: Any]) ?? [:]
+        for legacyKey in Brand.legacyMCPServerKeys {
+            servers.removeValue(forKey: legacyKey)
+        }
         if install {
-            servers["nothing-pilot"] = ["command": pilotBin, "args": ["mcp"]]
+            servers[Brand.mcpServerKey] = ["command": pilotBin, "args": ["mcp"]]
         } else {
-            servers.removeValue(forKey: "nothing-pilot")
+            servers.removeValue(forKey: Brand.mcpServerKey)
         }
         root["mcpServers"] = servers
 
@@ -507,7 +520,7 @@ public enum MultiAgentConfigInstaller {
                 list.append([
                     "matcher": matcher,
                     "hooks": [[
-                        "name": "nothing-pilot-\(event.lowercased())",
+                        "name": "\(Brand.cliName)-\(event.lowercased())",
                         "type": "command",
                         "command": "\"\(pilotBin)\" hook gemini \(event)",
                         "timeout": 60000,
@@ -529,61 +542,104 @@ public enum MultiAgentConfigInstaller {
             let backup = url.appendingPathExtension("bak.\(Int(Date().timeIntervalSince1970))")
             try? fm.copyItem(at: url, to: backup)
         }
-        let startMarker = "# >>> nothing-pilot >>>"
-        let endMarker = "# <<< nothing-pilot <<<"
-        if let r1 = existing.range(of: startMarker), let r2 = existing.range(of: endMarker), r1.lowerBound < r2.upperBound {
-            existing.removeSubrange(r1.lowerBound..<r2.upperBound)
+        for (sMark, eMark) in [
+            ("# >>> nothing-pilot >>>", "# <<< nothing-pilot <<<"),
+            ("# >>> nothing-pilot-mcp >>>", "# <<< nothing-pilot-mcp <<<"),
+            ("# >>> earshot >>>", "# <<< earshot <<<"),
+            ("# >>> earshot-mcp >>>", "# <<< earshot-mcp <<<"),
+        ] {
+            if let r1 = existing.range(of: sMark), let r2 = existing.range(of: eMark), r1.lowerBound < r2.upperBound {
+                existing.removeSubrange(r1.lowerBound..<r2.upperBound)
+            }
         }
         existing = existing.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if install {
+            let startMarker = "# >>> earshot >>>"
+            let endMarker = "# <<< earshot <<<"
             let hasTopLevelNotify = existing.split(separator: "\n").contains {
                 let t = $0.trimmingCharacters(in: .whitespaces)
                 return t.hasPrefix("notify ") || t.hasPrefix("notify=")
             }
             var blockLines = [startMarker]
             if !hasTopLevelNotify {
-                // Top-level TOML keys must appear BEFORE any `[table]` header!
                 let notifyLine = "notify = [\"\(pilotBin)\", \"hook\", \"codex\", \"notify\"]"
                 if existing.contains("[") {
                     existing = "\(startMarker)\n\(notifyLine)\n\(endMarker)\n\n" + existing
                     blockLines = [
-                        "# >>> nothing-pilot-mcp >>>",
-                        "[mcp_servers.nothing_pilot]",
+                        "# >>> earshot-mcp >>>",
+                        "[mcp_servers.\(Brand.mcpServerKey)]",
                         "command = \"\(pilotBin)\"",
                         "args = [\"mcp\"]",
-                        "# <<< nothing-pilot-mcp <<<",
+                        "# <<< earshot-mcp <<<",
                     ]
                 } else {
                     blockLines.append(notifyLine)
                     blockLines.append("")
-                    blockLines.append("[mcp_servers.nothing_pilot]")
+                    blockLines.append("[mcp_servers.\(Brand.mcpServerKey)]")
                     blockLines.append("command = \"\(pilotBin)\"")
                     blockLines.append("args = [\"mcp\"]")
                     blockLines.append(endMarker)
                 }
             } else {
-                blockLines.append("[mcp_servers.nothing_pilot]")
+                blockLines.append("[mcp_servers.\(Brand.mcpServerKey)]")
                 blockLines.append("command = \"\(pilotBin)\"")
                 blockLines.append("args = [\"mcp\"]")
                 blockLines.append(endMarker)
             }
-            let mcpStart = "# >>> nothing-pilot-mcp >>>"
-            let mcpEnd = "# <<< nothing-pilot-mcp <<<"
-            if let m1 = existing.range(of: mcpStart), let m2 = existing.range(of: mcpEnd), m1.lowerBound < m2.upperBound {
-                existing.removeSubrange(m1.lowerBound..<m2.upperBound)
-                existing = existing.trimmingCharacters(in: .whitespacesAndNewlines)
-            }
             let suffix = blockLines.joined(separator: "\n")
             existing = existing.isEmpty ? (suffix + "\n") : (existing + "\n\n" + suffix + "\n")
         } else {
-            let mcpStart = "# >>> nothing-pilot-mcp >>>"
-            let mcpEnd = "# <<< nothing-pilot-mcp <<<"
-            if let m1 = existing.range(of: mcpStart), let m2 = existing.range(of: mcpEnd), m1.lowerBound < m2.upperBound {
-                existing.removeSubrange(m1.lowerBound..<m2.upperBound)
-            }
             existing = existing.trimmingCharacters(in: .whitespacesAndNewlines) + (existing.isEmpty ? "" : "\n")
         }
         try existing.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    /// A3.4: Idempotent one-time migration of legacy `pilot` / `np-notify` / `claude-hook.sh` / `nothing_pilot`
+    /// entries to `earshot` across Claude Code, Cursor, Codex, and Gemini CLI.
+    /// Returns the human-readable names of agents that were actually updated (empty on second run).
+    public static func migrateLegacyConfigs(
+        homeDir: URL = FileManager.default.homeDirectoryForCurrentUser,
+        pilotBinary: String? = nil
+    ) throws -> [String] {
+        let bin = pilotBinary ?? resolvePilotBinaryPath()
+        var migrated: [String] = []
+
+        func hasLegacyMarkers(_ url: URL) -> Bool {
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { return false }
+            let legacyIndicators = [
+                "claude-hook.sh",
+                "np-notify",
+                "nothing_pilot",
+                "nothing-pilot",
+                "/pilot\" hook",
+                "\"pilot\", \"hook\"",
+            ]
+            return legacyIndicators.contains { text.contains($0) }
+        }
+
+        let claudeURL = homeDir.appendingPathComponent(".claude/settings.json")
+        if hasLegacyMarkers(claudeURL) {
+            try configureClaude(at: claudeURL, pilotBin: bin, install: true)
+            migrated.append("Claude Code")
+        }
+        let cursorHooks = homeDir.appendingPathComponent(".cursor/hooks.json")
+        let cursorMCP = homeDir.appendingPathComponent(".cursor/mcp.json")
+        if hasLegacyMarkers(cursorHooks) || hasLegacyMarkers(cursorMCP) {
+            if hasLegacyMarkers(cursorHooks) { try configureCursorHooks(at: cursorHooks, pilotBin: bin, install: true) }
+            if hasLegacyMarkers(cursorMCP) { try configureMCPServersJSON(at: cursorMCP, rootKey: "mcpServers", pilotBin: bin, install: true) }
+            migrated.append("Cursor")
+        }
+        let codexURL = homeDir.appendingPathComponent(".codex/config.toml")
+        if hasLegacyMarkers(codexURL) {
+            try configureCodexTOML(at: codexURL, pilotBin: bin, install: true)
+            migrated.append("Codex")
+        }
+        let geminiURL = homeDir.appendingPathComponent(".gemini/settings.json")
+        if hasLegacyMarkers(geminiURL) {
+            try configureGemini(at: geminiURL, pilotBin: bin, install: true)
+            migrated.append("Gemini CLI")
+        }
+        return migrated
     }
 }

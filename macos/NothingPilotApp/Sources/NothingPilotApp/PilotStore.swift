@@ -886,21 +886,25 @@ public final class PilotStore {
         let fm = FileManager.default
         var candidates: [String] = []
         if let resURL = Bundle.main.resourceURL {
-            candidates.append(resURL.appendingPathComponent("bin/pilot").path)
+            candidates.append(resURL.appendingPathComponent("bin/\(Brand.cliName)").path)
+            candidates.append(resURL.appendingPathComponent("bin/\(Brand.legacyCLIName)").path)
         }
-        candidates.append(fm.currentDirectoryPath + "/macos/PilotCLI/.build/debug/pilot")
         candidates.append(fm.currentDirectoryPath + "/macos/PilotCLI/.build/release/pilot")
+        candidates.append(fm.currentDirectoryPath + "/macos/PilotCLI/.build/debug/pilot")
         guard let source = candidates.first(where: { fm.fileExists(atPath: $0) }) else {
-            cliInstallMessage = "Build pilot first (macos/PilotCLI)."
+            cliInstallMessage = "Build \(Brand.cliName) CLI first (macos/PilotCLI)."
             return
         }
         let targetDir = fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin")
-        let target = targetDir.appendingPathComponent("pilot")
+        let primary = targetDir.appendingPathComponent(Brand.cliName)
+        let legacy = targetDir.appendingPathComponent(Brand.legacyCLIName)
         do {
             try fm.createDirectory(at: targetDir, withIntermediateDirectories: true)
-            if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
-            try fm.createSymbolicLink(atPath: target.path, withDestinationPath: source)
-            cliInstallMessage = "Installed at ~/.local/bin/pilot"
+            if fm.fileExists(atPath: primary.path) { try fm.removeItem(at: primary) }
+            try fm.createSymbolicLink(atPath: primary.path, withDestinationPath: source)
+            if fm.fileExists(atPath: legacy.path) { try fm.removeItem(at: legacy) }
+            try fm.createSymbolicLink(atPath: legacy.path, withDestinationPath: primary.path)
+            cliInstallMessage = "Installed ~/.local/bin/\(Brand.cliName) (and \(Brand.legacyCLIName) alias)"
             statusMessage = "[CLI INSTALLED]"
         } catch {
             cliInstallMessage = "Failed: \(error.localizedDescription)"

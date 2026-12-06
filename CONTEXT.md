@@ -259,6 +259,11 @@
 - **Interoperability (`WebPushAndInbox.swift`, `mobile/sw.js`, `PairedMacPolicy.java`, `PilotMediaSessionListener.java`, `SessionAndBluetoothHelpers.swift`):** Implemented standards-compliant RFC 8030 VAPID ES256 + RFC 8291 `aes128gcm` Web Push with SSRF vendor-host allowlist, 1-click `tailscale serve` HTTPS enablement, scoped `nps_...` Safe-only iOS Shortcut endpoints, Multi-Mac registry (`[MAC ▾]` switcher + `[MacName]` notification tags), macOS `MediaRemote` zero-AppleScript Now Playing + Android opt-in `MediaSessionManager` track sync & remote control, RFCOMM polite yield/retry for Nothing X / Aria, and standard Bluetooth headphone battery/audio detection.
 - **Notch UI & UX (`PilotSettingsView.swift`, `NotchCockpitView.swift`, `BudsNativeSections.swift`):** Extracted dedicated `⚙` Settings screen decluttering `BUDS` and `VOICE`, added `◀ 1/N ▶` multi-approval switcher + `APPROVE ALL SAFE` pill, animated 1.5s hold progress sweep + alignment haptic, inline diff blocks on Mac & mobile, and 3-step first-run onboarding card.
 
+### D-048: Earshot 1.0 Part A — Centralized Brand Gate, Rename to Earshot & 0.x → 1.0 Migration (2026-12-06)
+- **Single-Source Brand Gate:** Added `Brand.swift` (Swift), `mobile/android/res/values/strings.xml` + `Brand.java` (Android), `mobile/brand.js` (Web), and `BRAND_NAME` / `BRAND_CLI` variables in build scripts so renaming or adding a custom update domain is a one-line edit.
+- **Preserved Continuity (A2):** Kept `com.nothingpilot.app`, `com.nothingpilot.mobile`, pinned APK cert, Ed25519 manifest key, `Application Support/NothingPilot/`, and `nothing-pilot.vercel.app` fallback in `Brand.updateBaseURLs` / `Brand.UPDATE_BASE_URLS`.
+- **1.0 Rename & Migration (A1, A3):** Renamed app bundle to `Earshot.app` (`1.0.0` / build 8; Android `1.0.0` / vc 9), primary CLI to `earshot` with legacy `pilot` symlink emitting a once-per-day stderr notice, MCP server key to `earshot`, updater `installHelperScript` moving legacy `Nothing Pilot.app` to `~/.Trash`, idempotent `MultiAgentConfigInstaller.migrateLegacyConfigs`, and extended `scripts/test-bundle-replace.sh`. Also applied B3.2 (`android:allowBackup="false"`) and B3.3 (`usesCleartextTraffic` comment) in `AndroidManifest.xml`.
+
 ---
 
 ## Open Items / Blockers

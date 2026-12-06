@@ -4,7 +4,7 @@ import AgentBridge
 /// Native compiled Swift MCP Server (`pilot mcp`) speaking JSON-RPC 2.0 over stdio.
 /// Eliminates Python startup overhead (<5 ms cold start) for Claude Code, Cursor, Codex, Gemini CLI, Windsurf, and Zed.
 public enum PilotMCPServer {
-    public static let serverVersion = "0.3.0"
+    public static let serverVersion = Brand.version
 
     public static func runStdioLoop(client: PilotBridgeHTTPClient) -> Int32 {
         while let line = readLine(strippingNewline: true) {
@@ -37,7 +37,7 @@ public enum PilotMCPServer {
             return encodeResult(id: reqID, result: [
                 "protocolVersion": "2024-11-05",
                 "capabilities": ["tools": [String: Any]()],
-                "serverInfo": ["name": "nothing-pilot", "version": serverVersion],
+                "serverInfo": ["name": Brand.mcpServerKey, "version": serverVersion],
             ])
         }
 
