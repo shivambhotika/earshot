@@ -643,3 +643,56 @@ public enum MultiAgentConfigInstaller {
         return migrated
     }
 }
+
+/// Part D5.2: Clean, non-destructive uninstaller for Earshot (never touches unrelated user config entries).
+public enum EarshotUninstaller {
+    @discardableResult
+    public static func run(
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        deleteData: Bool = false
+    ) -> [String] {
+        let fm = FileManager.default
+        var removed: [String] = []
+
+        // 1. Remove our hook & MCP entries (with backups) across all agents
+        if let lines = try? MultiAgentConfigInstaller.apply(
+            action: "uninstall",
+            agents: MultiAgentConfigInstaller.TargetAgent.allCases,
+            projectScope: false,
+            homeDir: homeDirectory
+        ) {
+            removed.append(contentsOf: lines)
+        }
+
+        // 2. Remove CLI symlinks (~/.local/bin/earshot & ~/.local/bin/pilot)
+        for binName in [Brand.cliName, Brand.legacyCLIName] {
+            let link = homeDirectory.appendingPathComponent(".local/bin/\(binName)")
+            if fm.fileExists(atPath: link.path) || ((try? fm.attributesOfItem(atPath: link.path)) != nil) {
+                try? fm.removeItem(at: link)
+                removed.append("CLI symlink: \(link.path)")
+            }
+        }
+
+        // 3. Remove LaunchAgent plist if present
+        let launchAgent = homeDirectory.appendingPathComponent("Library/LaunchAgents/\(Brand.bundleIdentifier).plist")
+        if fm.fileExists(atPath: launchAgent.path) {
+            try? fm.removeItem(at: launchAgent)
+            removed.append("LaunchAgent: \(launchAgent.path)")
+        }
+
+        // 4. Optionally delete pairing keys & local data
+        if deleteData {
+            let appSupport = homeDirectory.appendingPathComponent("Library/Application Support/NothingPilot")
+            if fm.fileExists(atPath: appSupport.path) {
+                try? fm.removeItem(at: appSupport)
+                removed.append("Local data & pairing files: \(appSupport.path)")
+            }
+            if homeDirectory.standardizedFileURL == fm.homeDirectoryForCurrentUser.standardizedFileURL {
+                try? SecurityKeychainBackend().deleteSecret(service: PairingKeychainStore.service, account: PairingKeychainStore.baseKeyAccount)
+                removed.append("Keychain pairing item (\(PairingKeychainStore.service))")
+            }
+        }
+
+        return removed
+    }
+}

@@ -167,4 +167,44 @@ final class PilotCLITests: XCTestCase {
         let second = try MultiAgentConfigInstaller.migrateLegacyConfigs(homeDir: tmp, pilotBinary: "/usr/local/bin/earshot")
         XCTAssertTrue(second.isEmpty)
     }
+
+    func testD5UninstallerRemovesEarshotEntriesAndPreservesUserConfig() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("earshot-uninstall-\(UUID().uuidString)")
+        let fm = FileManager.default
+        try fm.createDirectory(at: tmp.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: tmp.appendingPathComponent(".local/bin"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: tmp.appendingPathComponent("Library/LaunchAgents"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: tmp.appendingPathComponent("Library/Application Support/NothingPilot"), withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmp) }
+
+        // Seed user's own hook + install Earshot hooks
+        let claudeFile = tmp.appendingPathComponent(".claude/settings.json")
+        try #"{"theme":"dark","hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"/usr/local/bin/user-own-hook"}]}]}}"#
+            .write(to: claudeFile, atomically: true, encoding: .utf8)
+        _ = try MultiAgentConfigInstaller.apply(action: "install", agents: [.claude], projectScope: false, homeDir: tmp, pilotBinary: "/usr/local/bin/earshot")
+
+        // Create CLI symlinks, LaunchAgent, and data file
+        try "stub".write(to: tmp.appendingPathComponent(".local/bin/earshot"), atomically: true, encoding: .utf8)
+        try "stub".write(to: tmp.appendingPathComponent(".local/bin/pilot"), atomically: true, encoding: .utf8)
+        try "<plist/>".write(to: tmp.appendingPathComponent("Library/LaunchAgents/com.nothingpilot.app.plist"), atomically: true, encoding: .utf8)
+        try "{}".write(to: tmp.appendingPathComponent("Library/Application Support/NothingPilot/pairing.json"), atomically: true, encoding: .utf8)
+
+        // Uninstall keeping data first
+        let removedKeep = EarshotUninstaller.run(homeDirectory: tmp, deleteData: false)
+        XCTAssertFalse(removedKeep.isEmpty)
+        XCTAssertFalse(fm.fileExists(atPath: tmp.appendingPathComponent(".local/bin/earshot").path))
+        XCTAssertFalse(fm.fileExists(atPath: tmp.appendingPathComponent(".local/bin/pilot").path))
+        XCTAssertFalse(fm.fileExists(atPath: tmp.appendingPathComponent("Library/LaunchAgents/com.nothingpilot.app.plist").path))
+        XCTAssertTrue(fm.fileExists(atPath: tmp.appendingPathComponent("Library/Application Support/NothingPilot/pairing.json").path))
+
+        let afterClaude = try String(contentsOf: claudeFile, encoding: .utf8)
+        XCTAssertTrue(afterClaude.contains("user-own-hook"), "User's own hook must remain untouched")
+        XCTAssertTrue(afterClaude.contains("\"dark\""), "User's unrelated keys must remain untouched")
+        XCTAssertFalse(afterClaude.contains("earshot"), "Earshot entries must be removed")
+
+        // Uninstall with deleteData = true removes local data dir
+        let removedDelete = EarshotUninstaller.run(homeDirectory: tmp, deleteData: true)
+        XCTAssertTrue(removedDelete.contains { $0.contains("Local data") })
+        XCTAssertFalse(fm.fileExists(atPath: tmp.appendingPathComponent("Library/Application Support/NothingPilot").path))
+    }
 }

@@ -33,7 +33,7 @@ public enum PilotCommand: Equatable, Sendable {
     case logs(follow: Bool)
     case shellInit(shell: String)
     case install
-    case uninstall
+    case uninstall(deleteData: Bool?)
     case invalid(String)
 }
 
@@ -84,7 +84,8 @@ public enum PilotCLIParser {
         case "install":
             return .install
         case "uninstall":
-            return .uninstall
+            let deleteData: Bool? = rest.contains("--delete-data") ? true : (rest.contains("--keep-data") ? false : nil)
+            return .uninstall(deleteData: deleteData)
         case "logs":
             return .logs(follow: rest.contains("--follow") || rest.contains("-f"))
         case "notes":
@@ -809,15 +810,61 @@ public enum PilotCLIRunner {
 
         case .doctor:
             let fm = FileManager.default
-            let tokenExists = fm.fileExists(atPath: PilotSecretStore.appSupportDir.appendingPathComponent("agent-token").path)
-            let pairingExists = fm.fileExists(atPath: PilotSecretStore.appSupportDir.appendingPathComponent("pairing.json").path)
-            let bridgeUp = (client.request(method: "GET", path: "/v1/status", timeout: 2)?.status == 200)
-            let claudeSettings = fm.homeDirectoryForCurrentUser.appendingPathComponent(".claude/settings.json")
-            let hooksInstalled = ((try? String(contentsOf: claudeSettings, encoding: .utf8)) ?? "").contains("claude-hook.sh")
-            print("\(bridgeUp ? "[OK] " : "[FIX]") Bridge server (\(client.baseURL))")
-            print("\(tokenExists ? "[OK] " : "[FIX]") Local agent token (mode 0600)")
-            print("\(pairingExists ? "[OK] " : "[OFF]") Phone pairing key")
-            print("\(hooksInstalled ? "[OK] " : "[OFF]") Claude Code hooks")
+            let home = fm.homeDirectoryForCurrentUser
+            let statusResp = client.request(method: "GET", path: "/v1/status", timeout: 2)
+            let bridgeUp = (statusResp?.status == 200)
+            let appRunning = bridgeUp || (FileManager.default.fileExists(atPath: "/Applications/\(Brand.appName).app"))
+
+            // 10 health rows (Part D5) — NEVER print any secret or key material
+            let claudeText = (try? String(contentsOf: home.appendingPathComponent(".claude/settings.json"), encoding: .utf8)) ?? ""
+            let cursorText = (try? String(contentsOf: home.appendingPathComponent(".cursor/hooks.json"), encoding: .utf8)) ?? ""
+            let codexText = (try? String(contentsOf: home.appendingPathComponent(".codex/config.toml"), encoding: .utf8)) ?? ""
+            let geminiText = (try? String(contentsOf: home.appendingPathComponent(".gemini/settings.json"), encoding: .utf8)) ?? ""
+            let hookedAgents = [
+                (claudeText.contains("earshot") || claudeText.contains("pilot") || claudeText.contains("claude-hook.sh")) ? "Claude Code" : nil,
+                (cursorText.contains("earshot") || cursorText.contains("pilot")) ? "Cursor" : nil,
+                (codexText.contains("earshot") || codexText.contains("pilot")) ? "Codex" : nil,
+                (geminiText.contains("earshot") || geminiText.contains("pilot")) ? "Gemini CLI" : nil,
+            ].compactMap { $0 }
+            let mcpRegistered = claudeText.contains("\"earshot\"") || cursorText.contains("\"earshot\"") || geminiText.contains("\"earshot\"") || claudeText.contains("\"nothing-pilot\"")
+
+            let appBundlePath = fm.fileExists(atPath: "/Applications/\(Brand.appName).app")
+                ? "/Applications/\(Brand.appName).app"
+                : home.appendingPathComponent("Applications/\(Brand.appName).app").path
+            var signatureValid = false
+            if fm.fileExists(atPath: appBundlePath) {
+                let sp = Process()
+                sp.executableURL = URL(fileURLWithPath: "/usr/sbin/spctl")
+                sp.arguments = ["--assess", "--type", "execute", appBundlePath]
+                sp.standardOutput = Pipe()
+                sp.standardError = Pipe()
+                try? sp.run()
+                sp.waitUntilExit()
+                signatureValid = (sp.terminationStatus == 0)
+            }
+
+            let kcCheck = PairingKeychainStore.loadBasePairingKey()
+            let keychainReadable = (kcCheck.key != nil) || !kcCheck.needsRepair
+            let channel = UserDefaults(suiteName: Brand.bundleIdentifier)?.string(forKey: "np_update_channel") ?? "stable"
+
+            var headphonesLabel = "Not connected"
+            var phoneLastSeen = "No phone paired yet"
+            if let data = statusResp?.data,
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if let buds = json["budsName"] as? String, !buds.isEmpty { headphonesLabel = buds }
+                if let phone = json["lastPhoneSeen"] as? String, !phone.isEmpty { phoneLastSeen = phone }
+            }
+
+            print("\(appRunning ? "[OK] " : "[FIX]") App running — \(appRunning ? Brand.appName : "Open \(Brand.appName) from Applications")")
+            print("\(bridgeUp ? "[OK] " : "[FIX]") Server listening — \(bridgeUp ? client.baseURL : "Start \(Brand.appName) to listen on 47321")")
+            print("\(!hookedAgents.isEmpty ? "[OK] " : "[FIX]") Hooks installed — \(hookedAgents.isEmpty ? "Run `\(Brand.cliName) hooks install --agent all`" : hookedAgents.joined(separator: ", "))")
+            print("\(mcpRegistered ? "[OK] " : "[FIX]") MCP registered — \(mcpRegistered ? "Configured" : "Run `\(Brand.cliName) hooks install --agent all`")")
+            print("\(headphonesLabel != "Not connected" ? "[OK] " : "[--] ") Headphones connected — \(headphonesLabel)")
+            print("\(phoneLastSeen != "No phone paired yet" ? "[OK] " : "[--] ") Phone last seen — \(phoneLastSeen)")
+            print("\(signatureValid ? "[OK] " : "[FIX]") Notarized signature valid — \(signatureValid ? "Verified by Gatekeeper" : "Install signed DMG or beta build")")
+            print("\(keychainReadable ? "[OK] " : "[FIX]") Keychain readable — \(keychainReadable ? "OK" : "Re-pair your phone in \(Brand.appName)")")
+            print("[OK]  Update channel — \(channel)")
+            print("\(bridgeUp ? "[OK] " : "[OK] ") Port 47321 — \(bridgeUp ? "Owned by \(Brand.appName)" : "Free")")
             return bridgeUp ? 0 : 1
 
         case .logs(let follow):
@@ -844,27 +891,39 @@ public enum PilotCLIRunner {
 
         case .install:
             let fm = FileManager.default
-            let selfPath = URL(fileURLWithPath: args.first ?? "pilot").standardizedFileURL.path
+            let selfPath = URL(fileURLWithPath: args.first ?? Brand.cliName).standardizedFileURL.path
             let dir = fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin")
-            let dst = dir.appendingPathComponent("pilot")
+            let primary = dir.appendingPathComponent(Brand.cliName)
+            let legacy = dir.appendingPathComponent(Brand.legacyCLIName)
             do {
                 try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-                if fm.fileExists(atPath: dst.path) { try fm.removeItem(at: dst) }
-                try fm.createSymbolicLink(atPath: dst.path, withDestinationPath: selfPath)
-                print("Installed symlink: \(dst.path) -> \(selfPath)")
+                for link in [primary, legacy] {
+                    if fm.fileExists(atPath: link.path) { try fm.removeItem(at: link) }
+                    try fm.createSymbolicLink(atPath: link.path, withDestinationPath: selfPath)
+                }
+                print("Installed symlinks: \(primary.path) and \(legacy.path) -> \(selfPath)")
                 return 0
             } catch {
-                fputs("pilot install: \(error.localizedDescription)\n", stderr)
+                fputs("\(Brand.cliName) install: \(error.localizedDescription)\n", stderr)
                 return 1
             }
 
-        case .uninstall:
-            let dst = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/pilot")
-            if FileManager.default.fileExists(atPath: dst.path) {
-                try? FileManager.default.removeItem(atPath: dst.path)
-                print("Removed \(dst.path)")
+        case .uninstall(let deleteDataFlag):
+            let removed = EarshotUninstaller.run(
+                homeDirectory: FileManager.default.homeDirectoryForCurrentUser,
+                deleteData: deleteDataFlag ?? {
+                    print("Also delete pairing keys and local data? Paired phones will need to scan a new QR code if you reinstall. [y/N]: ", terminator: "")
+                    let ans = readLine()?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+                    return ans == "y" || ans == "yes"
+                }()
+            )
+            print("Uninstalled \(Brand.appName). Removed:")
+            if removed.isEmpty {
+                print("  (nothing to remove)")
             } else {
-                print("Not installed at \(dst.path)")
+                for item in removed {
+                    print("  • \(item)")
+                }
             }
             return 0
         }

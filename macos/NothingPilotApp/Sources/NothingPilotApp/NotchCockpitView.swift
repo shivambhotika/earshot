@@ -743,31 +743,57 @@ public struct NotchCockpitView: View {
             .padding(.bottom, 10)
             .overlay(alignment: .bottom) { Rectangle().fill(p.border).frame(height: 1) }
 
-            // First-run 3-step onboarding card (dismissible)
-            if !store.onboardingDismissed && store.agentSnapshot.sessions.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
+            // Part D1 / C6: "What's new in Earshot 1.0" card for existing 0.x upgraders
+            if store.shouldShowWhatsNew10 {
+                VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text("QUICK START (3 STEPS)")
+                        Text("WHAT'S NEW IN \(Brand.appName.uppercased()) 1.0")
                             .font(NothingType.label(9, weight: .bold))
                             .tracking(0.8)
-                            .foregroundStyle(p.textSecondary)
+                            .foregroundStyle(p.textDisplay)
                         Spacer()
-                        Button("DISMISS") { store.onboardingDismissed = true }
+                        Button("GOT IT") { store.dismissWhatsNew10() }
                             .font(NothingType.label(8, weight: .bold))
                             .foregroundStyle(p.textSecondary)
                             .buttonStyle(.plain)
                     }
+                    Text("Nothing Pilot is now \(Brand.appName). \(Brand.appName) is now signed by Apple — macOS may ask for permissions one more time.")
+                        .font(NothingType.body(11))
+                        .foregroundStyle(p.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1))
+            }
+
+            // Part D1: First-run 3-step onboarding card (under 2 minutes)
+            if !store.onboardingDismissed && store.agentSnapshot.sessions.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("GET STARTED — 3 STEPS")
+                            .font(NothingType.label(9, weight: .bold))
+                            .tracking(0.8)
+                            .foregroundStyle(p.textSecondary)
+                        Spacer()
+                        Button("SKIP") { store.onboardingDismissed = true }
+                            .font(NothingType.label(9, weight: .bold))
+                            .foregroundStyle(p.textSecondary)
+                            .buttonStyle(.plain)
+                    }
+                    Text(store.headphoneCapabilityLine)
+                        .font(NothingType.label(9))
+                        .foregroundStyle(p.textSecondary)
                     HStack(spacing: 6) {
-                        actionPill("1. CONNECT ALL AGENTS", filled: true) {
+                        actionPill("1. CONNECT AGENTS", filled: true) {
                             store.installCLISymlink()
                             store.installAgentHooks(agent: "all")
                         }
-                        actionPill("2. PAIR PHONE", filled: false) {
-                            store.openPairingView()
+                        actionPill("2. TRY IT (echo hello)", filled: false) {
+                            store.sendOnboardingTestApproval()
                         }
-                        actionPill("3. SETTINGS ⚙", filled: false) {
-                            store.refreshAgentHookStatuses()
-                            store.activeScreen = .settings
+                        actionPill("3. PHONE (OPTIONAL)", filled: false) {
+                            store.openPairingView()
                         }
                     }
                     if let msg = store.claudeHookSetupMessage {

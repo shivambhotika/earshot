@@ -104,149 +104,149 @@ public struct HealthCheckItem: Identifiable, Equatable, Sendable {
 @MainActor
 public enum HealthCheckRunner {
     public static func runAll(store: PilotStore) -> [HealthCheckItem] {
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser
         var items: [HealthCheckItem] = []
 
-        // 1. Bluetooth permission
+        // 1. App running
         items.append(HealthCheckItem(
-            id: "bluetooth",
-            title: "Bluetooth",
-            status: store.deviceState.isConnected ? .ok : .off,
-            detail: store.deviceState.isConnected ? (store.deviceState.deviceName ?? "Connected") : "No buds connected",
+            id: "app_running",
+            title: "App running",
+            status: .ok,
+            detail: "\(Brand.appName) \(Brand.version)",
             isBlocking: false,
-            fixLabel: store.deviceState.isConnected ? nil : "OPEN",
-            fixActionID: "prefs:bluetooth"
+            fixLabel: nil,
+            fixActionID: nil
         ))
 
-        // 2. Microphone permission
-        let micStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+        // 2. Server listening
         items.append(HealthCheckItem(
-            id: "mic",
-            title: "Microphone",
-            status: micStatus == .authorized ? .ok : .fix,
-            detail: micStatus == .authorized ? "Allowed" : "Needed for voice commands",
-            isBlocking: false,
-            fixLabel: micStatus == .authorized ? nil : "OPEN",
-            fixActionID: "prefs:mic"
-        ))
-
-        // 3. Speech recognition permission
-        let speechStatus = SFSpeechRecognizer.authorizationStatus()
-        items.append(HealthCheckItem(
-            id: "speech",
-            title: "Speech recognition",
-            status: speechStatus == .authorized ? .ok : .off,
-            detail: speechStatus == .authorized ? "On-device ready" : "Optional for voice steer",
-            isBlocking: false,
-            fixLabel: speechStatus == .authorized ? nil : "OPEN",
-            fixActionID: "prefs:speech"
-        ))
-
-        // 4. Automation (media players)
-        items.append(HealthCheckItem(
-            id: "automation",
-            title: "Media automation",
-            status: store.media.state.jsBlockedBrowser == nil ? .ok : .fix,
-            detail: store.media.state.jsBlockedBrowser.map { "Enable Apple Events JS in \($0)" } ?? "Spotify, Music & browsers",
-            isBlocking: false,
-            fixLabel: store.media.state.jsBlockedBrowser == nil ? nil : "OPEN",
-            fixActionID: "prefs:automation"
-        ))
-
-        // 5. Calendar permission
-        let calAuth = EKEventStore.authorizationStatus(for: .event)
-        let calOK = calAuth == .fullAccess
-        items.append(HealthCheckItem(
-            id: "calendar",
-            title: "Calendar (meetings)",
-            status: calOK ? .ok : .off,
-            detail: calOK ? "Meeting aware ready" : "Optional — off by default",
-            isBlocking: false,
-            fixLabel: calOK ? nil : "OPEN",
-            fixActionID: "prefs:calendar"
-        ))
-
-        // 6. Claude Code hooks
-        let claudeSettingsPath = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/settings.json").path
-        let hooksInstalled = (try? String(contentsOfFile: claudeSettingsPath, encoding: .utf8))?.contains("claude-hook.sh") == true
-        items.append(HealthCheckItem(
-            id: "claude_hooks",
-            title: "Claude Code hooks",
-            status: hooksInstalled ? .ok : .fix,
-            detail: hooksInstalled ? "Installed" : "Not installed yet",
+            id: "server_listening",
+            title: "Server listening",
+            status: store.isBridgeRunning ? .ok : .fix,
+            detail: store.isBridgeRunning ? "Listening on 127.0.0.1:\(store.pairing.port)" : PlainErrorFormatter.format(.portInUse).message,
             isBlocking: true,
-            fixLabel: hooksInstalled ? nil : "INSTALL",
+            fixLabel: store.isBridgeRunning ? nil : "RESTART",
+            fixActionID: "restart:bridge"
+        ))
+
+        // 3. Hooks installed (per agent)
+        let installedAgents = store.installedAgentStatuses.filter { $0.value }.map { $0.key.capitalized }.sorted()
+        items.append(HealthCheckItem(
+            id: "hooks",
+            title: "Hooks installed",
+            status: !installedAgents.isEmpty ? .ok : .fix,
+            detail: installedAgents.isEmpty ? "No agent hooks installed yet" : installedAgents.joined(separator: ", "),
+            isBlocking: true,
+            fixLabel: installedAgents.isEmpty ? "INSTALL" : nil,
             fixActionID: "install:claude"
         ))
 
-        // 7. Other agents (Cursor / Codex / Gemini)
-        let otherCount = store.installedHarnesses.filter { !$0.lowercased().contains("claude") }.count
+        // 4. MCP registered
+        let claudeText = (try? String(contentsOf: home.appendingPathComponent(".claude/settings.json"), encoding: .utf8)) ?? ""
+        let cursorText = (try? String(contentsOf: home.appendingPathComponent(".cursor/mcp.json"), encoding: .utf8)) ?? ""
+        let geminiText = (try? String(contentsOf: home.appendingPathComponent(".gemini/settings.json"), encoding: .utf8)) ?? ""
+        let mcpOK = claudeText.contains("\"\(Brand.mcpServerKey)\"") || cursorText.contains("\"\(Brand.mcpServerKey)\"") || geminiText.contains("\"\(Brand.mcpServerKey)\"") || claudeText.contains("\"nothing-pilot\"")
         items.append(HealthCheckItem(
-            id: "other_agents",
-            title: "Other agents (MCP)",
-            status: otherCount > 0 ? .ok : .off,
-            detail: otherCount > 0 ? "\(otherCount) detected" : "None detected",
+            id: "mcp",
+            title: "MCP registered",
+            status: mcpOK ? .ok : .fix,
+            detail: mcpOK ? "\(Brand.cliName) mcp configured" : "Not registered yet",
             isBlocking: false,
-            fixLabel: nil,
-            fixActionID: nil
+            fixLabel: mcpOK ? nil : "INSTALL",
+            fixActionID: "install:claude"
         ))
 
-        // 8. Bridge port 47321
+        // 5. Headphones connected
+        let hasHeadphones = store.deviceState.isConnected || (store.standardBluetoothAudioName?.isEmpty == false)
         items.append(HealthCheckItem(
-            id: "bridge",
-            title: "Bridge port 47321",
-            status: store.isBridgeRunning ? .ok : .fix,
-            detail: store.isBridgeRunning ? "Listening on 127.0.0.1:47321" : "Port 47321 in use",
-            isBlocking: true,
-            fixLabel: nil,
-            fixActionID: nil
-        ))
-
-        // 9. Buds connected
-        items.append(HealthCheckItem(
-            id: "buds",
-            title: "Nothing / CMF buds",
-            status: store.deviceState.isConnected ? .ok : .off,
-            detail: store.deviceState.isConnected ? (store.deviceState.deviceName ?? "Linked") : "Not connected",
+            id: "headphones",
+            title: "Headphones connected",
+            status: hasHeadphones ? .ok : .off,
+            detail: store.headphoneCapabilityLine,
             isBlocking: false,
-            fixLabel: store.deviceState.isConnected ? nil : "OPEN",
+            fixLabel: hasHeadphones ? nil : "BLUETOOTH",
             fixActionID: "prefs:bluetooth"
         ))
 
-        // 10. Phone paired
-        let phoneOK = store.agentSnapshot.lastPairedDevice != nil || store.hasEverPairedPhone
+        // 6. Phone last seen
+        let phoneOK = !store.pairedDevices.isEmpty || store.agentSnapshot.lastPairedDevice != nil
+        let phoneDetail: String = {
+            if let dev = store.pairedDevices.first {
+                let rel = RelativeDateTimeFormatter().localizedString(for: dev.lastSeenAt, relativeTo: Date())
+                return "\(dev.name) · \(rel)"
+            }
+            if let last = store.agentSnapshot.lastPairedDevice {
+                return "\(last.family) connected"
+            }
+            return "Optional — no phone paired"
+        }()
         items.append(HealthCheckItem(
             id: "phone",
-            title: "Phone companion",
+            title: "Phone last seen",
             status: phoneOK ? .ok : .off,
-            detail: store.agentSnapshot.lastPairedDevice.map { "\($0.family) paired" } ?? (phoneOK ? "Previously paired" : "Not paired yet"),
+            detail: phoneDetail,
             isBlocking: false,
             fixLabel: phoneOK ? nil : "PAIR",
             fixActionID: "open:pairing"
         ))
 
-        // 11. CLI installed
-        let cliPath = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/pilot").path
-        let cliOK = FileManager.default.fileExists(atPath: cliPath)
+        // 7. Notarized signature valid
+        let bundlePath = Bundle.main.bundlePath
+        var notarizedOK = false
+        if bundlePath.hasSuffix(".app") {
+            let sp = Process()
+            sp.executableURL = URL(fileURLWithPath: "/usr/sbin/spctl")
+            sp.arguments = ["--assess", "--type", "execute", bundlePath]
+            sp.standardOutput = Pipe()
+            sp.standardError = Pipe()
+            try? sp.run()
+            sp.waitUntilExit()
+            notarizedOK = (sp.terminationStatus == 0)
+        }
         items.append(HealthCheckItem(
-            id: "cli",
-            title: "Command line tool (pilot)",
-            status: cliOK ? .ok : .off,
-            detail: cliOK ? "~/.local/bin/pilot" : "Not installed",
+            id: "notarized",
+            title: "Notarized signature valid",
+            status: notarizedOK ? .ok : .off,
+            detail: notarizedOK ? "Verified by Apple Gatekeeper" : "Local or beta build",
             isBlocking: false,
-            fixLabel: cliOK ? nil : "INSTALL",
-            fixActionID: "install:cli"
+            fixLabel: nil,
+            fixActionID: nil
         ))
 
-        // 12. Login item
-        let login = LoginItemManager.currentStatus()
+        // 8. Keychain readable
+        let kc = PairingKeychainStore.loadBasePairingKey()
+        let kcOK = (kc.key != nil) || !kc.needsRepair
         items.append(HealthCheckItem(
-            id: "login_item",
-            title: "Open at login",
-            status: login == .enabled ? .ok : (login == .requiresApproval ? .fix : .off),
-            detail: login == .enabled ? "Enabled" : (login == .requiresApproval ? "Needs approval in System Settings" : "Off"),
+            id: "keychain",
+            title: "Keychain readable",
+            status: kcOK ? .ok : .fix,
+            detail: kcOK ? "Pairing secrets stored in macOS Keychain" : "Re-pair your phone to refresh Keychain access",
+            isBlocking: !kcOK,
+            fixLabel: kcOK ? nil : "PAIR",
+            fixActionID: "open:pairing"
+        ))
+
+        // 9. Update channel
+        items.append(HealthCheckItem(
+            id: "update_channel",
+            title: "Update channel",
+            status: .ok,
+            detail: store.updateChannel.capitalized,
             isBlocking: false,
-            fixLabel: login == .requiresApproval ? "OPEN" : nil,
-            fixActionID: "prefs:login"
+            fixLabel: "CHECK",
+            fixActionID: "check:updates"
+        ))
+
+        // 10. Free port
+        items.append(HealthCheckItem(
+            id: "port",
+            title: "Free port (47321)",
+            status: store.isBridgeRunning ? .ok : .fix,
+            detail: store.isBridgeRunning ? "Owned by \(Brand.appName)" : "Port 47321 is busy",
+            isBlocking: !store.isBridgeRunning,
+            fixLabel: store.isBridgeRunning ? nil : "RESTART",
+            fixActionID: "restart:bridge"
         ))
 
         return items

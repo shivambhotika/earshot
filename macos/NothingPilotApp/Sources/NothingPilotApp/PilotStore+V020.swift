@@ -742,4 +742,66 @@ extension PilotStore {
         }
         return list
     }
+
+    // MARK: - Part D: Any Headphones Capability, 1.0 What's New, Test Approval & Uninstall
+
+    public var standardBluetoothAudioName: String? {
+        StandardBluetoothAudioMonitor.currentConnectedHeadphones()?.name
+    }
+
+    public var headphoneCapabilityLine: String {
+        if deviceState.isConnected {
+            return "\(deviceState.deviceName ?? "Nothing Ear") — full controls"
+        }
+        if let btName = standardBluetoothAudioName, !btName.isEmpty {
+            return "\(btName) — approve with Next, deny with Previous, repeat with Play/Pause"
+        }
+        return "No headphones connected — use the notch or your phone"
+    }
+
+    public var shouldShowWhatsNew10: Bool {
+        let dismissed = UserDefaults.standard.bool(forKey: "np_whats_new_1_0_dismissed")
+        if dismissed { return false }
+        let prev = UserDefaults.standard.string(forKey: "np_last_seen_version") ?? ""
+        return prev.hasPrefix("0.") || FileManager.default.fileExists(atPath: PilotSecretStore.appSupportDir.appendingPathComponent("pairing.json").path)
+    }
+
+    public func dismissWhatsNew10() {
+        UserDefaults.standard.set(true, forKey: "np_whats_new_1_0_dismissed")
+        UserDefaults.standard.set(Brand.version, forKey: "np_last_seen_version")
+    }
+
+    /// Part D1 step 2: Enqueues a Safe test approval ("Earshot wants to run: echo hello").
+    public func sendOnboardingTestApproval() {
+        _ = agentServer.enqueueApproval(
+            sessionID: "earshot-onboarding",
+            agentName: Brand.appName,
+            repoName: "Quick Start",
+            toolName: "Bash",
+            command: "echo hello"
+        )
+        statusMessage = "[TEST APPROVAL SENT]"
+    }
+
+    /// Part D5.2: Clean uninstall triggered from Settings -> Advanced -> Uninstall Earshot…
+    public func uninstallEarshotFromApp(deleteData: Bool) {
+        let cliPath = Bundle.main.resourceURL?.appendingPathComponent("bin/\(Brand.cliName)").path
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/\(Brand.cliName)").path
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: cliPath)
+        p.arguments = ["uninstall", deleteData ? "--delete-data" : "--keep-data"]
+        let outPipe = Pipe()
+        p.standardOutput = outPipe
+        p.standardError = outPipe
+        do {
+            try p.run()
+            p.waitUntilExit()
+            let output = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            statusMessage = output.isEmpty ? "[UNINSTALLED]" : "[UNINSTALLED — YOU CAN NOW TRASH EARSHOT.APP]"
+            refreshAgentHookStatuses()
+            refreshHealthChecks()
+        } catch {
+            statusMessage = "[RUN `\(Brand.cliName) uninstall` IN TERMINAL]"
+        }
+    }
 }
