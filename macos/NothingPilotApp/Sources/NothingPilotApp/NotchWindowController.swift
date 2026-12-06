@@ -50,6 +50,7 @@ public final class NotchWindowController {
     private let geometry: NotchGeometry
     private var outsideClickMonitor: Any?
     private var localKeyMonitor: Any?
+    private var lastExpandedAt: Date = .distantPast
 
     private var collapsedSize: NSSize {
         if geometry.hasHardwareNotch {
@@ -164,6 +165,7 @@ public final class NotchWindowController {
         }
         updateScreenCaptureProtection()
         if expanded {
+            lastExpandedAt = Date()
             positionPanel(size: expandedSize, animated: false)
             installOutsideClickMonitor()
             installLocalKeyMonitor()
@@ -262,6 +264,25 @@ public final class NotchWindowController {
         outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self, self.store.isExpanded else { return }
+                // Grace period so clicking the menu bar item or launching never immediately closes the notch
+                if Date().timeIntervalSince(self.lastExpandedAt) < 0.65 {
+                    return
+                }
+                // Never auto-collapse while pairing QR or settings are open inside the notch
+                if self.store.activeScreen == .pairing || self.store.activeScreen == .settings {
+                    return
+                }
+                // Never auto-collapse when the user is clicking a macOS system permission dialog
+                let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+                let systemPermissionAgents: Set<String> = [
+                    "com.apple.UserNotificationCenter",
+                    "com.apple.CoreServicesUIAgent",
+                    "com.apple.SecurityAgent",
+                    "com.apple.universalaccessAuthWarn",
+                ]
+                if systemPermissionAgents.contains(frontBundle) {
+                    return
+                }
                 let mouseLoc = NSEvent.mouseLocation
                 if !self.panel.frame.contains(mouseLoc) {
                     self.setExpanded(false)

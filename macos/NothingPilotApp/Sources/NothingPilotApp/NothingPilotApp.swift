@@ -9,6 +9,10 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate, NSMenuDele
     private var snoozeMenuItem: NSMenuItem?
     private var store: PilotStore?
     private var notchController: NotchWindowController?
+    private var welcomeController: WelcomeSetupWindowController?
+    private var settingsController: SettingsWindowController?
+
+    private static let reopenNotification = NSNotification.Name("com.earshot.app.reopen")
 
     static func main() {
         let app = NSApplication.shared
@@ -19,12 +23,13 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate, NSMenuDele
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Single-instance guard: prevent duplicate menu bar icons & port 47321 / RFCOMM conflicts
+        // Single-instance guard: signal the running instance to surface Setup or Notch before exiting
         let myPID = ProcessInfo.processInfo.processIdentifier
         let bundleID = Bundle.main.bundleIdentifier ?? "com.nothingpilot.app"
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
             .filter { $0.processIdentifier != myPID }
         if !others.isEmpty {
+            DistributedNotificationCenter.default().post(name: Self.reopenNotification, object: nil)
             others.first?.activate()
             NSApp.terminate(nil)
             return
@@ -38,8 +43,52 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate, NSMenuDele
         self.notchController = notch
         notch.show()
 
+        let settings = SettingsWindowController(store: store)
+        self.settingsController = settings
+
+        let welcome = WelcomeSetupWindowController(
+            store: store,
+            onRequestNotchExpand: { [weak notch] in
+                notch?.setExpanded(true)
+            },
+            onOpenSettings: { [weak settings] in
+                settings?.show()
+            }
+        )
+        self.welcomeController = welcome
+
+        DistributedNotificationCenter.default().addObserver(
+            forName: Self.reopenNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleReopenRequest()
+            }
+        }
+
         setupMenuBar()
         setupKeyboardShortcuts()
+
+        // First launch: immediately open the centered Welcome & Setup window so the user isn't left guessing
+        if !store.onboardingDismissed {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak welcome] in
+                welcome?.show()
+            }
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        handleReopenRequest()
+        return true
+    }
+
+    private func handleReopenRequest() {
+        if store?.onboardingDismissed == false {
+            welcomeController?.show()
+        } else {
+            notchController?.setExpanded(true)
+        }
     }
 
     private func setupMenuBar() {
@@ -58,11 +107,21 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate, NSMenuDele
 
         let menu = NSMenu()
         menu.delegate = self
-        let showItem = NSMenuItem(title: "Show cockpit", action: #selector(toggleCockpit), keyEquivalent: " ")
+
+        let showItem = NSMenuItem(title: "Open \(Brand.appName) Notch", action: #selector(toggleCockpit), keyEquivalent: " ")
         showItem.keyEquivalentModifierMask = [.option, .shift]
         menu.addItem(showItem)
 
-        let muteItem = NSMenuItem(title: "Mute voice", action: #selector(toggleMute), keyEquivalent: "m")
+        menu.addItem(NSMenuItem(title: "Setup & Connected Tools…", action: #selector(openWelcomeSetup), keyEquivalent: ""))
+        menu.addItem(NSMenuItem(title: "Pair Phone (QR)…", action: #selector(pairPhone), keyEquivalent: ""))
+
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
+        settingsItem.keyEquivalentModifierMask = [.command]
+        menu.addItem(settingsItem)
+
+        menu.addItem(NSMenuItem.separator())
+
+        let muteItem = NSMenuItem(title: "Mute Voice", action: #selector(toggleMute), keyEquivalent: "m")
         muteItem.keyEquivalentModifierMask = [.command]
         menu.addItem(muteItem)
 
@@ -70,23 +129,21 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate, NSMenuDele
         self.snoozeMenuItem = snoozeItem
         menu.addItem(snoozeItem)
 
-        let noiseItem = NSMenuItem(title: "Change noise control", action: #selector(cycleNoise), keyEquivalent: "a")
-        noiseItem.keyEquivalentModifierMask = [.option, .shift]
-        menu.addItem(noiseItem)
-
-        let voiceItem = NSMenuItem(title: "Talk to Pilot", action: #selector(toggleVoice), keyEquivalent: "v")
+        let voiceItem = NSMenuItem(title: "Push to Steer (Voice)", action: #selector(toggleVoice), keyEquivalent: "v")
         voiceItem.keyEquivalentModifierMask = [.option, .shift]
         menu.addItem(voiceItem)
 
-        menu.addItem(NSMenuItem(title: "Pair phone…", action: #selector(pairPhone), keyEquivalent: ""))
+        let noiseItem = NSMenuItem(title: "Change Noise Control", action: #selector(cycleNoise), keyEquivalent: "a")
+        noiseItem.keyEquivalentModifierMask = [.option, .shift]
+        menu.addItem(noiseItem)
 
         menu.addItem(NSMenuItem.separator())
-        let reconnectItem = NSMenuItem(title: "Reconnect buds", action: #selector(reconnectEarbuds), keyEquivalent: "r")
+        let reconnectItem = NSMenuItem(title: "Reconnect Earbuds", action: #selector(reconnectEarbuds), keyEquivalent: "r")
         reconnectItem.keyEquivalentModifierMask = [.command]
         menu.addItem(reconnectItem)
 
         menu.addItem(NSMenuItem.separator())
-        menu.addItem(NSMenuItem(title: "Quit Nothing Pilot", action: #selector(quitApp), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: "Quit \(Brand.appName)", action: #selector(quitApp), keyEquivalent: "q"))
 
         for menuItem in menu.items {
             menuItem.target = self
@@ -137,6 +194,14 @@ final class NothingPilotApplication: NSObject, NSApplicationDelegate, NSMenuDele
 
     @objc private func toggleCockpit() {
         notchController?.toggleExpanded()
+    }
+
+    @objc private func openWelcomeSetup() {
+        welcomeController?.show()
+    }
+
+    @objc private func openSettingsWindow() {
+        settingsController?.show()
     }
 
     @objc private func pairPhone() {
