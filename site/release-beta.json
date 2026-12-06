@@ -1,26 +1,21 @@
 {
   "schema": 2,
   "channel": "beta",
-  "publishedAt": "2026-12-06T09:25:29Z",
+  "publishedAt": "2026-12-06T09:32:06Z",
   "version": "1.0.0",
   "date": "2026-12-06",
   "public": true,
   "minMacOS": "14.0",
-  "notarized": false,
-  "teamId": "24Z2B23848",
-  "signingTransition": "developer-id",
-  "macDmgUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v1.0.0/Earshot-1.0.0.dmg",
-  "macDmgSha256": "7cc967d6ca66a67e2af2071d8d3da35d2a4c41b3844e61ea82661759ed8b7969",
-  "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v1.0.0/Earshot-1.0.0-macos.zip",
-  "sha256": "0a27204926f2c5845b80363efb888799f28f637dc97b254ed78f84258c0959b2",
+  "macCertSha256": "4da8c01d8f0eb78a4248c09bf732f9a8a3813d6a4c45b4ad980cf5350951070b",
+  "macZipUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v1.0.0/Earshot-1.0.0.zip",
+  "sha256": "5886f23270ccc7a8454fbe3642e5c0e5457bb9d2b33c559810b728368d5c0cdc",
   "sizeMB": 3.1,
   "apkUrl": "https://github.com/shivambhotika/nothing-pilot/releases/download/v1.0.0/NothingPilot-1.0.0.apk",
   "apk": {
     "versionName": "1.0.0",
     "versionCode": 9,
-    "sha256": "c7b21c9ae4351a4db55298c2fe9acfbe52e9cb280b812a808b6e64012b3a5895"
+    "sha256": "7ffc65a66bea89af7077df7823df2a50b97c161dc42679d5795baa45c08110a5"
   },
-  "homebrewTap": false,
   "notes": [
     "Nothing Pilot is now Earshot — walk away from your desk while your AI agents keep working.",
     "One-time 2-minute pairing QR with X25519 ephemeral claim, Mac Keychain secret storage, and screen-capture hiding.",
