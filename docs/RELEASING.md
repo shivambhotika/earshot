@@ -1,68 +1,64 @@
-# Releasing Nothing Pilot
+# Releasing Earshot
 
-## 1. One-Time Signing Setup & Offline Backups
+Earshot ships signed and Apple-notarized macOS `.dmg` + updater `.zip` builds, signed Android APKs, and Ed25519-signed OTA manifests (`/release.json` for stable, `/release-beta.json` for beta).
 
-### Mac Code Signing Identity (Required)
-Ad-hoc signatures (`codesign --sign -`) produce a different CDHash on every build, which makes macOS re-prompt for Bluetooth, Microphone, Speech Recognition, and Automation permissions after each update.
+---
 
-`scripts/release.sh` refuses to package without `NP_SIGN_IDENTITY` (pass `--allow-adhoc` for local test builds only).
+## 1. One-time Apple Developer setup (User Checklist)
 
-To create a reusable self-signed certificate without a paid Apple Developer account:
-1. Open **Keychain Access** on your Mac.
-2. Choose **Keychain Access → Certificate Assistant → Create a Certificate…**
-3. Set **Name:** `Nothing Pilot Local Signer`, **Identity Type:** Self Signed Root, **Certificate Type:** **Code Signing**.
-4. Click **Create**, then **Done**, and back up the certificate/private key (`.p12`) offline.
+Before promoting **1.0.0** to **stable**, complete these steps once on your release Mac:
 
-### Android Release Keystore (Pinned in `scripts/release-pins.txt`)
-Android refuses in-place updates if the signing certificate changes. `scripts/release.sh` verifies the built APK's SHA-256 certificate digest against `scripts/release-pins.txt` and aborts on mismatch.
-
-- **v0.1.0 Keystore:** `~/Library/Application Support/NothingPilot/release-keystore.jks`
-- **Pinned SHA-256:** `4dde1a14732c3905569673be49b5b44be5578cf5321cc25a5ce3eb8909bc275e`
-- **Action:** Back up `release-keystore.jks` and its password offline in a password manager.
-
-### Ed25519 Manifest Signing Key (In-App Updater)
-Starting in v0.2.0, the Mac app verifies `site/release.json` against `site/release.json.sig` using an embedded Ed25519 public key (`macos/NothingPilotApp/Resources/release-pubkey.txt`).
-
-Initialize once before packaging:
-```bash
-./scripts/release-key.sh --init
-```
-This writes `~/.config/nothing-pilot/release-ed25519.key` (`0600`) and updates `macos/NothingPilotApp/Resources/release-pubkey.txt`. **Back up `release-ed25519.key` offline** and never commit it to git.
-
-## 2. Build & Package a Release
-
-```bash
-export NP_SIGN_IDENTITY="Nothing Pilot Local Signer"
-export NP_KEYSTORE="$HOME/Library/Application Support/NothingPilot/release-keystore.jks"
-export NP_KEYSTORE_PASS="<your-keystore-password>"
-
-./scripts/release.sh 0.2.0
-```
-
-`scripts/release.sh` will:
-1. Build and sign `NothingPilot-<version>.apk` and verify its cert matches `scripts/release-pins.txt`.
-2. Build `Nothing Pilot.app` (with `pilot` CLI and `release-pubkey.txt`) and sign it with `NP_SIGN_IDENTITY`.
-3. Zip `NothingPilot-<version>-macos.zip` with `ditto` and write `.sha256`.
-4. Write schema-2 `site/release.json` and sign `site/release.json.sig`.
-5. Regenerate `site/changelog.html` and `site/assets/devices.json` if needed, and print the `gh release create` command without running it.
-
-## 3. Exact 5-Step Publish Order (Never Point Site at Missing Assets!)
-
-1. **Create the GitHub Release first** (uploads zip, `.sha256`, and APK so download URLs return 200):
+1. **Join the Apple Developer Program** (\$99/year) at https://developer.apple.com/programs/.
+2. **Create a Developer ID Application certificate** in Apple Developer → Certificates, Identifiers & Profiles → Certificates → `+` → **Developer ID Application**, download it, and double-click to import it into your login Keychain.
+   - Verify with:
+     ```bash
+     security find-identity -v -p codesigning
+     ```
+     You should see `"Developer ID Application: Your Name (TEAMID)"`.
+3. **Store notarization credentials** (App Store Connect API key or Apple ID app-specific password) in your login Keychain under the profile name `earshot-notary` (never committed):
    ```bash
-   gh release create v0.2.0 \
-     "dist/release-0.2.0/NothingPilot-0.2.0-macos.zip" \
-     "dist/release-0.2.0/NothingPilot-0.2.0-macos.zip.sha256" \
-     "dist/release-0.2.0/NothingPilot-0.2.0.apk" \
-     --title "Nothing Pilot v0.2.0" \
-     --notes-file CHANGELOG.md
+   xcrun notarytool store-credentials earshot-notary \
+     --apple-id "you@example.com" \
+     --team-id "YOUR_TEAM_ID" \
+     --password "xxxx-xxxx-xxxx-xxxx"
    ```
-2. **Update the Homebrew tap** (`shivambhotika/homebrew-tap` → `Casks/nothing-pilot.rb` with the new `version` and `sha256`) and push.
-3. **Commit `site/release.json` and `site/release.json.sig`** on `main` and push.
-4. **Deploy `site/` to Vercel** (`vercel --prod` from `site/`).
-5. **Verify live endpoints:**
+   Verify with:
    ```bash
-   curl -fsSL https://nothing-pilot.vercel.app/release.json
-   curl -fsSL https://nothing-pilot.vercel.app/release.json.sig
-   curl -fsSL https://nothing-pilot.vercel.app/install | head -5
+   xcrun notarytool history --keychain-profile earshot-notary
    ```
+
+---
+
+## 2. Packaging & publishing
+
+### Beta channel (safe for testing, including `--allow-adhoc` before Developer ID)
+
+```bash
+./scripts/publish.sh 1.0.0 --beta
+# Or without Developer ID yet:
+./scripts/publish.sh 1.0.0 --beta --allow-adhoc --no-site-deploy
+```
+
+- Builds `Earshot-1.0.0.dmg`, `Earshot-1.0.0-macos.zip`, and `NothingPilot-1.0.0.apk`.
+- Signs individually inside-out with Hardened Runtime + `Earshot.entitlements` (never `--deep`).
+- Publishes a GitHub **prerelease** and updates `site/release-beta.json` + `.sig`.
+- **Never** touches `site/release.json` or Homebrew.
+
+### Stable channel (requires Developer ID + Apple notarization + 24h beta bake)
+
+```bash
+export NP_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+./scripts/publish.sh 1.0.0
+```
+
+- `scripts/release.sh` signs inside-out, notarizes & staples both `Earshot-1.0.0.dmg` and `Earshot.app`, and verifies with `spctl --assess --type execute`.
+- `scripts/publish.sh` **refuses** to promote any unnotarized or ad-hoc build to stable, and enforces the 24-hour beta bake gate (overridable only with `--hotfix "<reason>"`).
+- Updates `site/release.json` + `.sig`, updates the Homebrew cask, and deploys `site/` to Vercel.
+
+---
+
+## 3. Domain & update continuity (12-month rule)
+
+- **Keep `nothing-pilot.vercel.app` alive for at least 12 months** after launching any new domain (e.g. `earshot.app`), serving `/release.json` and `/release.json.sig` so 0.x installs can seamlessly upgrade to Earshot 1.0.0.
+- The updater checks `Brand.updateBaseURLs` (new domain first, `nothing-pilot.vercel.app` fallback), verifies the Ed25519 manifest signature, verifies SHA-256, and verifies signing Team ID continuity (allowing the one-time `"signingTransition": "developer-id"` transition when signed by the Ed25519 key).
+- **Never commit** `.keys/`, `~/.config/nothing-pilot/`, or any `.p12`, `.jks`, `.pass`, or `.key` file.

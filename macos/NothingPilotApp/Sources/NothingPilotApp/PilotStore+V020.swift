@@ -328,6 +328,21 @@ extension PilotStore {
                     return
                 }
 
+                // Part C.3: Verify new bundle Team ID continuity (allows one-time developer-id transition from signed manifest)
+                let currentTeam = Self.extractTeamID(appPath: currentAppPath)
+                let newTeam = Self.extractTeamID(appPath: newAppURL.path)
+                do {
+                    try AppUpdateVerifier.verifyTeamIDContinuity(
+                        currentTeamID: currentTeam,
+                        newTeamID: newTeam,
+                        expectedManifestTeamID: upd.teamId,
+                        signingTransition: upd.signingTransition
+                    )
+                } catch {
+                    await MainActor.run { self?.updateStatusMessage = "[SIGNING TEAM ID MISMATCH — ABORTED]" }
+                    return
+                }
+
                 let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
                 let rollbackDir = appSupport.appendingPathComponent("NothingPilot/rollback").path
                 let script = AppUpdateVerifier.installHelperScript(
@@ -359,6 +374,25 @@ extension PilotStore {
                 }
             }
         }
+    }
+
+    nonisolated private static func extractTeamID(appPath: String) -> String? {
+        let p = Process()
+        let err = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        p.arguments = ["-dv", "--verbose=4", appPath]
+        p.standardError = err
+        p.standardOutput = Pipe()
+        do {
+            try p.run()
+            p.waitUntilExit()
+            let text = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            for line in text.split(separator: "\n") where line.hasPrefix("TeamIdentifier=") {
+                let val = line.replacingOccurrences(of: "TeamIdentifier=", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+                return (val.isEmpty || val == "not set") ? nil : val
+            }
+        } catch {}
+        return nil
     }
 
     public func checkForUpdates(silent: Bool = false) {
