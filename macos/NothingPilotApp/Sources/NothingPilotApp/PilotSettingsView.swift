@@ -2,18 +2,22 @@ import SwiftUI
 import AgentBridge
 import AudioEngine
 
-/// Nothing Design System v3.0 Settings view split into 4 focused tabs: Tools, Audio, Network, Health.
+/// Compact, human-friendly Settings built on Nothing Design System v3.0.
+/// Progressive disclosure keeps common controls effortless while preserving every power feature.
 public struct PilotSettingsView: View {
     public enum SectionTab: String, CaseIterable {
         case tools = "TOOLS"
         case audio = "AUDIO"
-        case network = "NETWORK"
+        case network = "PHONE"
         case health = "HEALTH"
     }
 
     @Bindable var store: PilotStore
     let p: NothingPalette
     @State private var selectedSection: SectionTab = .tools
+    @State private var showAllTools = false
+    @State private var showAdvancedAudio = false
+    @State private var showAdvancedNetwork = false
     @State private var confirmingUninstall = false
     @State private var expandedHarnessID: String? = nil
     @State private var addingRuleForHarnessID: String? = nil
@@ -43,37 +47,32 @@ public struct PilotSettingsView: View {
                 }
                 Spacer()
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 8)
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
             .overlay(Rectangle().fill(p.border).frame(height: 1), alignment: .bottom)
 
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 18) {
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 22) {
                     switch selectedSection {
                     case .tools:
-                        agentsBasicCard
-                        alertsBasicCard
-                        updatesCard
+                        toolsSection
+                        generalSection
                     case .audio:
-                        earbudsBasicCard
-                        audioAndHardwareAdvancedCard
+                        audioSection
                     case .network:
-                        phoneBasicCard
-                        networkAndTailscaleAdvancedCard
-                        shortcutsAndPushAdvancedCard
+                        phoneAndNetworkSection
                     case .health:
-                        healthChecksCard
-                        mcpAndUninstallAdvancedCard
-                        aboutCard
+                        healthSection
+                        updatesAndAboutSection
                     }
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 20)
                 .padding(.vertical, 16)
             }
         }
     }
 
-    // MARK: - Basic Settings: Universal Per-Harness Control Deck
+    // MARK: - Section 1: Tools & General
 
     private static let harnessCatalog: [(policyID: String, cliKey: String?, label: String)] = [
         ("claude-code", "claude", "Claude Code"),
@@ -88,144 +87,158 @@ public struct PilotSettingsView: View {
         ("mcp-proxy", nil, "MCP Proxy"),
     ]
 
-    private var agentsBasicCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private var toolsSection: some View {
+        let connectedEntries = Self.harnessCatalog.filter { entry in
+            guard let cliKey = entry.cliKey else { return false }
+            return store.installedAgentStatuses[cliKey] == true
+        }
+        let visibleEntries = (showAllTools || connectedEntries.isEmpty) ? Self.harnessCatalog : connectedEntries
+        let hiddenCount = Self.harnessCatalog.count - visibleEntries.count
+
+        return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("CONNECTED TOOLS & RULES")
-                    .font(NothingType.label(10, weight: .bold))
-                    .tracking(1.1)
-                    .foregroundStyle(p.textSecondary)
+                sectionHeader("CONNECTED TOOLS")
                 Spacer()
                 Button("CONNECT ALL") {
                     store.installCLISymlink()
                     store.installAgentHooks(agent: "all")
+                    store.refreshAgentHookStatuses()
                 }
                 .font(NothingType.label(9, weight: .bold))
-                .tracking(0.9)
+                .tracking(0.8)
                 .foregroundStyle(p.black)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 10)
                 .padding(.vertical, 4)
                 .background(Capsule().fill(p.textDisplay))
                 .buttonStyle(.plain)
             }
 
-            VStack(spacing: 6) {
-                ForEach(Self.harnessCatalog, id: \.policyID) { entry in
-                    harnessPolicyRow(entry: entry)
+            VStack(spacing: 0) {
+                Rectangle().fill(p.border).frame(height: 1)
+                ForEach(visibleEntries, id: \.policyID) { entry in
+                    harnessRow(entry: entry)
+                    Rectangle().fill(p.border).frame(height: 1)
                 }
             }
 
-            HStack(spacing: 8) {
-                Button("INSTALL CLI (~/.local/bin/\(Brand.cliName))") {
-                    store.installCLISymlink()
+            if hiddenCount > 0 {
+                Button("Show \(hiddenCount) more tools & MCP proxy") {
+                    showAllTools = true
                 }
-                .font(NothingType.label(8, weight: .bold))
-                .foregroundStyle(p.textDisplay)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                .font(NothingType.body(12))
+                .foregroundStyle(p.interactive)
+                .buttonStyle(.plain)
+            } else if showAllTools && !connectedEntries.isEmpty {
+                Button("Show connected only") {
+                    showAllTools = false
+                }
+                .font(NothingType.body(12))
+                .foregroundStyle(p.textSecondary)
                 .buttonStyle(.plain)
             }
 
             if let msg = store.claudeHookSetupMessage ?? store.cliInstallMessage {
                 Text(msg)
-                    .font(NothingType.label(8))
+                    .font(NothingType.label(9))
                     .foregroundStyle(p.textSecondary)
                     .lineLimit(2)
             }
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
         .onAppear { store.refreshAgentHookStatuses() }
     }
 
-    private func harnessPolicyRow(entry: (policyID: String, cliKey: String?, label: String)) -> some View {
+    private func harnessRow(entry: (policyID: String, cliKey: String?, label: String)) -> some View {
         let pol = store.harnessPolicies.first(where: { $0.harnessID == entry.policyID })
             ?? HarnessPolicy(harnessID: entry.policyID, displayName: entry.label)
         let isConnected = entry.cliKey.map { store.installedAgentStatuses[$0] == true } ?? true
         let isExpanded = expandedHarnessID == entry.policyID
 
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                if let cliKey = entry.cliKey {
-                    Button {
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    if let cliKey = entry.cliKey {
+                        store.installCLISymlink()
                         store.installAgentHooks(agent: cliKey)
-                    } label: {
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(isConnected ? p.success : p.textDisabled)
-                                .frame(width: 6, height: 6)
-                            Text(entry.label)
-                                .font(NothingType.body(11, weight: .medium))
-                                .foregroundStyle(p.textPrimary)
-                        }
+                        store.refreshAgentHookStatuses()
                     }
-                    .buttonStyle(.plain)
-                } else {
-                    HStack(spacing: 4) {
-                        Circle().fill(p.interactive).frame(width: 6, height: 6)
+                } label: {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(isConnected ? p.success : p.textDisabled)
+                            .frame(width: 6, height: 6)
                         Text(entry.label)
-                            .font(NothingType.body(11, weight: .medium))
+                            .font(NothingType.body(12, weight: .medium))
                             .foregroundStyle(p.textPrimary)
                     }
                 }
+                .buttonStyle(.plain)
 
                 if !pol.rules.isEmpty {
-                    Text("\(pol.rules.count)R")
+                    Text("\(pol.rules.count)")
                         .font(NothingType.label(8, weight: .bold))
-                        .foregroundStyle(p.interactive)
+                        .foregroundStyle(p.textSecondary)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
-                        .overlay(Capsule().stroke(p.interactive.opacity(0.5), lineWidth: 1))
+                        .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                 }
 
                 Spacer()
 
-                // Compact 3-state mode switcher: GATE | WATCH | OFF
-                HStack(spacing: 2) {
-                    ForEach(HarnessMode.allCases, id: \.self) { mode in
-                        Button(mode.label) {
-                            store.setHarnessMode(entry.policyID, mode: mode)
+                if isConnected {
+                    HStack(spacing: 2) {
+                        ForEach(HarnessMode.allCases, id: \.self) { mode in
+                            Button(mode.label) {
+                                store.setHarnessMode(entry.policyID, mode: mode)
+                            }
+                            .font(NothingType.label(8, weight: .bold))
+                            .foregroundStyle(pol.mode == mode ? p.black : p.textSecondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(pol.mode == mode ? p.textDisplay : Color.clear))
+                            .buttonStyle(.plain)
                         }
-                        .font(NothingType.label(7, weight: .bold))
-                        .foregroundStyle(pol.mode == mode ? p.black : p.textSecondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(pol.mode == mode ? p.textDisplay : Color.clear))
-                        .buttonStyle(.plain)
                     }
-                }
-                .padding(2)
-                .background(Capsule().fill(p.black))
-                .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                    .padding(2)
+                    .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
 
-                Button(isExpanded ? "RULES ▴" : "RULES ▾") {
-                    expandedHarnessID = isExpanded ? nil : entry.policyID
+                    Button(isExpanded ? "Hide" : "Rules") {
+                        expandedHarnessID = isExpanded ? nil : entry.policyID
+                    }
+                    .font(NothingType.body(11))
+                    .foregroundStyle(isExpanded ? p.textDisplay : p.textSecondary)
+                    .buttonStyle(.plain)
+                } else if let cliKey = entry.cliKey {
+                    Button("CONNECT") {
+                        store.installCLISymlink()
+                        store.installAgentHooks(agent: cliKey)
+                        store.refreshAgentHookStatuses()
+                    }
+                    .font(NothingType.label(8, weight: .bold))
+                    .foregroundStyle(p.textDisplay)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3)
+                    .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                    .buttonStyle(.plain)
                 }
-                .font(NothingType.label(8, weight: .bold))
-                .foregroundStyle(isExpanded ? p.textDisplay : p.textSecondary)
-                .buttonStyle(.plain)
             }
 
             if isExpanded {
-                VStack(alignment: .leading, spacing: 6) {
-                    // Preset pills
-                    HStack(spacing: 4) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
                         ForEach([HarnessPreset.strict, .balanced, .handsFreeSafe], id: \.self) { preset in
                             Button(preset.label) {
                                 store.setHarnessPreset(entry.policyID, preset: preset)
                             }
-                            .font(NothingType.label(7, weight: .bold))
+                            .font(NothingType.label(8, weight: .bold))
                             .foregroundStyle(pol.preset == preset ? p.black : p.textSecondary)
-                            .padding(.horizontal, 7)
+                            .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(Capsule().fill(pol.preset == preset ? p.textDisplay : Color.clear))
                             .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                             .buttonStyle(.plain)
                         }
                         Spacer()
-                        Button(addingRuleForHarnessID == entry.policyID ? "CANCEL" : "+ RULE") {
+                        Button(addingRuleForHarnessID == entry.policyID ? "Cancel" : "+ Add rule") {
                             if addingRuleForHarnessID == entry.policyID {
                                 addingRuleForHarnessID = nil
                             } else {
@@ -235,39 +248,38 @@ public struct PilotSettingsView: View {
                                 addingRuleForHarnessID = entry.policyID
                             }
                         }
-                        .font(NothingType.label(8, weight: .bold))
+                        .font(NothingType.body(11))
                         .foregroundStyle(p.interactive)
                         .buttonStyle(.plain)
                     }
 
                     Text(pol.preset.summary)
-                        .font(NothingType.label(8))
+                        .font(NothingType.body(11))
                         .foregroundStyle(p.textSecondary)
 
-                    // Inline + Add Rule composer
                     if addingRuleForHarnessID == entry.policyID {
-                        VStack(alignment: .leading, spacing: 5) {
+                        VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 6) {
-                                TextField("Tool (Bash, Edit|Write, mcp:* )", text: $draftToolPattern)
+                                TextField("Tool (Bash, Edit, mcp:*)", text: $draftToolPattern)
                                     .textFieldStyle(.roundedBorder)
-                                    .font(NothingType.label(9))
-                                TextField("Match/Path (pytest, infra/**)", text: $draftMatchPattern)
+                                    .font(NothingType.body(11))
+                                TextField("Match (pytest, infra/**)", text: $draftMatchPattern)
                                     .textFieldStyle(.roundedBorder)
-                                    .font(NothingType.label(9))
+                                    .font(NothingType.body(11))
                             }
                             HStack(spacing: 4) {
                                 ForEach([
-                                    ("auto_allow", "AUTO-ALLOW SAFE"),
-                                    ("elevated", "RAISE ELEVATED"),
-                                    ("critical", "RAISE CRITICAL"),
+                                    ("auto_allow", "AUTO-ALLOW"),
+                                    ("elevated", "ELEVATED"),
+                                    ("critical", "CRITICAL"),
                                     ("deny", "DENY")
                                 ], id: \.0) { key, title in
                                     Button(title) { draftActionChoice = key }
-                                        .font(NothingType.label(7, weight: .bold))
-                                        .foregroundStyle(draftActionChoice == key ? Color.white : p.textSecondary)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Capsule().fill(draftActionChoice == key ? (key == "deny" || key == "critical" ? p.accent : p.interactive) : Color.clear))
+                                        .font(NothingType.label(8, weight: .bold))
+                                        .foregroundStyle(draftActionChoice == key ? (key == "deny" || key == "critical" ? Color.white : p.black) : p.textSecondary)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 3)
+                                        .background(Capsule().fill(draftActionChoice == key ? (key == "deny" || key == "critical" ? p.accent : p.textDisplay) : Color.clear))
                                         .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                                         .buttonStyle(.plain)
                                 }
@@ -289,532 +301,427 @@ public struct PilotSettingsView: View {
                                     addingRuleForHarnessID = nil
                                 }
                                 .font(NothingType.label(8, weight: .bold))
-                                .foregroundStyle(Color.white)
-                                .padding(.horizontal, 8)
+                                .foregroundStyle(p.black)
+                                .padding(.horizontal, 10)
                                 .padding(.vertical, 3)
-                                .background(Capsule().fill(p.success))
+                                .background(Capsule().fill(p.textDisplay))
                                 .buttonStyle(.plain)
                             }
                         }
-                        .padding(6)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(p.black))
+                        .padding(8)
+                        .background(p.surface)
+                        .overlay(Rectangle().stroke(p.borderVisible, lineWidth: 1))
                     }
 
-                    // Existing custom rules
                     ForEach(pol.rules) { rule in
-                        HStack(spacing: 6) {
+                        HStack(spacing: 8) {
                             Text(rule.overrideTier?.displayBadge ?? rule.action.label)
-                                .font(NothingType.label(7, weight: .bold))
+                                .font(NothingType.label(8, weight: .bold))
                                 .foregroundStyle(rule.action == .deny || rule.overrideTier == .critical ? p.accent : (rule.action == .autoAllow ? p.success : p.textDisplay))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                             Text(rule.label)
-                                .font(NothingType.label(8))
+                                .font(NothingType.body(11))
                                 .foregroundStyle(p.textPrimary)
                                 .lineLimit(1)
                             Spacer()
                             Button("×") {
                                 store.removeHarnessRule(harnessID: entry.policyID, ruleID: rule.id)
                             }
-                            .font(NothingType.label(10, weight: .bold))
+                            .font(NothingType.body(13))
                             .foregroundStyle(p.textSecondary)
                             .buttonStyle(.plain)
                         }
                     }
 
-                    Text("Safety floor active: Elevated & Critical actions always require your screen.")
-                        .font(NothingType.label(7))
+                    Text("Elevated & Critical actions always require your Mac screen.")
+                        .font(NothingType.body(11))
                         .foregroundStyle(p.textDisabled)
                 }
-                .padding(8)
-                .background(RoundedRectangle(cornerRadius: 6).fill(p.black.opacity(0.6)))
+                .padding(.leading, 14)
+                .padding(.bottom, 6)
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 6).fill(p.black.opacity(0.35)))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(p.border, lineWidth: 1))
+        .padding(.vertical, 9)
     }
 
-    private var earbudsBasicCard: some View {
+    private var generalSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader("GENERAL")
+            VStack(spacing: 0) {
+                Rectangle().fill(p.border).frame(height: 1)
+                HStack {
+                    Text("Appearance")
+                        .font(NothingType.body(12))
+                        .foregroundStyle(p.textPrimary)
+                    Spacer()
+                    ForEach(AppAppearanceMode.allCases) { mode in
+                        Button(mode.rawValue) { store.appearanceMode = mode }
+                            .font(NothingType.label(8, weight: .bold))
+                            .foregroundStyle(store.appearanceMode == mode ? p.black : p.textSecondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(store.appearanceMode == mode ? p.textDisplay : Color.clear))
+                            .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                            .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 9)
+                Rectangle().fill(p.border).frame(height: 1)
+
+                switchRow("Auto-hide notch when idle", isOn: $store.autoHideNotch)
+                Rectangle().fill(p.border).frame(height: 1)
+
+                switchRow("Require Touch ID for Critical approvals", isOn: $store.touchIDForCriticalEnabled)
+                Rectangle().fill(p.border).frame(height: 1)
+            }
+        }
+    }
+
+    // MARK: - Section 2: Audio & Earbuds
+
+    private var audioSection: some View {
         let caps = store.activeHeadphoneCapabilities
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("EARBUDS & HEADPHONES")
-                    .font(NothingType.label(9, weight: .bold))
-                    .tracking(0.8)
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    sectionHeader("EARBUDS & VOICE")
+                    Spacer()
+                    Text(caps.brand.rawValue.uppercased())
+                        .font(NothingType.label(9, weight: .bold))
+                        .foregroundStyle(p.textSecondary)
+                }
+
+                Text(store.headphoneCapabilityLine)
+                    .font(NothingType.body(13, weight: .medium))
+                    .foregroundStyle(p.textDisplay)
+                Text("Double-tap Next to approve safe steps (3s undo), Previous to deny. Voice: \(store.bestAppleVoiceLabel).")
+                    .font(NothingType.body(12))
                     .foregroundStyle(p.textSecondary)
-                Spacer()
-                Text(caps.brand.rawValue)
-                    .font(NothingType.label(7, weight: .bold))
-                    .foregroundStyle(p.interactive)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .overlay(Capsule().stroke(p.interactive.opacity(0.5), lineWidth: 1))
-            }
-            Text(store.headphoneCapabilityLine)
-                .font(NothingType.body(11))
-                .foregroundStyle(p.textDisplay)
-            Text("Safe steps: double-tap Next to approve (3s undo), Previous to deny, Play/Pause to repeat. Elevated and Critical steps always need your screen.")
-                .font(NothingType.label(8))
-                .foregroundStyle(p.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if caps.supportsHeadGestures {
-                Toggle("AirPods Head Gestures (Nod = approve Safe only, Shake = deny)", isOn: $store.airPodsHeadGesturesEnabled)
-                    .font(NothingType.label(8))
-                    .foregroundStyle(p.textPrimary)
-                    .toggleStyle(.checkbox)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
-            Text("Voice: \(store.bestAppleVoiceLabel) · Core ML Neural Engine pack optional (0 MB bundled)")
-                .font(NothingType.label(8))
-                .foregroundStyle(p.textSecondary)
+            VStack(spacing: 0) {
+                Rectangle().fill(p.border).frame(height: 1)
+                if caps.supportsHeadGestures {
+                    switchRow("AirPods head gestures (Nod = approve Safe, Shake = deny)", isOn: $store.airPodsHeadGesturesEnabled)
+                    Rectangle().fill(p.border).frame(height: 1)
+                }
+                switchRow("Keep Mac microphone (prevents muffled Bluetooth audio)", isOn: $store.micLockEnabled)
+                Rectangle().fill(p.border).frame(height: 1)
+            }
+
+            Button(showAdvancedAudio ? "Hide advanced audio" : "Advanced audio options") {
+                showAdvancedAudio.toggle()
+            }
+            .font(NothingType.body(12))
+            .foregroundStyle(p.interactive)
+            .buttonStyle(.plain)
+
+            if showAdvancedAudio {
+                VStack(spacing: 0) {
+                    Rectangle().fill(p.border).frame(height: 1)
+                    switchRow("Nothing / CMF ANC shoulder tap on risky actions", isOn: $store.physicalANCTapEnabled)
+                    Rectangle().fill(p.border).frame(height: 1)
+                    switchRow("Route all alerts to Phone Companion (Away mode)", isOn: $store.forcePhoneMode)
+                    Rectangle().fill(p.border).frame(height: 1)
+                    switchRow("Gate non-terminal Claude apps too", isOn: $store.watchNonCLIClaudeApps)
+                    Rectangle().fill(p.border).frame(height: 1)
+                    switchRow("Use Kokoro local voice (~350 MB download)", isOn: Binding(
+                        get: { store.selectedTTSModel.contains("Kokoro") },
+                        set: { enabled in
+                            store.selectedTTSModel = enabled ? "Kokoro-82M (int8)" : "Apple Neural (Built-in)"
+                        }
+                    ))
+                    Rectangle().fill(p.border).frame(height: 1)
+                }
+            }
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
     }
 
-    private var phoneBasicCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    // MARK: - Section 3: Phone & Network
+
+    private var phoneAndNetworkSection: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    sectionHeader("PAIRED PHONES")
+                    Spacer()
+                    Button("PAIR PHONE") { store.openPairingView() }
+                        .font(NothingType.label(9, weight: .bold))
+                        .tracking(0.8)
+                        .foregroundStyle(p.black)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(p.textDisplay))
+                        .buttonStyle(.plain)
+                }
+
+                if store.pairedDevices.isEmpty {
+                    Text("No phone paired yet. Optional — pair your phone to approve safe commands when you step away.")
+                        .font(NothingType.body(12))
+                        .foregroundStyle(p.textSecondary)
+                } else {
+                    VStack(spacing: 0) {
+                        Rectangle().fill(p.border).frame(height: 1)
+                        ForEach(store.pairedDevices) { dev in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(dev.name)
+                                        .font(NothingType.body(12, weight: .medium))
+                                        .foregroundStyle(p.textPrimary)
+                                    Text("\(dev.platform.capitalized) · \(RelativeDateTimeFormatter().localizedString(for: dev.lastSeenAt, relativeTo: Date()))")
+                                        .font(NothingType.body(11))
+                                        .foregroundStyle(p.textSecondary)
+                                }
+                                Spacer()
+                                Button("Remove") { store.removePairedDevice(id: dev.id) }
+                                    .font(NothingType.body(11))
+                                    .foregroundStyle(p.accent)
+                                    .buttonStyle(.plain)
+                            }
+                            .padding(.vertical, 9)
+                            Rectangle().fill(p.border).frame(height: 1)
+                        }
+                    }
+                }
+            }
+
+            Button(showAdvancedNetwork ? "Hide advanced network & HTTPS" : "Advanced network, HTTPS & Shortcuts") {
+                showAdvancedNetwork.toggle()
+            }
+            .font(NothingType.body(12))
+            .foregroundStyle(p.interactive)
+            .buttonStyle(.plain)
+
+            if showAdvancedNetwork {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Text("Network trust")
+                            .font(NothingType.body(12))
+                            .foregroundStyle(p.textPrimary)
+                        Spacer()
+                        ForEach(NetworkTrustLevel.allCases, id: \.rawValue) { level in
+                            Button(level.rawValue) { store.setCurrentNetworkTrust(level) }
+                                .font(NothingType.label(8, weight: .bold))
+                                .foregroundStyle(store.networkTrustInfo.trust == level ? p.black : p.textSecondary)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(store.networkTrustInfo.trust == level ? p.textDisplay : Color.clear))
+                                .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                                .buttonStyle(.plain)
+                        }
+                    }
+
+                    switchRow("Advertise on local Wi-Fi (Bonjour)", isOn: Binding(
+                        get: { store.advertiseOnCurrentNetwork },
+                        set: { store.setAdvertiseOnCurrentNetwork($0) }
+                    ))
+
+                    HStack(spacing: 10) {
+                        Button(store.localLANHTTPSBundle != nil ? "LOCAL LAN HTTPS ✓" : "ENABLE LOCAL LAN HTTPS") {
+                            store.enableLocalLANHTTPS()
+                        }
+                        .font(NothingType.label(9, weight: .bold))
+                        .foregroundStyle(store.localLANHTTPSBundle != nil ? p.success : p.textDisplay)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .overlay(Capsule().stroke(store.localLANHTTPSBundle != nil ? p.success.opacity(0.6) : p.borderVisible, lineWidth: 1))
+                        .buttonStyle(.plain)
+
+                        if store.localLANHTTPSBundle != nil {
+                            Button("Copy iPhone profile") { store.copyLocalCAProfileURL() }
+                                .font(NothingType.body(11))
+                                .foregroundStyle(p.interactive)
+                                .buttonStyle(.plain)
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        Button(store.tailscaleServeActive ? "TAILSCALE HTTPS ✓" : "ENABLE TAILSCALE HTTPS") {
+                            store.enableTailscaleHTTPS()
+                        }
+                        .font(NothingType.label(9, weight: .bold))
+                        .foregroundStyle(store.tailscaleServeActive ? p.success : p.textDisplay)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .overlay(Capsule().stroke(store.tailscaleServeActive ? p.success.opacity(0.6) : p.borderVisible, lineWidth: 1))
+                        .buttonStyle(.plain)
+
+                        Button("Copy iOS Shortcut") { store.copyShortcutApproveSafeCommand() }
+                            .font(NothingType.body(11))
+                            .foregroundStyle(p.interactive)
+                            .buttonStyle(.plain)
+                    }
+
+                    if let msg = store.localLANHTTPSMessage ?? store.tailscaleServeMessage {
+                        Text(msg)
+                            .font(NothingType.body(11))
+                            .foregroundStyle(p.textSecondary)
+                    }
+                }
+                .padding(.top, 4)
+            }
+        }
+    }
+
+    // MARK: - Section 4: Health, Updates & Uninstall
+
+    private var healthSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("PHONE")
-                    .font(NothingType.label(9, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(p.textSecondary)
+                sectionHeader("SYSTEM HEALTH")
                 Spacer()
-                Button("PAIR PHONE") { store.openPairingView() }
-                    .font(NothingType.label(8, weight: .bold))
+                Button("Refresh") { store.refreshHealthChecks() }
+                    .font(NothingType.body(12))
                     .foregroundStyle(p.interactive)
                     .buttonStyle(.plain)
             }
 
-            if store.pairedDevices.isEmpty {
-                Text("No phones paired yet. Optional — pair a phone to approve when you walk away.")
-                    .font(NothingType.label(8))
-                    .foregroundStyle(p.textSecondary)
-            } else {
-                ForEach(store.pairedDevices) { dev in
-                    HStack {
+            VStack(spacing: 0) {
+                Rectangle().fill(p.border).frame(height: 1)
+                ForEach(store.healthChecks) { item in
+                    HStack(spacing: 10) {
+                        Circle()
+                            .fill(item.status == .ok ? p.success : (item.status == .fix ? p.accent : p.textDisabled))
+                            .frame(width: 6, height: 6)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(dev.name)
-                                .font(NothingType.body(11))
+                            Text(item.title)
+                                .font(NothingType.body(12, weight: .medium))
                                 .foregroundStyle(p.textPrimary)
-                            Text("\(dev.platform.capitalized) · last seen \(RelativeDateTimeFormatter().localizedString(for: dev.lastSeenAt, relativeTo: Date()))")
-                                .font(NothingType.label(8))
+                            Text(item.detail)
+                                .font(NothingType.body(11))
                                 .foregroundStyle(p.textSecondary)
+                                .lineLimit(2)
                         }
                         Spacer()
-                        Button("REMOVE") { store.removePairedDevice(id: dev.id) }
-                            .font(NothingType.label(8, weight: .bold))
-                            .foregroundStyle(p.accent)
-                            .buttonStyle(.plain)
+                        if let label = item.fixLabel, let actionID = item.fixActionID {
+                            Button(label) { store.runHealthFix(actionID) }
+                                .font(NothingType.label(8, weight: .bold))
+                                .foregroundStyle(p.textDisplay)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                                .buttonStyle(.plain)
+                        }
                     }
+                    .padding(.vertical, 8)
+                    Rectangle().fill(p.border).frame(height: 1)
                 }
             }
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
+        .onAppear { store.refreshHealthChecks() }
     }
 
-    private var alertsBasicCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private var updatesAndAboutSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("ALERTS & APPEARANCE")
-                    .font(NothingType.label(9, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(p.textSecondary)
-                Spacer()
-                ForEach(AppAppearanceMode.allCases) { mode in
-                    Button(mode.rawValue) { store.appearanceMode = mode }
-                        .font(NothingType.label(8, weight: .bold))
-                        .foregroundStyle(store.appearanceMode == mode ? p.black : p.textSecondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(store.appearanceMode == mode ? p.textDisplay : Color.clear))
-                        .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
-                        .buttonStyle(.plain)
-                }
-            }
-
-            Toggle("Auto-hide notch when idle", isOn: $store.autoHideNotch)
-                .font(NothingType.label(9)).foregroundStyle(p.textPrimary).toggleStyle(.checkbox)
-            Toggle("Require Touch ID for Critical approvals on Mac", isOn: $store.touchIDForCriticalEnabled)
-                .font(NothingType.label(9)).foregroundStyle(p.textPrimary).toggleStyle(.checkbox)
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
-    }
-
-    private var updatesCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("UPDATES (v\(Brand.version))")
-                    .font(NothingType.label(9, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(p.textSecondary)
+                sectionHeader("UPDATES · v\(Brand.version)")
                 Spacer()
                 ForEach(["stable", "beta"], id: \.self) { ch in
                     Button(ch.uppercased()) { store.updateChannel = ch }
                         .font(NothingType.label(8, weight: .bold))
                         .foregroundStyle(store.updateChannel == ch ? p.black : p.textSecondary)
                         .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
+                        .padding(.vertical, 2)
                         .background(Capsule().fill(store.updateChannel == ch ? p.textDisplay : Color.clear))
                         .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                         .buttonStyle(.plain)
                 }
-                Button("CHECK NOW") { store.checkForUpdates(silent: false) }
-                    .font(NothingType.label(8, weight: .bold))
+                Button("Check") { store.checkForUpdates(silent: false) }
+                    .font(NothingType.body(12))
                     .foregroundStyle(p.interactive)
                     .buttonStyle(.plain)
             }
 
-            Toggle("Check for signed updates automatically (plain GET, no identifiers)", isOn: $store.checkForUpdatesEnabled)
-                .font(NothingType.label(8)).foregroundStyle(p.textSecondary).toggleStyle(.checkbox)
-
             if let upd = store.availableUpdate {
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     Button("INSTALL v\(upd.version) & RELAUNCH") { store.installAvailableUpdate() }
                         .font(NothingType.label(9, weight: .bold))
                         .foregroundStyle(Color.white)
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 12)
                         .padding(.vertical, 5)
                         .background(Capsule().fill(p.accent))
                         .buttonStyle(.plain)
-                    Button("SKIP") { store.skipAvailableUpdate() }
-                        .font(NothingType.label(9, weight: .bold))
+                    Button("Skip") { store.skipAvailableUpdate() }
+                        .font(NothingType.body(12))
                         .foregroundStyle(p.textSecondary)
                         .buttonStyle(.plain)
                 }
             }
+
             if let status = store.updateStatusMessage {
                 Text(status)
-                    .font(NothingType.label(8))
+                    .font(NothingType.body(11))
                     .foregroundStyle(p.textSecondary)
             }
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
-    }
 
-    private var aboutCard: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("ABOUT \(Brand.appName.uppercased())")
-                .font(NothingType.label(9, weight: .bold))
-                .tracking(0.8)
-                .foregroundStyle(p.textSecondary)
-            Text("\(Brand.appName) \(Brand.version) — \(Brand.oneLiner)")
-                .font(NothingType.body(11))
-                .foregroundStyle(p.textPrimary)
-            Text(Brand.nonAffiliationNotice)
-                .font(NothingType.label(8))
-                .foregroundStyle(p.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
-    }
-
-    // MARK: - Advanced Settings (Part D3 + B3.1 + B3.5)
-
-    private var networkAndTailscaleAdvancedCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("NETWORK TRUST & TAILSCALE HTTPS")
-                .font(NothingType.label(9, weight: .bold))
-                .tracking(0.8)
-                .foregroundStyle(p.textSecondary)
-            Text("Controls local Bonjour discovery and private Tailscale HTTPS for iPhone Web Push. No traffic goes to Earshot servers.")
-                .font(NothingType.label(8))
-                .foregroundStyle(p.textSecondary)
-
-            HStack {
-                Text("TRUST (\(store.networkTrustInfo.trust.rawValue))")
-                    .font(NothingType.label(8, weight: .bold))
-                    .foregroundStyle(p.textSecondary)
-                Spacer()
-                ForEach(NetworkTrustLevel.allCases, id: \.rawValue) { level in
-                    Button(level.rawValue) { store.setCurrentNetworkTrust(level) }
-                        .font(NothingType.label(8, weight: .bold))
-                        .foregroundStyle(store.networkTrustInfo.trust == level ? p.black : p.textSecondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(store.networkTrustInfo.trust == level ? p.textDisplay : Color.clear))
-                        .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
-                        .buttonStyle(.plain)
-                }
-            }
-
-            Toggle(isOn: Binding(
-                get: { store.advertiseOnCurrentNetwork },
-                set: { store.setAdvertiseOnCurrentNetwork($0) }
-            )) {
-                Text("Advertise on this network via Bonjour (local LAN only)")
-                    .font(NothingType.label(8))
+            HStack(spacing: 14) {
+                Button("Install CLI") { store.installCLISymlink() }
+                    .font(NothingType.body(12))
                     .foregroundStyle(p.textPrimary)
-            }
-            .toggleStyle(.checkbox)
-
-            HStack(spacing: 8) {
-                Button(store.tailscaleServeActive ? "TAILSCALE HTTPS ✓" : "ENABLE TAILSCALE HTTPS") {
-                    store.enableTailscaleHTTPS()
-                }
-                .font(NothingType.label(8, weight: .bold))
-                .foregroundStyle(store.tailscaleServeActive ? p.success : p.textDisplay)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .overlay(Capsule().stroke(store.tailscaleServeActive ? p.success.opacity(0.6) : p.borderVisible, lineWidth: 1))
-                .buttonStyle(.plain)
-
-                if let magic = store.tailscaleMagicDNS {
-                    Text(magic)
-                        .font(NothingType.label(8))
-                        .foregroundStyle(p.textSecondary)
-                        .lineLimit(1)
-                }
-            }
-            if let tsMsg = store.tailscaleServeMessage {
-                Text(tsMsg)
-                    .font(NothingType.label(8))
-                    .foregroundStyle(p.textSecondary)
-            }
-
-            Divider().overlay(p.border)
-
-            Text("LOCAL LAN HTTPS (CONSTRAINED CA — NO TAILSCALE NEEDED)")
-                .font(NothingType.label(8, weight: .bold))
-                .foregroundStyle(p.textSecondary)
-            Text("Generates a local CA name-constrained strictly to .local & private LAN IPs — mathematically cannot sign public websites.")
-                .font(NothingType.label(8))
-                .foregroundStyle(p.textSecondary)
-            HStack(spacing: 8) {
-                Button(store.localLANHTTPSBundle != nil ? "LOCAL CA READY ✓" : "ENABLE LOCAL LAN HTTPS") {
-                    store.enableLocalLANHTTPS()
-                }
-                .font(NothingType.label(8, weight: .bold))
-                .foregroundStyle(store.localLANHTTPSBundle != nil ? p.success : p.textDisplay)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .overlay(Capsule().stroke(store.localLANHTTPSBundle != nil ? p.success.opacity(0.6) : p.borderVisible, lineWidth: 1))
-                .buttonStyle(.plain)
-
-                if store.localLANHTTPSBundle != nil {
-                    Button("COPY iPHONE PROFILE (.mobileconfig)") {
-                        store.copyLocalCAProfileURL()
-                    }
-                    .font(NothingType.label(8, weight: .bold))
-                    .foregroundStyle(p.interactive)
                     .buttonStyle(.plain)
-                }
-            }
-            if let lanMsg = store.localLANHTTPSMessage {
-                Text(lanMsg)
-                    .font(NothingType.label(8))
-                    .foregroundStyle(p.textSecondary)
-            }
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
-    }
-
-    private var shortcutsAndPushAdvancedCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("iOS SHORTCUTS & WEB PUSH")
-                .font(NothingType.label(9, weight: .bold))
-                .tracking(0.8)
-                .foregroundStyle(p.textSecondary)
-            Text("Web Push sends an encrypted blob through Apple/Google push servers (no plaintext). Shortcuts can only approve Safe steps.")
-                .font(NothingType.label(8))
-                .foregroundStyle(p.textSecondary)
-
-            if !store.tailscaleServeActive {
-                Text("This token is sent unencrypted on your Wi-Fi; it can only approve safe steps.")
-                    .font(NothingType.label(8))
-                    .foregroundStyle(p.accent)
-            }
-
-            HStack(spacing: 8) {
-                Button("COPY iOS SHORTCUT ACTION") { store.copyShortcutApproveSafeCommand() }
-                    .font(NothingType.label(8, weight: .bold))
-                    .foregroundStyle(p.textDisplay)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-                    .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
-                    .buttonStyle(.plain)
-
-                Button("RESET SHORTCUT TOKEN") { store.rotateShortcutToken() }
-                    .font(NothingType.label(8, weight: .bold))
-                    .foregroundStyle(p.textSecondary)
-                    .buttonStyle(.plain)
-
-                Spacer()
-                let pushCount = store.agentSnapshot.webPushSubscribedCount ?? 0
-                if pushCount > 0 {
-                    Text("WEB PUSH: \(pushCount)")
-                        .font(NothingType.label(8, weight: .bold))
-                        .foregroundStyle(p.success)
-                }
-            }
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
-    }
-
-    private var audioAndHardwareAdvancedCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("VOICE, AUDIO & HARDWARE (OFF BY DEFAULT)")
-                .font(NothingType.label(9, weight: .bold))
-                .tracking(0.8)
-                .foregroundStyle(p.textSecondary)
-
-            Toggle("Keep Mac mic on buds connect (prevents Bluetooth HFP quality drop; local only)", isOn: $store.micLockEnabled)
-                .font(NothingType.label(8)).foregroundStyle(p.textPrimary).toggleStyle(.checkbox)
-            Toggle("Shoulder tap on Elevated/Critical in ANC (experimental; Nothing/CMF only)", isOn: $store.physicalANCTapEnabled)
-                .font(NothingType.label(8)).foregroundStyle(p.textPrimary).toggleStyle(.checkbox)
-            Toggle("Route all alerts to Phone Companion (Away override)", isOn: $store.forcePhoneMode)
-                .font(NothingType.label(8)).foregroundStyle(p.textPrimary).toggleStyle(.checkbox)
-            Toggle("Gate non-terminal Claude apps too (off = IDE/SDK stay watch-only)", isOn: $store.watchNonCLIClaudeApps)
-                .font(NothingType.label(8)).foregroundStyle(p.textPrimary).toggleStyle(.checkbox)
-
-            Toggle(isOn: Binding(
-                get: { store.selectedTTSModel.contains("Kokoro") },
-                set: { enabled in
-                    store.selectedTTSModel = enabled ? "Kokoro-82M (int8)" : "Apple Neural (Built-in)"
-                }
-            )) {
-                Text("Use Kokoro local voice — Downloads the Kokoro voice and Python packages (~350 MB) the first time")
-                    .font(NothingType.label(8))
+                Button("Copy MCP Proxy") { store.copyMCPProxyTemplate() }
+                    .font(NothingType.body(12))
                     .foregroundStyle(p.textPrimary)
-            }
-            .toggleStyle(.checkbox)
-        }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
-    }
-
-    private var mcpAndUninstallAdvancedCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("CLI, MCP & UNINSTALL")
-                .font(NothingType.label(9, weight: .bold))
-                .tracking(0.8)
-                .foregroundStyle(p.textSecondary)
-            Text("MCP runs locally via `\(Brand.cliName) mcp` over stdio. Wrap any other MCP server with `\(Brand.cliName) mcp-proxy` to gate individual MCP tools in T3 Code, OpenCode, Zed, Windsurf, or Cline.")
-                .font(NothingType.label(8))
-                .foregroundStyle(p.textSecondary)
-
-            HStack(spacing: 8) {
-                Button("COPY MCP-PROXY TEMPLATE") {
-                    store.copyMCPProxyTemplate()
-                }
-                .font(NothingType.label(8, weight: .bold))
-                .foregroundStyle(p.textDisplay)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
-                .buttonStyle(.plain)
-
-                Button(store.isZshHookInstalled ? "ZSH HOOK ✓" : "ADD ZSH HOOK") {
+                    .buttonStyle(.plain)
+                Button(store.isZshHookInstalled ? "Zsh hook ✓" : "Add Zsh hook") {
                     store.toggleZshLongCommandHook(enable: !store.isZshHookInstalled)
                 }
-                .font(NothingType.label(8, weight: .bold))
+                .font(NothingType.body(12))
                 .foregroundStyle(store.isZshHookInstalled ? p.success : p.textSecondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
                 .buttonStyle(.plain)
 
                 Spacer()
 
                 if confirmingUninstall {
-                    Button("KEEP DATA") {
+                    Button("Keep data") {
                         confirmingUninstall = false
                         store.uninstallEarshotFromApp(deleteData: false)
                     }
-                    .font(NothingType.label(8, weight: .bold))
-                    .foregroundStyle(p.textDisplay)
+                    .font(NothingType.body(11))
+                    .foregroundStyle(p.textPrimary)
                     .buttonStyle(.plain)
-
-                    Button("DELETE KEYS TOO") {
+                    Button("Delete all") {
                         confirmingUninstall = false
                         store.uninstallEarshotFromApp(deleteData: true)
                     }
-                    .font(NothingType.label(8, weight: .bold))
+                    .font(NothingType.body(11, weight: .medium))
                     .foregroundStyle(p.accent)
                     .buttonStyle(.plain)
-
-                    Button("CANCEL") { confirmingUninstall = false }
-                        .font(NothingType.label(8, weight: .bold))
+                    Button("Cancel") { confirmingUninstall = false }
+                        .font(NothingType.body(11))
                         .foregroundStyle(p.textSecondary)
                         .buttonStyle(.plain)
                 } else {
-                    Button("UNINSTALL \(Brand.appName.uppercased())…") {
-                        confirmingUninstall = true
-                    }
-                    .font(NothingType.label(8, weight: .bold))
-                    .foregroundStyle(p.accent)
-                    .buttonStyle(.plain)
+                    Button("Uninstall…") { confirmingUninstall = true }
+                        .font(NothingType.body(12))
+                        .foregroundStyle(p.accent)
+                        .buttonStyle(.plain)
                 }
             }
+            .padding(.top, 4)
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
     }
 
-    // MARK: - Health (Part D5: 10 green/red rows with Fix buttons)
+    // MARK: - Helpers
 
-    private var healthChecksCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("HEALTH CHECK (10 CHECKS)")
-                    .font(NothingType.label(9, weight: .bold))
-                    .tracking(0.8)
-                    .foregroundStyle(p.textSecondary)
-                Spacer()
-                Button("REFRESH") { store.refreshHealthChecks() }
-                    .font(NothingType.label(8, weight: .bold))
-                    .foregroundStyle(p.interactive)
-                    .buttonStyle(.plain)
-            }
+    private func sectionHeader(_ text: String) -> some View {
+        Text(text)
+            .font(NothingType.label(9, weight: .bold))
+            .tracking(1.1)
+            .foregroundStyle(p.textDisabled)
+    }
 
-            ForEach(store.healthChecks) { item in
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(item.status == .ok ? p.success : (item.status == .fix ? p.accent : p.textDisabled))
-                        .frame(width: 7, height: 7)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(item.title)
-                            .font(NothingType.body(11))
-                            .foregroundStyle(p.textPrimary)
-                        Text(item.detail)
-                            .font(NothingType.label(8))
-                            .foregroundStyle(p.textSecondary)
-                            .lineLimit(2)
-                    }
-                    Spacer()
-                    if let label = item.fixLabel, let actionID = item.fixActionID {
-                        Button(label) { store.runHealthFix(actionID) }
-                            .font(NothingType.label(8, weight: .bold))
-                            .foregroundStyle(p.textDisplay)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .overlay(Capsule().stroke(p.borderVisible, lineWidth: 1))
-                            .buttonStyle(.plain)
-                    }
-                }
-            }
+    private func switchRow(_ title: String, isOn: Binding<Bool>) -> some View {
+        HStack {
+            Text(title)
+                .font(NothingType.body(12))
+                .foregroundStyle(p.textPrimary)
+            Spacer()
+            Toggle("", isOn: isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .controlSize(.mini)
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.border, lineWidth: 1))
+        .padding(.vertical, 8)
     }
 }
