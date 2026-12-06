@@ -2,7 +2,7 @@
 
 Earshot is a local-first tool for approving AI coding agent actions from your Mac notch, earbuds, and paired phone.
 
-For the full plain-English architecture, encryption details, storage model, risk tiers, and known limits, see our **[Security Page](https://nothing-pilot.vercel.app/security)** (`site/security.html`).
+For the full plain-English architecture, encryption details, storage model, risk tiers, and known limits, see our **[Security Page](https://tryearshot.vercel.app/security)** (`site/security.html`).
 
 ## Reporting a Vulnerability
 

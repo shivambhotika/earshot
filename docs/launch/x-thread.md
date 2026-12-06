@@ -27,7 +27,7 @@ If you use Nothing or CMF earbuds, you also get full native controls (ANC, EQ, g
 Free, MIT open source, 100% local (no cloud proxy, no account, one-time 2-min X25519 QR pairing, macOS Keychain + Android Keystore).
 
 Install on macOS 14+ in under 2 minutes:
-`curl -fsSL https://nothing-pilot.vercel.app/install.sh | bash`
+`curl -fsSL https://tryearshot.vercel.app/install.sh | bash`
 
-Site & security model: https://nothing-pilot.vercel.app
+Site & security model: https://tryearshot.vercel.app
 GitHub: https://github.com/shivambhotika/nothing-pilot

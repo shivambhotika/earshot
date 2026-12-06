@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Earshot — One-command macOS installer (no sudo required)
-# Read this script first: https://nothing-pilot.vercel.app/install.sh
-# Usage: curl -fsSL https://nothing-pilot.vercel.app/install.sh | bash
+# Read this script first: https://tryearshot.vercel.app/install.sh
+# Usage: curl -fsSL https://tryearshot.vercel.app/install.sh | bash
 set -euo pipefail
 
 BRAND_NAME="Earshot"
 LEGACY_APP_NAME="Nothing Pilot"
-DOMAIN="${EARSHOT_DOMAIN:-${NOTHING_PILOT_DOMAIN:-nothing-pilot.vercel.app}}"
+DOMAIN="${EARSHOT_DOMAIN:-${NOTHING_PILOT_DOMAIN:-tryearshot.vercel.app}}"
 RELEASE_URL="https://${DOMAIN}/release.json"
 PINNED_MAC_CERT_SHA256="4da8c01d8f0eb78a4248c09bf732f9a8a3813d6a4c45b4ad980cf5350951070b"
 

@@ -20,6 +20,7 @@ public enum Brand {
     /// Update manifest base URLs tried in order. Add the new custom domain first once purchased;
     /// keep `nothing-pilot.vercel.app` as fallback for at least 12 months.
     public static let updateBaseURLs: [String] = [
+        "https://tryearshot.vercel.app",
         "https://nothing-pilot.vercel.app"
     ]
 

@@ -2,7 +2,7 @@
 const SITE = {
   name: "Nothing Pilot",
   shortName: "Pilot",
-  domain: "nothing-pilot.vercel.app",
+  domain: "tryearshot.vercel.app",
   owner: "shivambhotika",
   repo: "nothing-pilot",
   useVideo: false,

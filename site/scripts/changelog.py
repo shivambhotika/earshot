@@ -66,7 +66,7 @@ page = f"""<!DOCTYPE html>
   <meta name="theme-color" content="#000000" />
   <title>Changelog — Nothing Pilot</title>
   <meta name="description" content="Release history and safety notes for Nothing Pilot on macOS and Android." />
-  <link rel="canonical" href="https://nothing-pilot.vercel.app/changelog" />
+  <link rel="canonical" href="https://tryearshot.vercel.app/changelog" />
   <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/icon-32.png" />
   <link rel="stylesheet" href="/assets/site.css?v=0.2.0" />

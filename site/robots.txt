@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://nothing-pilot.vercel.app/sitemap.xml
+Sitemap: https://tryearshot.vercel.app/sitemap.xml
