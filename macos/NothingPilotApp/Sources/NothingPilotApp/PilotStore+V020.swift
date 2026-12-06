@@ -763,13 +763,21 @@ extension PilotStore {
     }
 
     public func enableLocalLANHTTPS() {
-        do {
-            let bundle = try LocalLANHTTPSManager.ensureCertificates()
-            localLANHTTPSBundle = bundle
-            localLANHTTPSMessage = "Constrained CA ready (\(bundle.caFingerprintSHA256.prefix(12))…) · .local + LAN only"
-            statusMessage = "[LOCAL LAN HTTPS CA READY]"
-        } catch {
-            localLANHTTPSMessage = "Could not generate local CA: \(error.localizedDescription)"
+        localLANHTTPSMessage = "Generating constrained local CA…"
+        statusMessage = "[GENERATING LOCAL CA…]"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            do {
+                let bundle = try LocalLANHTTPSManager.ensureCertificates()
+                Task { @MainActor [weak self] in
+                    self?.localLANHTTPSBundle = bundle
+                    self?.localLANHTTPSMessage = "Constrained CA ready (\(bundle.caFingerprintSHA256.prefix(12))…) · .local + LAN only"
+                    self?.statusMessage = "[LOCAL LAN HTTPS CA READY]"
+                }
+            } catch {
+                Task { @MainActor [weak self] in
+                    self?.localLANHTTPSMessage = "Could not generate local CA: \(error.localizedDescription)"
+                }
+            }
         }
     }
 
@@ -789,9 +797,15 @@ extension PilotStore {
     }
 
     public func undoGitCheckpoint(id: String) {
-        let res = agentServer.checkpointManager.restoreCheckpoint(id: id)
-        refreshGitCheckpoints()
-        statusMessage = res.ok ? "[UNDO COMPLETE]" : "[UNDO FAILED]"
+        statusMessage = "[RESTORING CHECKPOINT…]"
+        let mgr = agentServer.checkpointManager
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let res = mgr.restoreCheckpoint(id: id)
+            Task { @MainActor [weak self] in
+                self?.refreshGitCheckpoints()
+                self?.statusMessage = res.ok ? "[UNDO COMPLETE]" : "[UNDO FAILED]"
+            }
+        }
     }
 
     public func togglePushToSteerToInbox() {
@@ -930,21 +944,28 @@ extension PilotStore {
     public func uninstallEarshotFromApp(deleteData: Bool) {
         let cliPath = Bundle.main.resourceURL?.appendingPathComponent("bin/\(Brand.cliName)").path
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/\(Brand.cliName)").path
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: cliPath)
-        p.arguments = ["uninstall", deleteData ? "--delete-data" : "--keep-data"]
-        let outPipe = Pipe()
-        p.standardOutput = outPipe
-        p.standardError = outPipe
-        do {
-            try p.run()
-            p.waitUntilExit()
-            let output = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-            statusMessage = output.isEmpty ? "[UNINSTALLED]" : "[UNINSTALLED — YOU CAN NOW TRASH EARSHOT.APP]"
-            refreshAgentHookStatuses()
-            refreshHealthChecks()
-        } catch {
-            statusMessage = "[RUN `\(Brand.cliName) uninstall` IN TERMINAL]"
+        statusMessage = "[UNINSTALLING…]"
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: cliPath)
+            p.arguments = ["uninstall", deleteData ? "--delete-data" : "--keep-data"]
+            let outPipe = Pipe()
+            p.standardOutput = outPipe
+            p.standardError = outPipe
+            do {
+                try p.run()
+                p.waitUntilExit()
+                let output = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+                Task { @MainActor [weak self] in
+                    self?.statusMessage = output.isEmpty ? "[UNINSTALLED]" : "[UNINSTALLED — YOU CAN NOW TRASH EARSHOT.APP]"
+                    self?.refreshAgentHookStatuses()
+                    self?.refreshHealthChecks()
+                }
+            } catch {
+                Task { @MainActor [weak self] in
+                    self?.statusMessage = "[RUN `\(Brand.cliName) uninstall` IN TERMINAL]"
+                }
+            }
         }
     }
 }
