@@ -637,26 +637,120 @@ extension PilotStore {
 
     public func refreshAgentHookStatuses() {
         let home = FileManager.default.homeDirectoryForCurrentUser
-        func containsPilot(_ rel: String) -> Bool {
+        func containsEarshot(_ rel: String) -> Bool {
             let url = home.appendingPathComponent(rel)
             guard let s = try? String(contentsOf: url, encoding: .utf8) else { return false }
-            return s.contains("claude-hook.sh") || s.contains("hook claude") || s.contains("hook cursor") || s.contains("hook codex") || s.contains("hook gemini") || s.contains("nothing-pilot") || s.contains("nothing_pilot")
+            return s.contains("\"earshot\"") || s.contains("/earshot") || s.contains("claude-hook.sh")
+                || s.contains("hook claude") || s.contains("hook cursor") || s.contains("hook codex")
+                || s.contains("hook gemini") || s.contains("nothing-pilot") || s.contains("nothing_pilot")
         }
         installedAgentStatuses = [
-            "claude": containsPilot(".claude/settings.json"),
-            "cursor": containsPilot(".cursor/hooks.json"),
-            "codex": containsPilot(".codex/config.toml"),
-            "gemini": containsPilot(".gemini/settings.json"),
+            "claude": containsEarshot(".claude/settings.json"),
+            "cursor": containsEarshot(".cursor/hooks.json") || containsEarshot(".cursor/mcp.json"),
+            "codex": containsEarshot(".codex/config.toml"),
+            "gemini": containsEarshot(".gemini/settings.json"),
+            "opencode": containsEarshot(".config/opencode/opencode.json"),
+            "windsurf": containsEarshot(".codeium/windsurf/mcp_config.json") || containsEarshot(".codeium/windsurf/hooks.json"),
+            "zed": containsEarshot(".config/zed/settings.json"),
+            "t3code": containsEarshot(".config/t3code/mcp.json"),
+            "cline": containsEarshot("Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"),
         ]
+        refreshHarnessPolicies()
+    }
+
+    public func refreshHarnessPolicies() {
+        let cfg = agentServer.policyEngine.currentConfig()
+        let orderedIDs = HarnessPolicyConfig.knownHarnesses.map(\.id)
+        var list: [HarnessPolicy] = orderedIDs.compactMap { cfg.harnesses[$0] }
+        let extra = cfg.harnesses.values.filter { !orderedIDs.contains($0.harnessID) }.sorted { $0.displayName < $1.displayName }
+        list.append(contentsOf: extra)
+        harnessPolicies = list
+    }
+
+    public func setHarnessMode(_ harnessID: String, mode: HarnessMode) {
+        var pol = agentServer.policyEngine.policy(for: harnessID)
+        pol.mode = mode
+        agentServer.policyEngine.updateHarnessPolicy(pol)
+        refreshHarnessPolicies()
+        statusMessage = "[\(pol.displayName.uppercased()): \(mode.label)]"
+    }
+
+    public func setHarnessPreset(_ harnessID: String, preset: HarnessPreset) {
+        var pol = agentServer.policyEngine.policy(for: harnessID)
+        pol.preset = preset
+        agentServer.policyEngine.updateHarnessPolicy(pol)
+        refreshHarnessPolicies()
+        statusMessage = "[\(pol.displayName.uppercased()): \(preset.label)]"
+    }
+
+    public func addHarnessRule(
+        harnessID: String,
+        label: String,
+        toolPattern: String,
+        commandPattern: String?,
+        pathGlob: String?,
+        mcpServer: String?,
+        action: PolicyRuleAction,
+        overrideTier: RiskTier?
+    ) {
+        let cleanTool = toolPattern.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanCmd = commandPattern?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanPath = pathGlob?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanServer = mcpServer?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveLabel = label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "\(action.label) \(cleanTool.isEmpty ? "*" : cleanTool)"
+            : label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rule = HarnessPolicyRule(
+            label: effectiveLabel,
+            toolPattern: cleanTool.isEmpty ? "*" : cleanTool,
+            commandPattern: (cleanCmd?.isEmpty == false) ? cleanCmd : nil,
+            pathGlob: (cleanPath?.isEmpty == false) ? cleanPath : nil,
+            mcpServer: (cleanServer?.isEmpty == false) ? cleanServer : nil,
+            action: action,
+            overrideTier: overrideTier,
+            silent: action == .autoAllow
+        )
+        agentServer.policyEngine.addRule(rule, to: harnessID)
+        refreshHarnessPolicies()
+        statusMessage = "[RULE ADDED]"
+    }
+
+    public func removeHarnessRule(harnessID: String, ruleID: String) {
+        agentServer.policyEngine.removeRule(id: ruleID, from: harnessID)
+        refreshHarnessPolicies()
+        statusMessage = "[RULE REMOVED]"
+    }
+
+    public func learnSafeAlwaysAllow(for approval: PendingApproval) {
+        if let rule = agentServer.policyEngine.addSafeAlwaysAllowRule(
+            harnessName: approval.agentName,
+            toolName: approval.toolName,
+            command: approval.rawCommand
+        ) {
+            refreshHarnessPolicies()
+            approve(approval.id, by: "mac")
+            statusMessage = "[LEARNED SAFE RULE: \(rule.label)]"
+        } else {
+            statusMessage = "[SAFETY FLOOR: ONLY SAFE STEPS CAN AUTO-ALLOW]"
+        }
+    }
+
+    public func copyMCPProxyTemplate(serverName: String = "postgres", harnessName: String = "T3 Code") {
+        let cmd = "\(Brand.cliName) mcp-proxy --name \(serverName) --harness \"\(harnessName)\" -- <your-mcp-server-command>"
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(cmd, forType: .string)
+        statusMessage = "[COPIED MCP-PROXY COMMAND]"
     }
 
     public func installAgentHooks(agent: String) {
         let fm = FileManager.default
         var candidates: [String] = []
         if let resURL = Bundle.main.resourceURL {
-            candidates.append(resURL.appendingPathComponent("bin/pilot").path)
+            candidates.append(resURL.appendingPathComponent("bin/\(Brand.cliName)").path)
+            candidates.append(resURL.appendingPathComponent("bin/\(Brand.legacyCLIName)").path)
         }
-        candidates.append(fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/pilot").path)
+        candidates.append(fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/\(Brand.cliName)").path)
+        candidates.append(fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin/\(Brand.legacyCLIName)").path)
         candidates.append(fm.currentDirectoryPath + "/macos/PilotCLI/.build/release/pilot")
         candidates.append(fm.currentDirectoryPath + "/macos/PilotCLI/.build/debug/pilot")
         guard let bin = candidates.first(where: { fm.isExecutableFile(atPath: $0) }) else {

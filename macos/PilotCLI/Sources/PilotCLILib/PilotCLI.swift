@@ -26,6 +26,7 @@ public enum PilotCommand: Equatable, Sendable {
     case notes(open: Bool)
     case pair
     case mcp
+    case mcpProxy(serverName: String, harnessName: String, command: [String])
     case inbox(text: String, repo: String?)
     case hooks(action: String, agent: String, projectScope: Bool)
     case hookAgent(agent: String, event: String, extraArgs: [String])
@@ -63,6 +64,30 @@ public enum PilotCLIParser {
             return .pair
         case "mcp":
             return .mcp
+        case "mcp-proxy":
+            var serverName = "mcp"
+            var harnessName = "MCP Proxy"
+            var cmd: [String] = []
+            var i = 0
+            while i < rest.count {
+                if rest[i] == "--" {
+                    cmd = Array(rest.dropFirst(i + 1))
+                    break
+                } else if rest[i] == "--name", i + 1 < rest.count {
+                    serverName = rest[i + 1]
+                    i += 2
+                } else if rest[i] == "--harness", i + 1 < rest.count {
+                    harnessName = rest[i + 1]
+                    i += 2
+                } else {
+                    cmd = Array(rest.dropFirst(i))
+                    break
+                }
+            }
+            guard !cmd.isEmpty else {
+                return .invalid("Usage: \(Brand.cliName) mcp-proxy [--name <server>] [--harness <name>] -- <command> [args...]")
+            }
+            return .mcpProxy(serverName: serverName, harnessName: harnessName, command: cmd)
         case "inbox":
             var repo: String? = nil
             var parts: [String] = []
@@ -400,6 +425,9 @@ public enum PilotCLIRunner {
 
         case .mcp:
             return PilotMCPServer.runStdioLoop(client: client)
+
+        case .mcpProxy(let serverName, let harnessName, let command):
+            return PilotMCPProxy.run(serverName: serverName, harnessName: harnessName, downstreamCommand: command, client: client)
 
         case .inbox(let text, let repo):
             let payload = InboxEnqueuePayload(sessionID: "*", repoName: repo ?? "", text: text, from: "cli")

@@ -207,4 +207,61 @@ final class PilotCLITests: XCTestCase {
         XCTAssertTrue(removedDelete.contains { $0.contains("Local data") })
         XCTAssertFalse(fm.fileExists(atPath: tmp.appendingPathComponent("Library/Application Support/NothingPilot").path))
     }
+
+    func testMCPProxyAllowDenyPassthroughAndAll9HarnessInstallers() throws {
+        // 1. MCP Proxy: non-tools/call passes straight through without calling approver
+        var approverCalls = 0
+        let listLine = #"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#
+        let listAct = PilotMCPProxy.processClientLine(listLine, serverName: "postgres", harnessName: "T3 Code") { _, _, _, _ in
+            approverCalls += 1
+            return (true, nil)
+        }
+        XCTAssertEqual(approverCalls, 0)
+        if case .forward = listAct {} else { XCTFail("Expected .forward for tools/list") }
+
+        // 2. MCP Proxy: tools/call forwards when allowed
+        let callLine = #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"execute","arguments":{"sql":"DROP TABLE users"}}}"#
+        let allowAct = PilotMCPProxy.processClientLine(callLine, serverName: "postgres", harnessName: "T3 Code") { server, harness, tool, args in
+            XCTAssertEqual(server, "postgres")
+            XCTAssertEqual(harness, "T3 Code")
+            XCTAssertEqual(tool, "execute")
+            XCTAssertTrue(args.contains("DROP TABLE"))
+            return (true, nil)
+        }
+        if case .forward = allowAct {} else { XCTFail("Expected .forward on allow") }
+
+        // 3. MCP Proxy: tools/call returns synthetic JSON-RPC error when denied (NEVER forwards)
+        let denyAct = PilotMCPProxy.processClientLine(callLine, serverName: "postgres", harnessName: "T3 Code") { _, _, _, _ in
+            return (false, "Use staging DB instead")
+        }
+        if case .syntheticReply(let data) = denyAct {
+            let text = String(data: data, encoding: .utf8) ?? ""
+            XCTAssertTrue(text.contains("\"isError\":true"))
+            XCTAssertTrue(text.contains("Use staging DB instead"))
+            XCTAssertTrue(text.contains("\"id\":2"))
+        } else {
+            XCTFail("Expected .syntheticReply on deny")
+        }
+
+        // 4. All 5 newly added harnesses (OpenCode, Windsurf, Zed, T3 Code, Cline) install & uninstall cleanly
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("earshot-all9-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let newAgents: [MultiAgentConfigInstaller.TargetAgent] = [.opencode, .windsurf, .zed, .t3code, .cline]
+        let installed = try MultiAgentConfigInstaller.apply(action: "install", agents: newAgents, projectScope: false, homeDir: tmp, pilotBinary: "/usr/local/bin/earshot")
+        XCTAssertEqual(installed.count, 5)
+
+        let ocText = try String(contentsOf: tmp.appendingPathComponent(".config/opencode/opencode.json"), encoding: .utf8)
+        XCTAssertTrue(ocText.contains("\"earshot\""))
+        let zedText = try String(contentsOf: tmp.appendingPathComponent(".config/zed/settings.json"), encoding: .utf8)
+        XCTAssertTrue(zedText.contains("\"context_servers\"") && zedText.contains("\"earshot\""))
+        let t3Text = try String(contentsOf: tmp.appendingPathComponent(".config/t3code/mcp.json"), encoding: .utf8)
+        XCTAssertTrue(t3Text.contains("\"earshot\""))
+
+        let removed = try MultiAgentConfigInstaller.apply(action: "uninstall", agents: newAgents, projectScope: false, homeDir: tmp, pilotBinary: "/usr/local/bin/earshot")
+        XCTAssertEqual(removed.count, 5)
+        let ocAfter = try String(contentsOf: tmp.appendingPathComponent(".config/opencode/opencode.json"), encoding: .utf8)
+        XCTAssertFalse(ocAfter.contains("\"earshot\""))
+    }
 }

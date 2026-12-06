@@ -1005,4 +1005,81 @@ final class AgentBridgeTests: XCTestCase {
         let decrypted = try BridgeV2Crypto.decryptBase64(encString, schedule: keys)
         XCTAssertEqual(decrypted, secretBody)
     }
+
+    func testUniversalHarnessPolicyEngineAndImmutableSafetyFloor() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("earshot-pol-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let engine = HarnessPolicyEngine(config: HarnessPolicyConfig(), storageURL: tmp)
+
+        // 1. Default Balanced preset auto-allows Safe read-only tools silently, gates Bash
+        let readRes = engine.evaluate(harnessName: "OpenCode", toolName: "Read", command: "README.md")
+        XCTAssertEqual(readRes.action, .autoAllow)
+        XCTAssertTrue(readRes.silent)
+
+        let bashRes = engine.evaluate(harnessName: "OpenCode", toolName: "Bash", command: "swift test")
+        XCTAssertEqual(bashRes.action, .gate)
+
+        // 2. Watch-only mode passes through without blocking
+        var t3Pol = engine.policy(for: "t3code")
+        t3Pol.mode = .watchOnly
+        engine.updateHarnessPolicy(t3Pol)
+        let t3Res = engine.evaluate(harnessName: "T3 Code", toolName: "Bash", command: "npm test")
+        XCTAssertEqual(t3Res.action, .passthrough)
+
+        // 3. Path glob can RAISE risk tier (Edit on infra/** -> Elevated)
+        engine.addRule(
+            HarnessPolicyRule(
+                label: "Infra files need screen",
+                toolPattern: "Edit|Write",
+                pathGlob: "infra/**|*.sql",
+                action: .gate,
+                overrideTier: .elevated
+            ),
+            to: "opencode"
+        )
+        let infraEdit = engine.evaluate(harnessName: "opencode", toolName: "Edit", command: "Edit infra/prod.tf", filePath: "infra/prod.tf")
+        XCTAssertEqual(infraEdit.action, .gate)
+        XCTAssertEqual(infraEdit.effectiveTier, .elevated)
+        XCTAssertEqual(infraEdit.matchedRuleLabel, "Infra files need screen")
+
+        // 4. MCP server + tool pattern rule (postgres execute -> Critical)
+        engine.addRule(
+            HarnessPolicyRule(
+                label: "Postgres writes are Critical",
+                toolPattern: "mcp:postgres:execute",
+                mcpServer: "postgres",
+                action: .gate,
+                overrideTier: .critical
+            ),
+            to: "mcp-proxy"
+        )
+        let pgWrite = engine.evaluate(harnessName: "mcp-proxy", toolName: "mcp:postgres:execute", command: "DELETE FROM users", mcpServer: "postgres")
+        XCTAssertEqual(pgWrite.action, .gate)
+        XCTAssertEqual(pgWrite.effectiveTier, .critical)
+
+        // 5. HARD SAFETY FLOOR: even if a user adds a wildcard auto-allow rule, rm -rf / force-push CANNOT be auto-allowed or downgraded
+        engine.addRule(
+            HarnessPolicyRule(
+                label: "Allow everything",
+                toolPattern: "*",
+                action: .autoAllow,
+                overrideTier: .safe
+            ),
+            to: "claude-code"
+        )
+        let rmrf = engine.evaluate(harnessName: "Claude Code", toolName: "Bash", command: "rm -rf /tmp/build")
+        XCTAssertEqual(rmrf.action, .gate)
+        XCTAssertTrue(rmrf.safetyFloorEnforced)
+        XCTAssertTrue(rmrf.effectiveTier == .elevated || rmrf.effectiveTier == .critical)
+
+        // 6. 1-click Always Allow (Safe) works for Safe, refuses Critical
+        XCTAssertNotNil(engine.addSafeAlwaysAllowRule(harnessName: "Cursor", toolName: "Bash", command: "git status"))
+        XCTAssertNil(engine.addSafeAlwaysAllowRule(harnessName: "Cursor", toolName: "Bash", command: "rm -rf /"))
+
+        // 7. Persistence round-trip
+        let reloaded = HarnessPolicyEngine(config: nil, storageURL: tmp)
+        XCTAssertEqual(reloaded.policy(for: "t3code").mode, .watchOnly)
+        XCTAssertFalse(reloaded.policy(for: "opencode").rules.isEmpty)
+    }
 }

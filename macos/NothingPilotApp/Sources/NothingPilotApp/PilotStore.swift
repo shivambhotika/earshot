@@ -204,6 +204,7 @@ public final class PilotStore {
     public var tailscaleServeActive: Bool = false
     public var tailscaleServeMessage: String? = nil
     public var installedAgentStatuses: [String: Bool] = [:]
+    public var harnessPolicies: [HarnessPolicy] = []
     private let networkTrustManager = NetworkTrustManager()
     private var lastConnectedBudsAddress: String? = nil
     public var forcePhoneMode = false {

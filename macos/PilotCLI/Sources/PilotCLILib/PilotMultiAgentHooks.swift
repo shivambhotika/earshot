@@ -334,6 +334,11 @@ public enum MultiAgentConfigInstaller {
         case cursor
         case codex
         case gemini
+        case opencode
+        case windsurf
+        case zed
+        case t3code
+        case cline
     }
 
     public static func resolvePilotBinaryPath() -> String {
@@ -393,6 +398,35 @@ public enum MultiAgentConfigInstaller {
                     : homeDir.appendingPathComponent(".gemini/settings.json")
                 try configureGemini(at: geminiURL, pilotBin: bin, install: install)
                 summary.append("\(install ? "Installed" : "Removed") Gemini CLI hooks & MCP (\(geminiURL.path))")
+
+            case .opencode:
+                let openCodeURL = projectScope
+                    ? cwd.appendingPathComponent("opencode.json")
+                    : homeDir.appendingPathComponent(".config/opencode/opencode.json")
+                try configureOpenCode(at: openCodeURL, pilotBin: bin, install: install)
+                summary.append("\(install ? "Installed" : "Removed") OpenCode MCP & hook bridge (\(openCodeURL.path))")
+
+            case .windsurf:
+                let wsMCP = homeDir.appendingPathComponent(".codeium/windsurf/mcp_config.json")
+                let wsHooks = homeDir.appendingPathComponent(".codeium/windsurf/hooks.json")
+                try configureMCPServersJSON(at: wsMCP, rootKey: "mcpServers", pilotBin: bin, install: install)
+                try configureCursorHooks(at: wsHooks, pilotBin: bin, install: install)
+                summary.append("\(install ? "Installed" : "Removed") Windsurf Cascade hooks & MCP (\(wsMCP.deletingLastPathComponent().path))")
+
+            case .zed:
+                let zedURL = homeDir.appendingPathComponent(".config/zed/settings.json")
+                try configureZed(at: zedURL, pilotBin: bin, install: install)
+                summary.append("\(install ? "Installed" : "Removed") Zed context server (\(zedURL.path))")
+
+            case .t3code:
+                let t3URL = homeDir.appendingPathComponent(".config/t3code/mcp.json")
+                try configureMCPServersJSON(at: t3URL, rootKey: "mcpServers", pilotBin: bin, install: install)
+                summary.append("\(install ? "Installed" : "Removed") T3 Code MCP (\(t3URL.path))")
+
+            case .cline:
+                let clineURL = homeDir.appendingPathComponent("Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json")
+                try configureMCPServersJSON(at: clineURL, rootKey: "mcpServers", pilotBin: bin, install: install)
+                summary.append("\(install ? "Installed" : "Removed") Cline / Roo MCP (\(clineURL.path))")
             }
         }
         return summary
@@ -413,6 +447,41 @@ public enum MultiAgentConfigInstaller {
         let backup = url.appendingPathExtension("bak.\(Int(Date().timeIntervalSince1970))")
         try? fm.copyItem(at: url, to: backup)
         return dict
+    }
+
+    private static func configureOpenCode(at url: URL, pilotBin: String, install: Bool) throws {
+        var root = try loadAndBackupJSON(at: url)
+        var mcp = (root["mcp"] as? [String: Any]) ?? [:]
+        for legacy in Brand.legacyMCPServerKeys { mcp.removeValue(forKey: legacy) }
+        if install {
+            mcp[Brand.mcpServerKey] = [
+                "type": "local",
+                "command": [pilotBin, "mcp"],
+                "enabled": true,
+            ]
+        } else {
+            mcp.removeValue(forKey: Brand.mcpServerKey)
+        }
+        root["mcp"] = mcp
+        try writeJSON(root, to: url)
+    }
+
+    private static func configureZed(at url: URL, pilotBin: String, install: Bool) throws {
+        var root = try loadAndBackupJSON(at: url)
+        var servers = (root["context_servers"] as? [String: Any]) ?? [:]
+        for legacy in Brand.legacyMCPServerKeys { servers.removeValue(forKey: legacy) }
+        if install {
+            servers[Brand.mcpServerKey] = [
+                "command": [
+                    "path": pilotBin,
+                    "args": ["mcp"],
+                ]
+            ]
+        } else {
+            servers.removeValue(forKey: Brand.mcpServerKey)
+        }
+        root["context_servers"] = servers
+        try writeJSON(root, to: url)
     }
 
     private static func writeJSON(_ dict: [String: Any], to url: URL) throws {

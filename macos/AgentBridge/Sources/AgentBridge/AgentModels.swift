@@ -98,6 +98,8 @@ public struct PendingApproval: Identifiable, Codable, Equatable, Sendable {
     public let terminalApp: String?
     public let terminalBundleID: String?
     public let sessionPID: Int?
+    public let matchedRule: String?
+    public let mcpServer: String?
 
     public init(
         id: String = UUID().uuidString,
@@ -115,7 +117,9 @@ public struct PendingApproval: Identifiable, Codable, Equatable, Sendable {
         diffPreview: String? = nil,
         terminalApp: String? = nil,
         terminalBundleID: String? = nil,
-        sessionPID: Int? = nil
+        sessionPID: Int? = nil,
+        matchedRule: String? = nil,
+        mcpServer: String? = nil
     ) {
         self.id = id
         self.shortNumber = shortNumber
@@ -133,6 +137,8 @@ public struct PendingApproval: Identifiable, Codable, Equatable, Sendable {
         self.terminalApp = terminalApp
         self.terminalBundleID = terminalBundleID
         self.sessionPID = sessionPID
+        self.matchedRule = matchedRule
+        self.mcpServer = mcpServer
     }
 }
 

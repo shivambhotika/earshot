@@ -14,6 +14,8 @@ public struct ApprovalRequestPayload: Codable, Sendable {
     public let terminalApp: String?
     public let terminalBundleID: String?
     public let sessionPID: Int?
+    public let filePath: String?
+    public let mcpServer: String?
 
     public init(
         sessionID: String,
@@ -27,7 +29,9 @@ public struct ApprovalRequestPayload: Codable, Sendable {
         diffPreview: String? = nil,
         terminalApp: String? = nil,
         terminalBundleID: String? = nil,
-        sessionPID: Int? = nil
+        sessionPID: Int? = nil,
+        filePath: String? = nil,
+        mcpServer: String? = nil
     ) {
         self.sessionID = sessionID
         self.agentName = agentName
@@ -41,6 +45,8 @@ public struct ApprovalRequestPayload: Codable, Sendable {
         self.terminalApp = terminalApp
         self.terminalBundleID = terminalBundleID
         self.sessionPID = sessionPID
+        self.filePath = filePath
+        self.mcpServer = mcpServer
     }
 }
 
@@ -261,6 +267,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
     public let inboxStore = SessionInboxStore()
     public let webPush: WebPushManager
     public let pairingManager = OneTimePairingManager(tokenTTLSeconds: 120.0)
+    /// Per-harness granular policy engine (strictly enforces RiskClassifier safety floor).
+    public let policyEngine = HarnessPolicyEngine()
     private var pendingPairingClaimConnection: (claimID: String, connection: NWConnection, timer: DispatchWorkItem)? = nil
     public var pairingClaimTimeoutSeconds: TimeInterval = 60.0
     private var shortcutToken: String
@@ -1640,13 +1648,52 @@ public final class AgentBridgeServer: @unchecked Sendable {
             }
             let assessment = RiskClassifier.classify(toolName: req.toolName, command: req.command)
 
+            // Per-harness granular policy engine (evaluated before gating; strictly preserves Elevated/Critical safety floor)
+            let policyResult = policyEngine.evaluate(
+                harnessName: req.agentName,
+                toolName: req.toolName,
+                command: req.command,
+                filePath: req.filePath,
+                mcpServer: req.mcpServer
+            )
+
+            if policyResult.action == .passthrough || policyResult.action == .autoAllow {
+                let decision = ApprovalDecision(
+                    approvalID: UUID().uuidString,
+                    resolution: policyResult.action == .autoAllow ? .allow : .passthrough,
+                    steerMessage: nil,
+                    decidedBy: "policy:\(policyResult.matchedRuleLabel)"
+                )
+                let activity = CommandHumanizer.shortActivity(toolName: req.toolName, command: req.command)
+                upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .running, summary: activity)
+                emitSnapshot()
+                sendJSON(decision, status: "200 OK", on: connection)
+                return
+            }
+
+            if policyResult.action == .deny {
+                let decision = ApprovalDecision(
+                    approvalID: UUID().uuidString,
+                    resolution: .deny,
+                    steerMessage: "Blocked by Earshot policy: \(policyResult.matchedRuleLabel)",
+                    decidedBy: "policy:\(policyResult.matchedRuleLabel)"
+                )
+                let activity = CommandHumanizer.shortActivity(toolName: req.toolName, command: req.command)
+                upsertSession(id: req.sessionID, agentName: req.agentName, repoName: req.repoName, status: .running, summary: activity)
+                emitSnapshot()
+                sendJSON(decision, status: "200 OK", on: connection)
+                return
+            }
+
+            let effectiveTier = policyResult.effectiveTier
+
             // Tester Fix #3: Gate ONLY terminal CLI sessions by default; non-CLI apps (T3 Code, Moshi, SDK)
             // and `bypassPermissions` sessions always get `.passthrough` unless user explicitly opts in.
             let shouldGate = HookScopePolicy.shouldGate(
                 entrypoint: req.entrypoint,
                 permissionMode: req.permissionMode,
                 guardMode: self.guardMode,
-                riskTier: assessment.tier,
+                riskTier: effectiveTier,
                 allowOtherClaudeApps: self.allowOtherClaudeApps
             )
 
@@ -1667,7 +1714,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
             // Explicitly user-whitelisted via Always Allow (scoped by entrypoint + repoPath so T3/other apps never inherit CLI allows!)
             let entryScope = (req.entrypoint?.isEmpty == false) ? req.entrypoint!.lowercased() : "cli"
             let repoKey = "\(entryScope)|" + ((req.repoPath?.isEmpty == false) ? req.repoPath! : req.repoName)
-            if (assessment.tier == .safe || assessment.tier == .standard),
+            if (effectiveTier == .safe || effectiveTier == .standard),
                alwaysAllowedByRepo[repoKey]?.contains(req.command.trimmingCharacters(in: .whitespacesAndNewlines)) == true {
                 let autoDecision = ApprovalDecision(
                     approvalID: UUID().uuidString,
@@ -1689,7 +1736,7 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 repoName: req.repoName,
                 toolName: req.toolName,
                 command: req.command,
-                risk: assessment.tier,
+                risk: effectiveTier,
                 approveGesturePhrase: self.approveGesturePhrase,
                 approvalNumber: number
             )
@@ -1702,12 +1749,14 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 toolName: req.toolName,
                 rawCommand: req.command,
                 humanizedSummary: summary,
-                riskTier: assessment.tier,
+                riskTier: effectiveTier,
                 riskReason: assessment.reason,
                 diffPreview: req.diffPreview,
                 terminalApp: req.terminalApp,
                 terminalBundleID: req.terminalBundleID,
-                sessionPID: req.sessionPID
+                sessionPID: req.sessionPID,
+                matchedRule: policyResult.matchedRuleLabel,
+                mcpServer: req.mcpServer
             )
             upsertSession(
                 id: req.sessionID,

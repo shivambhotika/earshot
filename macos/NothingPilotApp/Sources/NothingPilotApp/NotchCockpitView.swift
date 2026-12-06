@@ -1038,6 +1038,15 @@ public struct NotchCockpitView: View {
                     .foregroundStyle(p.textSecondary)
                     .lineLimit(1)
 
+                if let mcp = item.mcpServer, !mcp.isEmpty {
+                    Text("MCP:\(mcp.uppercased())")
+                        .font(NothingType.label(8, weight: .bold))
+                        .foregroundStyle(p.interactive)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .overlay(Capsule().stroke(p.interactive.opacity(0.6), lineWidth: 1))
+                }
+
                 Spacer()
 
                 let totalPending = store.agentSnapshot.pendingApprovals.count
@@ -1079,6 +1088,29 @@ public struct NotchCockpitView: View {
                 .font(NothingType.body(12, weight: .medium))
                 .foregroundStyle(p.textDisplay)
                 .fixedSize(horizontal: false, vertical: true)
+
+            if item.matchedRule != nil || item.riskTier == .safe {
+                HStack(spacing: 8) {
+                    if let rule = item.matchedRule, !rule.isEmpty {
+                        Text("RULE: \(rule)")
+                            .font(NothingType.label(8))
+                            .foregroundStyle(p.textSecondary)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    if item.riskTier == .safe {
+                        Button("ALWAYS ALLOW (SAFE)") {
+                            store.learnSafeAlwaysAllow(for: item)
+                        }
+                        .font(NothingType.label(8, weight: .bold))
+                        .foregroundStyle(p.success)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .overlay(Capsule().stroke(p.success.opacity(0.55), lineWidth: 1))
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
 
             Text(item.rawCommand)
                 .font(NothingType.label(10))
