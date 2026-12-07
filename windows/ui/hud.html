@@ -9,8 +9,9 @@
 </head>
 <body>
   <div id="hud-shell" class="hud-shell collapsed">
-    <!-- Collapsed Pill Bar (always visible, click to expand) -->
+    <!-- Collapsed Pill Bar (always visible, click to expand, grip to drag) -->
     <div id="pill-bar" class="pill-bar">
+      <div class="drag-grip" data-tauri-drag-region title="Drag pill to reposition">⋮⋮</div>
       <div id="pill-trigger" class="pill-left" title="Click to expand Earshot (Alt+Shift+Z)">
         <span id="status-dot" class="status-dot"></span>
         <span id="pill-label" class="pill-label mono">READY · WATCHING TOOLS</span>
@@ -37,6 +38,10 @@
 
       <!-- AGENTS TAB -->
       <section id="tab-agents" class="tab-panel active">
+        <div id="update-banner" class="update-banner hidden">
+          <span id="update-banner-text" class="mono">UPDATE AVAILABLE</span>
+          <button id="btn-update-open" class="btn btn-primary" style="padding:4px 10px;">SETTINGS</button>
+        </div>
         <div id="claims-container"></div>
         <div id="approvals-container"></div>
         <div id="sessions-container"></div>

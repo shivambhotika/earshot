@@ -59,6 +59,9 @@ pub async fn start_server(state: AppState) -> Result<(), String> {
         // Inbox & Media & Buds
         .route("/v1/inbox", post(handle_inbox_add))
         .route("/v1/inbox/pop", get(handle_inbox_pop))
+        .route("/v1/policies/allow-safe", post(handle_allow_safe_policy))
+        .route("/v1/push/vapid-key", get(handle_push_vapid_key))
+        .route("/v1/push/subscribe", post(handle_push_subscribe).delete(handle_push_subscribe))
         .route("/v1/phone/media", post(handle_media_control))
         .route("/v1/buds/state", get(handle_buds_state))
         .route("/v1/buds/noise", post(handle_buds_noise))
@@ -796,6 +799,44 @@ async fn handle_inbox_pop(
     };
     state.bump_revision();
     (StatusCode::OK, Json(json!({ "items": items })))
+}
+
+async fn handle_allow_safe_policy(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> impl IntoResponse {
+    if let Err(e) = verify_auth(&state, addr, &headers, &Method::POST, "/v1/policies/allow-safe", &body) {
+        return e;
+    }
+    let approved = state.approve_all_safe("policy-allow-safe");
+    (StatusCode::OK, Json(json!({ "ok": true, "approved": approved })))
+}
+
+async fn handle_push_vapid_key(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    if let Err(e) = verify_auth(&state, addr, &headers, &Method::GET, "/v1/push/vapid-key", &[]) {
+        return e;
+    }
+    (StatusCode::OK, Json(json!({ "publicKey": "", "supported": false })))
+}
+
+async fn handle_push_subscribe(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> impl IntoResponse {
+    if let Err(e) = verify_auth(&state, addr, &headers, &Method::POST, "/v1/push/subscribe", &body) {
+        if verify_auth(&state, addr, &headers, &Method::DELETE, "/v1/push/subscribe", &body).is_err() {
+            return e;
+        }
+    }
+    (StatusCode::OK, Json(json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]

@@ -33,6 +33,16 @@
       <h1>Changelog</h1>
       <p>Every release of Nothing Pilot for macOS and Android, including hardware safety notes.</p>
       <p>All notable changes to Earshot (formerly Nothing Pilot) are documented here.</p>
+<section class="cl-release" id="v1-2-0"><h2>v1.2.0 — Earshot for Windows 10/11 (Tauri v2 + Rust) (2026-12-07)</h2>
+<ul>
+<li><strong>Native Windows 10/11 App (<code>windows/</code>):</strong> Built with Tauri v2 + Rust + WebView2 (~6–8 MB footprint, zero runtime prerequisites) matching the Nothing Design System v3.0 look &amp; feel.</li>
+<li><strong>Full Wire-Compatible <code>AgentBridge</code>:</strong> 100% compatible with the existing iPhone Safari web app and Android APK — including X25519 v3 one-time QR pairing, 1-for-1 <code>/v1/pair/handoff</code> device replacement, per-device HMAC-SHA256 authentication, sliding-window rate limiting, and <strong>Windows DPAPI</strong> encrypted secret storage.</li>
+<li><strong>Fast Native Windows Agent Hooks (<code>earshot.exe hook</code>):</strong> Headless ~3 ms Rust CLI hook shim for Claude Code (plus Cursor, Codex, Windsurf, and OpenCode detection) — no Git Bash or Python dependency required.</li>
+<li><strong>Floating Top-Center HUD Pill &amp; System Tray:</strong> Pre-warmed <code>#000000</code> Nothing HUD pill with zero first-paint flash, live status dot, inline 4-line diff previews, Global Hotkeys (<code>Alt+Shift+Y</code>/<code>N</code>/<code>Z</code>/<code>M</code>), Auto-Keep-Awake (<code>SetThreadExecutionState</code>), Launch at Login (<code>HKCU\...\Run</code>), Call Auto-Silence (Windows mic-in-use detection), Universal Now Playing controls (WinRT <code>GlobalSystemMediaTransportControls</code>), and Nothing/CMF Buds RFCOMM protocol framing.</li>
+<li><strong>One-Command Windows Installer &amp; CI:</strong> Added <code>site/install.ps1</code> (<code>irm https://tryearshot.vercel.app/install.ps1 | iex</code>), macOS/Windows auto-detecting switcher on <code>tryearshot.vercel.app</code>, and GitHub Actions <code>windows-latest</code> build + test pipeline.</li>
+</ul>
+
+</section>
 <section class="cl-release" id="v1-1-3"><h2>v1.1.3 — 1-for-1 Pairing Handoff, Beta Updater Parity &amp; Earshot Release Assets (2026-12-07)</h2>
 <ul>
 <li><strong>1-for-1 Safari Handoff Security Fix:</strong> <code>/v1/pair/handoff</code> now binds to the requesting device ID and revokes/replaces the source browser&#x27;s key on claim — preventing any paired device from silently adding an extra unauthorized device without Mac confirmation.</li>

@@ -35,6 +35,7 @@ pub fn maybe_run_cli(args: &[String]) -> Option<i32> {
             let msg = args[2..].join(" ");
             Some(run_notify(&msg))
         }
+        "uninstall" => Some(run_uninstall()),
         _ => None,
     }
 }
@@ -297,5 +298,48 @@ fn run_doctor() -> i32 {
         Ok(r) if r.status().is_success() => println!("Bridge:     RUNNING (http://127.0.0.1:{DEFAULT_PORT})"),
         _ => println!("Bridge:     STOPPED (start Earshot to activate)"),
     }
+    0
+}
+
+fn run_uninstall() -> i32 {
+    println!("Uninstalling Earshot hooks and startup entries...");
+    // 1. Remove Launch at Login registry key
+    let _ = crate::win_platform::set_launch_at_login(false);
+
+    // 2. Clean Earshot entries from ~/.claude/settings.json (preserving all other user config)
+    if let Some(home) = dirs::home_dir() {
+        let settings_path = home.join(".claude").join("settings.json");
+        if settings_path.exists() {
+            if let Ok(raw) = std::fs::read_to_string(&settings_path) {
+                let _ = std::fs::write(home.join(".claude").join("settings.json.earshot-backup"), &raw);
+                if let Ok(mut root) = serde_json::from_str::<Value>(&raw) {
+                    if let Some(hooks_obj) = root.get_mut("hooks").and_then(|h| h.as_object_mut()) {
+                        for (_, arr_val) in hooks_obj.iter_mut() {
+                            if let Some(arr) = arr_val.as_array_mut() {
+                                arr.retain(|item| !item.to_string().contains("hook claude"));
+                            }
+                        }
+                    }
+                    if let Ok(pretty) = serde_json::to_string_pretty(&root) {
+                        let _ = std::fs::write(&settings_path, pretty);
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Remove Start Menu shortcut if present
+    if let Some(roaming) = dirs::config_dir() {
+        let lnk = roaming
+            .join("Microsoft")
+            .join("Windows")
+            .join("Start Menu")
+            .join("Programs")
+            .join("Earshot.lnk");
+        let _ = std::fs::remove_file(lnk);
+    }
+
+    println!("Removed Earshot hooks (backup saved at ~/.claude/settings.json.earshot-backup), startup item, and Start Menu shortcut.");
+    println!("To delete pairing keys & app files, remove %LOCALAPPDATA%\\Earshot and %LOCALAPPDATA%\\Programs\\Earshot.");
     0
 }

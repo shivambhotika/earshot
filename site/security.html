@@ -22,7 +22,8 @@
       <li><strong>What this means for you:</strong> If you install via the manual zip, macOS asks you to confirm once in <em>System Settings → Privacy &amp; Security → Open Anyway</em>. If you use <code>install.sh</code>, the script verifies the SHA-256 checksum and certificate fingerprint before clearing quarantine on <code>Earshot.app</code> only.</li>
       <li><strong>Pinned macOS signing certificate SHA-256:</strong><br/><code>4da8c01d8f0eb78a4248c09bf732f9a8a3813d6a4c45b4ad980cf5350951070b</code></li>
       <li><strong>Pinned Android APK certificate SHA-256:</strong><br/><code>4dde1a14732c3905569673be49b5b44be5578cf5321cc25a5ce3eb8909bc275e</code></li>
-      <li><strong>Verify yourself:</strong> Check the zip's SHA-256 against <code>release.json</code>, verify the app's leaf certificate fingerprint matches the pin above, or run <code>./scripts/build-from-source.sh</code> to compile locally with only the Xcode Command Line Tools.</li>
+      <li><strong>Windows SmartScreen:</strong> Earshot for Windows (2.4 MB installer / 3.1 MB zip, built on public GitHub Actions <code>windows-latest</code>) is not EV-code-signed (~$300/yr). Windows Defender SmartScreen may show a one-time <em>More info → Run anyway</em> prompt. <code>install.ps1</code> verifies the release SHA-256 checksum against the Ed25519-signed <code>release.json</code> before extracting.</li>
+      <li><strong>Verify yourself:</strong> Check the zip's SHA-256 against <code>release.json</code>, verify the app's leaf certificate fingerprint matches the pin above, or run <code>./scripts/build-from-source.sh</code> (macOS) / <code>cargo tauri build</code> (Windows) to compile locally.</li>
     </ul>
 
     <h2>2. Encryption &amp; authentication</h2>
@@ -34,6 +35,7 @@
     <h2>3. Where secrets are stored</h2>
     <ul>
       <li><strong>Mac:</strong> Base pairing key and per-device keys are stored in the macOS Keychain (<code>kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly</code>, never synced to iCloud Keychain). Local hook and Shortcut tokens remain <code>0600</code> files in <code>~/Library/Application Support/NothingPilot/</code> so shell hooks can read them.</li>
+      <li><strong>Windows:</strong> Per-device pairing keys and the local bridge secret are encrypted with Windows DPAPI (<code>CryptProtectData</code>, current-user scope) in <code>%LOCALAPPDATA%\Earshot\secrets.dpapi</code>.</li>
       <li><strong>Android:</strong> Keys are wrapped by the Android Keystore and backups are disabled (<code>android:allowBackup="false"</code>).</li>
       <li><strong>iPhone / browser web app:</strong> Stored in browser <code>localStorage</code> scoped to your Mac's origin.</li>
     </ul>

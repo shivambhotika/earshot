@@ -46,6 +46,10 @@
     invoke("open_window", { label: "settings" });
   });
 
+  document.getElementById("btn-update-open").addEventListener("click", () => {
+    invoke("open_window", { label: "settings" });
+  });
+
   btnPairPhone.addEventListener("click", () => {
     invoke("open_window", { label: "setup" });
   });
@@ -172,6 +176,15 @@
       b.addEventListener("click", () => invoke("resolve_pairing_claim", { claimId: b.dataset.claimDeny, approve: false }))
     );
 
+    // Update banner
+    const updBanner = document.getElementById("update-banner");
+    if (st.availableUpdate && st.availableUpdate.version) {
+      document.getElementById("update-banner-text").textContent = `UPDATE READY · v${st.availableUpdate.version}`;
+      updBanner.classList.remove("hidden");
+    } else {
+      updBanner.classList.add("hidden");
+    }
+
     // Approvals
     const approvalsEl = document.getElementById("approvals-container");
     approvalsEl.innerHTML = approvals
@@ -185,6 +198,7 @@
         <div class="row-title">${esc(a.humanizedSummary)}</div>
         <div class="row-sub">${esc(a.riskReason)}</div>
         ${a.diffPreview ? `<pre class="diff-box">${esc(a.diffPreview)}</pre>` : ""}
+        <input class="steer-input" data-steer="${esc(a.id)}" type="text" placeholder="Optional note to steer agent on Deny…" />
         <div class="card-actions">
           <button class="btn" data-deny="${esc(a.id)}">DENY</button>
           <button class="btn btn-primary" data-allow="${esc(a.id)}">ALLOW</button>
@@ -197,7 +211,11 @@
       b.addEventListener("click", () => invoke("decide_approval", { approvalId: b.dataset.allow, resolution: "allow", steerMessage: null }))
     );
     approvalsEl.querySelectorAll("[data-deny]").forEach((b) =>
-      b.addEventListener("click", () => invoke("decide_approval", { approvalId: b.dataset.deny, resolution: "deny", steerMessage: null }))
+      b.addEventListener("click", () => {
+        const inp = approvalsEl.querySelector(`[data-steer="${b.dataset.deny}"]`);
+        const steer = inp && inp.value.trim() ? inp.value.trim() : null;
+        invoke("decide_approval", { approvalId: b.dataset.deny, resolution: "deny", steerMessage: steer });
+      })
     );
 
     const safeCount = approvals.filter((a) => a.riskTier === "safe").length;

@@ -20,7 +20,7 @@ if (-not $manifest) {
     throw "Could not fetch Earshot release manifest. Check your internet connection."
 }
 
-$version = $manifest.version
+$version = if ($manifest.winVersion) { $manifest.winVersion } else { $manifest.version }
 $zipUrl = $manifest.winZipUrl
 $expectedSha = $manifest.winSha256
 

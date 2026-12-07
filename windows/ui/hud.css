@@ -15,12 +15,60 @@
 
 .pill-bar {
   height: 40px;
-  padding: 0 8px 0 14px;
+  padding: 0 8px 0 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-shrink: 0;
+  gap: 6px;
+}
+
+.drag-grip {
+  color: var(--text-dim);
+  font-size: 11px;
+  line-height: 1;
+  padding: 6px 4px;
+  cursor: grab;
+  flex-shrink: 0;
+  letter-spacing: -1px;
+}
+
+.drag-grip:hover {
+  color: var(--text-muted);
+}
+
+.drag-grip:active {
+  cursor: grabbing;
+}
+
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: 8px;
+  background: var(--red-soft);
+  border: 1px solid rgba(215, 25, 33, 0.45);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  font-size: 11px;
+}
+
+.steer-input {
+  width: 100%;
+  background: #060607;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  padding: 7px 9px;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.steer-input:focus {
+  border-color: var(--border-strong);
 }
 
 .pill-left {

@@ -11,6 +11,8 @@ use serde::Deserialize;
 #[serde(rename_all = "camelCase")]
 pub struct SignedReleaseManifest {
     pub version: String,
+    #[serde(default)]
+    pub win_version: Option<String>,
     pub date: String,
     pub public: bool,
     #[serde(default)]
@@ -21,6 +23,12 @@ pub struct SignedReleaseManifest {
     pub notes: Option<Vec<String>>,
     #[serde(default)]
     pub changelog_url: Option<String>,
+}
+
+impl SignedReleaseManifest {
+    pub fn effective_win_version(&self) -> &str {
+        self.win_version.as_deref().unwrap_or(&self.version)
+    }
 }
 
 pub fn verify_ed25519_signature(manifest_bytes: &[u8], sig_b64: &str, pubkey_b64: &str) -> bool {
@@ -114,7 +122,7 @@ pub async fn check_for_updates(channel: &str) -> Option<UpdateInfoPayload> {
         );
         match (beta, stable) {
             (Some(b), Some(s)) => {
-                if is_semver_greater(&s.version, &b.version) { Some(s) } else { Some(b) }
+                if is_semver_greater(s.effective_win_version(), b.effective_win_version()) { Some(s) } else { Some(b) }
             }
             (Some(b), None) => Some(b),
             (None, Some(s)) => Some(s),
@@ -124,7 +132,8 @@ pub async fn check_for_updates(channel: &str) -> Option<UpdateInfoPayload> {
         fetch_verified(&client, "release.json").await
     }?;
 
-    if !is_semver_greater(&candidate.version, VERSION) {
+    let target_ver = candidate.effective_win_version().to_string();
+    if !is_semver_greater(&target_ver, VERSION) {
         return None;
     }
     let dl = candidate.win_zip_url?;
@@ -132,7 +141,7 @@ pub async fn check_for_updates(channel: &str) -> Option<UpdateInfoPayload> {
         return None;
     }
     Some(UpdateInfoPayload {
-        version: candidate.version,
+        version: target_ver,
         date: candidate.date,
         download_url: dl,
         sha256: candidate.win_sha256.unwrap_or_default(),
