@@ -37,11 +37,11 @@ jobs:
         run: cargo test --verbose
 
       - name: Install Tauri CLI v2 (prebuilt binary, ~3s)
-        uses: taiki-e/install-action@cargo-tauri
+        run: npm install -g @tauri-apps/cli@2
 
       - name: Build Earshot for Windows (Tauri v2)
         working-directory: windows/src-tauri
-        run: cargo tauri build --bundles nsis
+        run: tauri build --bundles nsis
 
       - name: Smoke-test compiled earshot.exe CLI
         shell: pwsh
