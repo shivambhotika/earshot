@@ -4,7 +4,7 @@
 
 ![Earshot 60-second demo](site/assets/demo-poster.svg)
 
-Earshot tells you in your earbuds when Claude Code, Codex, Cursor or Gemini needs you. Approve safe steps with a tap on your earbuds, from your phone, or from the Mac notch. Dangerous steps always need your screen. Free, open source, and runs on your own Mac.
+Earshot tells you in your earbuds when Claude Code, Codex, Cursor or Gemini needs you. Approve safe steps with a tap on your earbuds, from your phone, from the Mac notch, or from the Windows floating HUD pill. Dangerous steps always need your screen. Free, open source, and runs locally on **macOS 14+** and **Windows 10/11**.
 
 ## Install (macOS 14+)
 
@@ -25,6 +25,25 @@ cd earshot
 ```
 
 *(Homebrew is skipped in 1.0 because Homebrew deprecated `--no-quarantine`, so an unnotarized third-party cask still hits Gatekeeper instead of opening cleanly.)*
+
+## Install (Windows 10/11)
+
+**Option 1 — One command in PowerShell** ([read the script first](https://tryearshot.vercel.app/install.ps1)):
+
+```powershell
+irm https://tryearshot.vercel.app/install.ps1 | iex
+```
+
+**Option 2 — Manual download:** Download `Earshot-1.2.0-windows-x64.zip` (portable) or `Earshot-1.2.0-windows-x64-setup.exe` (installer) from [GitHub Releases](https://github.com/shivambhotika/earshot/releases). *(If Windows Defender SmartScreen prompts on first run because Earshot is free and indie-distributed, click **More info → Run anyway**.)*
+
+**Option 3 — Build from source** (Rust + Tauri v2):
+
+```powershell
+git clone https://github.com/shivambhotika/earshot.git
+cd earshot\windows\src-tauri
+cargo test
+cargo tauri build
+```
 
 ## Quick start (3 steps, under 2 minutes)
 
@@ -59,7 +78,7 @@ Earshot is a free open-source project and is **not** notarized by Apple (\$99/yr
 - **Pinned macOS cert SHA-256:** `4da8c01d8f0eb78a4248c09bf732f9a8a3813d6a4c45b4ad980cf5350951070b`
 - **Pinned Android cert SHA-256:** `4dde1a14732c3905569673be49b5b44be5578cf5321cc25a5ce3eb8909bc275e`
 
-Phone pairing uses a 2-minute one-time QR with X25519 ephemeral key exchange, per-device keys in macOS Keychain & Android Keystore, HMAC-SHA256 authentication, and AES-256-GCM encryption. Read [SECURITY.md](SECURITY.md) or the [Security page](https://tryearshot.vercel.app/security).
+Phone pairing uses a 2-minute one-time QR with X25519 ephemeral key exchange, per-device keys in macOS Keychain, Windows DPAPI, and Android Keystore, HMAC-SHA256 authentication, and AES-256-GCM encryption. Read [SECURITY.md](SECURITY.md) or the [Security page](https://tryearshot.vercel.app/security).
 
 ## Tests
 
@@ -68,6 +87,7 @@ Phone pairing uses a 2-minute one-time QR with X25519 ephemeral key exchange, pe
 (cd macos/AgentBridge && swift test)
 (cd macos/AudioEngine && swift test)
 (cd macos/PilotCLI && swift test)
+(cd windows/src-tauri && cargo test)
 bash mobile/android/test-logic.sh
 ```
 

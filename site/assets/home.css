@@ -478,3 +478,16 @@ footer { padding: 40px 0 64px; font-size: 13px; color: var(--text-disabled); }
   font-family: "Space Mono", monospace; font-size: 11px; letter-spacing: 0.08em;
 }
 .foot-links a { color: var(--text-secondary); }
+
+.os-switch {
+  display: inline-flex; gap: 4px; margin-bottom: 12px;
+  padding: 3px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface);
+}
+.os-pill {
+  appearance: none; border: none; background: transparent;
+  color: var(--text-secondary); cursor: pointer;
+  font-family: "Space Mono", monospace; font-size: 11px; letter-spacing: 0.08em;
+  padding: 6px 14px; border-radius: 999px; transition: background 0.14s ease, color 0.14s ease;
+}
+.os-pill.active { background: var(--accent); color: #ffffff; }

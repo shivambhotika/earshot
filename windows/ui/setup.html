@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Earshot — Setup</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="stylesheet" href="windows.css" />
+</head>
+<body data-page="setup">
+  <div class="win-header">
+    <div class="brand-mark">
+      <span class="brand-dot"></span>
+      <span class="brand-title">Earshot Setup</span>
+    </div>
+    <div class="step-dots">
+      <span class="step-dot active" data-dot="1"></span>
+      <span class="step-dot" data-dot="2"></span>
+      <span class="step-dot" data-dot="3"></span>
+    </div>
+  </div>
+
+  <!-- Step 1: Connect AI Tools -->
+  <section id="step-1" class="card">
+    <div class="caps">STEP 1 OF 3 · AI CODING TOOLS</div>
+    <div class="step-title">Connect your AI agents</div>
+    <div class="step-sub">Earshot installs a fast native Windows hook (<code>earshot.exe hook</code>) for Claude Code and detects Cursor, Codex, Windsurf, and OpenCode automatically.</div>
+    <div id="setup-tools" class="tool-pills"></div>
+    <div class="row">
+      <button id="btn-install-hooks" class="btn btn-primary">INSTALL HOOKS</button>
+      <span id="hook-status" class="status-msg"></span>
+    </div>
+  </section>
+
+  <!-- Step 2: Pair Phone -->
+  <section id="step-2" class="card hidden">
+    <div class="caps">STEP 2 OF 3 · PHONE COMPANION (OPTIONAL)</div>
+    <div class="step-title">Pair your iPhone or Android</div>
+    <div class="step-sub">Scan this one-time 2-minute QR code on the same Wi-Fi network. Keys are exchanged end-to-end with X25519 and stored in Windows DPAPI.</div>
+    <div class="qr-wrap">
+      <div id="qr-box" class="qr-box"><span class="caps">LOADING…</span></div>
+      <div style="flex:1; display:flex; flex-direction:column; gap:8px;">
+        <div class="caps">OR OPEN ON PHONE</div>
+        <input id="qr-url" class="url-box" readonly />
+        <div class="row">
+          <button id="btn-refresh-qr" class="btn">NEW CODE</button>
+          <button id="btn-copy-qr" class="btn">COPY LINK</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Step 3: Audio & Ready -->
+  <section id="step-3" class="card hidden">
+    <div class="caps">STEP 3 OF 3 · AUDIO &amp; HEADPHONES</div>
+    <div class="step-title">Works with any headphones</div>
+    <div class="step-sub">Earshot speaks approvals and completions over your default Windows audio output and auto-silences during Zoom, Teams, or Discord calls.</div>
+    <div class="row">
+      <div>
+        <div class="row-title">Voice Announcements</div>
+        <div class="row-sub">Speak when an agent needs you</div>
+      </div>
+      <label class="nothing-switch"><input id="setup-voice" type="checkbox" checked /><span class="nothing-slider"></span></label>
+    </div>
+    <div class="row">
+      <div>
+        <div class="row-title">Launch at Windows Login</div>
+        <div class="row-sub">Start quietly in the System Tray</div>
+      </div>
+      <label class="nothing-switch"><input id="setup-login" type="checkbox" /><span class="nothing-slider"></span></label>
+    </div>
+    <div class="row">
+      <button id="btn-test-voice" class="btn">TEST VOICE</button>
+      <span class="caps">HOTKEY: ALT+SHIFT+Z</span>
+    </div>
+  </section>
+
+  <div class="footer-bar">
+    <button id="btn-back" class="btn btn-ghost hidden">BACK</button>
+    <div style="display:flex; gap:8px; margin-left:auto;">
+      <button id="btn-skip" class="btn btn-ghost">SKIP</button>
+      <button id="btn-next" class="btn btn-primary">NEXT</button>
+    </div>
+  </div>
+
+  <script src="windows.js"></script>
+</body>
+</html>

@@ -16,12 +16,49 @@
     });
   }
 
+  // Platform toggle (macOS <-> Windows, auto-detects Windows)
+  const OS_CONFIG = {
+    mac: {
+      cmd: "curl -fsSL https://tryearshot.vercel.app/install.sh | bash",
+      scriptHref: "/install.sh",
+      scriptLabel: "Read install.sh",
+      note: "Terminal install avoids macOS Sequoia's Gatekeeper popup (Earshot is free & indie-signed without Apple's $99/yr tax)."
+    },
+    win: {
+      cmd: "irm https://tryearshot.vercel.app/install.ps1 | iex",
+      scriptHref: "/install.ps1",
+      scriptLabel: "Read install.ps1",
+      note: "Runs on Windows 10/11 (no admin required). If Windows SmartScreen prompts on first run, click More info -> Run anyway."
+    }
+  };
+  let activeOs = /win/i.test(navigator.platform || navigator.userAgent || "") ? "win" : "mac";
+  const heroCmdEl = document.getElementById("heroCmd");
+  const scriptLinkEl = document.getElementById("installScriptLink");
+  const gateNoteEl = document.getElementById("osGateNote");
+
+  function setOs(os) {
+    activeOs = os === "win" ? "win" : "mac";
+    const cfg = OS_CONFIG[activeOs];
+    if (heroCmdEl) heroCmdEl.textContent = cfg.cmd;
+    if (scriptLinkEl) {
+      scriptLinkEl.href = cfg.scriptHref;
+      scriptLinkEl.textContent = cfg.scriptLabel;
+    }
+    if (gateNoteEl) gateNoteEl.textContent = cfg.note;
+    document.querySelectorAll(".os-pill").forEach((b) => {
+      b.classList.toggle("active", b.dataset.os === activeOs);
+    });
+  }
+  document.querySelectorAll(".os-pill").forEach((b) => {
+    b.addEventListener("click", () => setOs(b.dataset.os));
+  });
+  setOs(activeOs);
+
   // Copy install command
-  const INSTALL_CMD = "curl -fsSL https://tryearshot.vercel.app/install.sh | bash";
   const copyBtn = document.getElementById("copyInstallBtn");
   if (copyBtn) {
     copyBtn.addEventListener("click", () => {
-      navigator.clipboard?.writeText(INSTALL_CMD).then(() => {
+      navigator.clipboard?.writeText(OS_CONFIG[activeOs].cmd).then(() => {
         copyBtn.textContent = "COPIED";
         setTimeout(() => { copyBtn.textContent = "COPY"; }, 1800);
       });

@@ -36,9 +36,14 @@
   <main class="wrap">
     <!-- 1. Hero + Interactive Notch -->
     <section id="hero">
-      <span class="kicker">MACOS 14+ · 3.6 MB · LOCAL · FREE &amp; MIT OPEN SOURCE</span>
+      <span class="kicker">MACOS 14+ &amp; WINDOWS 10/11 · LOCAL · FREE &amp; MIT OPEN SOURCE</span>
       <h1>Walk away. Your AI agents keep working.</h1>
-      <p class="lead">Earshot reads permission prompts from Claude Code, Cursor, Codex, and Gemini straight into your earbuds or phone — while keeping dangerous commands locked to your Mac screen.</p>
+      <p class="lead">Earshot reads permission prompts from Claude Code, Cursor, Codex, and Gemini straight into your earbuds or phone — while keeping dangerous commands locked to your desktop screen.</p>
+
+      <div class="os-switch" role="tablist" aria-label="Operating system">
+        <button class="os-pill active" data-os="mac" type="button">MACOS 14+</button>
+        <button class="os-pill" data-os="win" type="button">WINDOWS 10/11</button>
+      </div>
 
       <div class="install-bar">
         <div class="install-cmd" id="heroCmd">curl -fsSL https://tryearshot.vercel.app/install.sh | bash</div>
@@ -47,11 +52,11 @@
 
       <div class="hero-meta">
         <a id="zipDownloadBtn" href="https://github.com/shivambhotika/earshot/releases/latest">Download .zip (v1.1.3)</a>
-        <a href="/install.sh">Read install.sh</a>
+        <a id="installScriptLink" href="/install.sh">Read install.sh</a>
         <a href="#build-from-source">Build from source</a>
         <a href="/security">Verify cert fingerprint</a>
       </div>
-      <p class="gatekeeper-note">
+      <p class="gatekeeper-note" id="osGateNote">
         Terminal install avoids macOS Sequoia's Gatekeeper popup (Earshot is free &amp; indie-signed without Apple's $99/yr tax).
       </p>
 

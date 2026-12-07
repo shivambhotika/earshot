@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Earshot — Settings</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="stylesheet" href="windows.css" />
+</head>
+<body data-page="settings">
+  <div class="win-header">
+    <div class="brand-mark">
+      <span class="brand-dot"></span>
+      <span class="brand-title">Settings</span>
+    </div>
+    <div class="seg-control">
+      <button class="seg-btn active" data-mode="basic">BASIC</button>
+      <button class="seg-btn" data-mode="advanced">ADVANCED</button>
+    </div>
+  </div>
+
+  <!-- General & Audio -->
+  <div class="card">
+    <div class="caps">GENERAL &amp; AUDIO</div>
+    <div class="row">
+      <div>
+        <div class="row-title">Voice Announcements</div>
+        <div class="row-sub">Speak approvals &amp; agent completions</div>
+      </div>
+      <label class="nothing-switch"><input id="set-voice" type="checkbox" /><span class="nothing-slider"></span></label>
+    </div>
+    <div class="row">
+      <div>
+        <div class="row-title">Call Auto-Silence</div>
+        <div class="row-sub">Pause spoken alerts while your mic is active</div>
+      </div>
+      <label class="nothing-switch"><input id="set-call" type="checkbox" /><span class="nothing-slider"></span></label>
+    </div>
+    <div class="row">
+      <div>
+        <div class="row-title">Auto-Keep-Awake</div>
+        <div class="row-sub">Prevent Windows sleep while agents are running</div>
+      </div>
+      <label class="nothing-switch"><input id="set-awake" type="checkbox" /><span class="nothing-slider"></span></label>
+    </div>
+    <div class="row">
+      <div>
+        <div class="row-title">Launch at Login</div>
+        <div class="row-sub">Start Earshot automatically with Windows</div>
+      </div>
+      <label class="nothing-switch"><input id="set-login" type="checkbox" /><span class="nothing-slider"></span></label>
+    </div>
+  </div>
+
+  <!-- Paired Devices -->
+  <div class="card">
+    <div class="row">
+      <div class="caps">PAIRED PHONES</div>
+      <button id="btn-pair-new" class="btn">PAIR PHONE</button>
+    </div>
+    <div id="paired-devices-list"></div>
+  </div>
+
+  <!-- Advanced Section -->
+  <div id="advanced-section" class="hidden">
+    <div class="card">
+      <div class="caps">GLOBAL HOTKEYS</div>
+      <div class="hotkey-grid">
+        <span>Approve All Safe</span><kbd>Alt + Shift + Y</kbd>
+        <span>Deny Top Approval</span><kbd>Alt + Shift + N</kbd>
+        <span>Toggle HUD Pill</span><kbd>Alt + Shift + Z</kbd>
+        <span>Mute / Unmute Voice</span><kbd>Alt + Shift + M</kbd>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="caps">UPDATES &amp; DIAGNOSTICS</div>
+      <div class="row">
+        <div>
+          <div class="row-title">Release Channel</div>
+          <div class="row-sub" id="version-label">Earshot v1.2.0 · Ed25519 verified</div>
+        </div>
+        <div class="seg-control" id="channel-seg">
+          <button class="seg-btn" data-channel="stable">STABLE</button>
+          <button class="seg-btn" data-channel="beta">BETA</button>
+        </div>
+      </div>
+      <div class="row">
+        <button id="btn-reinstall-hooks" class="btn">REINSTALL HOOKS</button>
+        <button id="btn-check-updates" class="btn btn-primary">CHECK UPDATES</button>
+      </div>
+      <div id="update-status" class="status-msg"></div>
+    </div>
+  </div>
+
+  <script src="windows.js"></script>
+</body>
+</html>

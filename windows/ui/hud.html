@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Earshot HUD</title>
+  <link rel="stylesheet" href="tokens.css" />
+  <link rel="stylesheet" href="hud.css" />
+</head>
+<body>
+  <div id="hud-shell" class="hud-shell collapsed">
+    <!-- Collapsed Pill Bar (always visible, click to expand) -->
+    <div id="pill-bar" class="pill-bar">
+      <div id="pill-trigger" class="pill-left" title="Click to expand Earshot (Alt+Shift+Z)">
+        <span id="status-dot" class="status-dot"></span>
+        <span id="pill-label" class="pill-label mono">READY · WATCHING TOOLS</span>
+      </div>
+      <div class="pill-actions">
+        <span id="pending-pill" class="pending-pill hidden">0</span>
+        <button id="btn-quick-mute" class="icon-btn" title="Toggle Mute (Alt+Shift+M)" aria-label="Toggle Mute">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        </button>
+        <button id="btn-open-settings" class="icon-btn" title="Settings" aria-label="Settings">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Expanded Drawer -->
+    <div id="hud-drawer" class="hud-drawer hidden">
+      <div class="tab-bar">
+        <button class="tab-btn active" data-tab="agents">AGENTS</button>
+        <button class="tab-btn" data-tab="media">MEDIA</button>
+        <button class="tab-btn" data-tab="voice">VOICE</button>
+        <button class="tab-btn" data-tab="buds">BUDS</button>
+      </div>
+
+      <!-- AGENTS TAB -->
+      <section id="tab-agents" class="tab-panel active">
+        <div id="claims-container"></div>
+        <div id="approvals-container"></div>
+        <div id="sessions-container"></div>
+        <div id="receipts-container"></div>
+        <div class="drawer-footer">
+          <button id="btn-pair-phone" class="btn">PAIR PHONE</button>
+          <button id="btn-approve-safe" class="btn btn-primary hidden">APPROVE SAFE</button>
+        </div>
+      </section>
+
+      <!-- MEDIA TAB -->
+      <section id="tab-media" class="tab-panel">
+        <div class="media-card">
+          <div class="caps" id="media-source">SYSTEM MEDIA</div>
+          <div class="media-title" id="media-title">Nothing playing right now</div>
+          <div class="media-artist" id="media-artist">Play audio in Chrome, Edge, Spotify, or VLC</div>
+          <div class="media-controls">
+            <button class="icon-btn media-btn" data-media="previous" title="Previous">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="19 20 9 12 19 4 19 20"/><rect x="5" y="4" width="2" height="16"/></svg>
+            </button>
+            <button class="icon-btn media-btn primary-media" data-media="playpause" title="Play / Pause">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            </button>
+            <button class="icon-btn media-btn" data-media="next" title="Next">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 4 15 12 5 20 5 4"/><rect x="17" y="4" width="2" height="16"/></svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VOICE TAB (Calm 3-group layout) -->
+      <section id="tab-voice" class="tab-panel">
+        <div class="group-card">
+          <div class="caps">AUDIO ALERTS</div>
+          <div class="row">
+            <div>
+              <div class="row-title">Voice Announcements</div>
+              <div class="row-sub">Speak approvals & completions</div>
+            </div>
+            <label class="nothing-switch"><input id="tog-voice" type="checkbox" /><span class="nothing-slider"></span></label>
+          </div>
+          <div class="row">
+            <div>
+              <div class="row-title">Call Auto-Silence</div>
+              <div class="row-sub" id="call-status-sub">Mutes when mic is active</div>
+            </div>
+            <label class="nothing-switch"><input id="tog-call" type="checkbox" /><span class="nothing-slider"></span></label>
+          </div>
+        </div>
+
+        <div class="group-card">
+          <div class="caps">GUARD MODE</div>
+          <div class="seg-control" id="guard-seg">
+            <button class="seg-btn" data-guard="monitorOnly">MONITOR</button>
+            <button class="seg-btn" data-guard="guardSafe">GUARD SAFE</button>
+            <button class="seg-btn" data-guard="guardAll">GUARD ALL</button>
+          </div>
+        </div>
+
+        <div class="group-card">
+          <div class="caps">QUIET HOURS</div>
+          <div class="snooze-row">
+            <button class="btn" data-snooze="15">15M</button>
+            <button class="btn" data-snooze="30">30M</button>
+            <button class="btn" data-snooze="60">1H</button>
+            <button class="btn btn-ghost" data-snooze="0">CLEAR</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- BUDS TAB -->
+      <section id="tab-buds" class="tab-panel">
+        <div id="buds-disconnected" class="empty-card">
+          <div class="caps">ANY HEADPHONES SUPPORTED</div>
+          <div class="empty-title">No Nothing / CMF Buds connected</div>
+          <div class="empty-sub">Earshot voice alerts work with any Bluetooth or wired headphones. Pair Nothing or CMF Buds in Windows Bluetooth Settings for ANC &amp; battery controls.</div>
+        </div>
+
+        <div id="buds-connected" class="hidden">
+          <div class="group-card">
+            <div class="row">
+              <div>
+                <div class="row-title" id="buds-name">Nothing Ear</div>
+                <div class="row-sub mono" id="buds-battery">L --% · R --% · CASE --%</div>
+              </div>
+              <span class="badge badge-safe">CONNECTED</span>
+            </div>
+            <div class="seg-control" id="anc-seg">
+              <button class="seg-btn" data-anc="ANC">ANC</button>
+              <button class="seg-btn" data-anc="TRANSPARENCY">TRANS</button>
+              <button class="seg-btn" data-anc="OFF">OFF</button>
+            </div>
+          </div>
+
+          <details class="more-disclosure">
+            <summary class="caps">MORE BUDS CONTROLS</summary>
+            <div class="group-card">
+              <div class="caps">EQ PRESET</div>
+              <div class="seg-control" id="eq-seg">
+                <button class="seg-btn" data-eq="BALANCED">BALANCED</button>
+                <button class="seg-btn" data-eq="VOICE">VOICE</button>
+                <button class="seg-btn" data-eq="BASS">BASS</button>
+                <button class="seg-btn" data-eq="TREBLE">TREBLE</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script src="hud.js"></script>
+</body>
+</html>

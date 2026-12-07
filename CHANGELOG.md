@@ -2,6 +2,14 @@
 
 All notable changes to Earshot (formerly Nothing Pilot) are documented here.
 
+## v1.2.0 — Earshot for Windows 10/11 (Tauri v2 + Rust) (2026-12-07)
+
+- **Native Windows 10/11 App (`windows/`):** Built with Tauri v2 + Rust + WebView2 (~6–8 MB footprint, zero runtime prerequisites) matching the Nothing Design System v3.0 look & feel.
+- **Full Wire-Compatible `AgentBridge`:** 100% compatible with the existing iPhone Safari web app and Android APK — including X25519 v3 one-time QR pairing, 1-for-1 `/v1/pair/handoff` device replacement, per-device HMAC-SHA256 authentication, sliding-window rate limiting, and **Windows DPAPI** encrypted secret storage.
+- **Fast Native Windows Agent Hooks (`earshot.exe hook`):** Headless ~3 ms Rust CLI hook shim for Claude Code (plus Cursor, Codex, Windsurf, and OpenCode detection) — no Git Bash or Python dependency required.
+- **Floating Top-Center HUD Pill & System Tray:** Pre-warmed `#000000` Nothing HUD pill with zero first-paint flash, live status dot, inline 4-line diff previews, Global Hotkeys (`Alt+Shift+Y`/`N`/`Z`/`M`), Auto-Keep-Awake (`SetThreadExecutionState`), Launch at Login (`HKCU\...\Run`), Call Auto-Silence (Windows mic-in-use detection), Universal Now Playing controls (WinRT `GlobalSystemMediaTransportControls`), and Nothing/CMF Buds RFCOMM protocol framing.
+- **One-Command Windows Installer & CI:** Added `site/install.ps1` (`irm https://tryearshot.vercel.app/install.ps1 | iex`), macOS/Windows auto-detecting switcher on `tryearshot.vercel.app`, and GitHub Actions `windows-latest` build + test pipeline.
+
 ## v1.1.3 — 1-for-1 Pairing Handoff, Beta Updater Parity & Earshot Release Assets (2026-12-07)
 
 - **1-for-1 Safari Handoff Security Fix:** `/v1/pair/handoff` now binds to the requesting device ID and revokes/replaces the source browser's key on claim — preventing any paired device from silently adding an extra unauthorized device without Mac confirmation.

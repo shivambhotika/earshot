@@ -1,0 +1,83 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Earshot",
+  "version": "1.2.0",
+  "identifier": "com.nothingpilot.app",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "hud",
+        "title": "Earshot",
+        "url": "hud.html",
+        "width": 310,
+        "height": 42,
+        "resizable": false,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "shadow": true,
+        "visible": true,
+        "focus": false,
+        "backgroundColor": "#000000"
+      },
+      {
+        "label": "setup",
+        "title": "Earshot — Setup",
+        "url": "setup.html",
+        "width": 520,
+        "height": 460,
+        "resizable": false,
+        "decorations": true,
+        "center": true,
+        "visible": false,
+        "backgroundColor": "#000000"
+      },
+      {
+        "label": "settings",
+        "title": "Earshot — Settings",
+        "url": "settings.html",
+        "width": 540,
+        "height": 540,
+        "resizable": false,
+        "decorations": true,
+        "center": true,
+        "visible": false,
+        "backgroundColor": "#000000"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://127.0.0.1:47321"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
+    "resources": {
+      "../../mobile/index.html": "mobile/index.html",
+      "../../mobile/app.js": "mobile/app.js",
+      "../../mobile/styles.css": "mobile/styles.css",
+      "../../mobile/manifest.json": "mobile/manifest.json",
+      "../../mobile/sw.js": "mobile/sw.js",
+      "../../mobile/brand.js": "mobile/brand.js",
+      "../../mobile/pair-v3.js": "mobile/pair-v3.js",
+      "../../mobile/icons/*": "mobile/icons/"
+    },
+    "windows": {
+      "nsis": {
+        "displayLanguageSelector": false,
+        "installMode": "currentUser"
+      }
+    }
+  }
+}
