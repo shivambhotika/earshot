@@ -36,7 +36,7 @@ pub fn hmac_signature_hex(
     body: &[u8],
     channel: Option<&str>,
 ) -> String {
-    let mut mac = HmacSha256::new_from_slice(key.as_bytes()).expect("HMAC accepts any key size");
+    let mut mac = <HmacSha256 as Mac>::new_from_slice(key.as_bytes()).expect("HMAC accepts any key size");
     mac.update(method.to_uppercase().as_bytes());
     mac.update(path.as_bytes());
     mac.update(timestamp.as_bytes());
