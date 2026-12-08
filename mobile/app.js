@@ -421,7 +421,43 @@ function renderThumbBar(approvals) {
   document.body.classList.add("has-thumb-bar");
 }
 
+function renderUsageCard(usage) {
+  const card = document.getElementById("usageCard");
+  const pre = document.getElementById("usageLines");
+  if (!card || !pre) return;
+  if (!usage || (!usage.claude && !usage.codex && !usage.codexFormatUnavailable)) {
+    card.hidden = true;
+    return;
+  }
+  const bar = (pct) => {
+    const f = pct >= 87.5 ? 4 : pct >= 62.5 ? 3 : pct >= 37.5 ? 2 : pct >= 12.5 ? 1 : 0;
+    return "▮".repeat(f) + "▯".repeat(4 - f);
+  };
+  const fmt = (prov, win, w) => {
+    const p = Math.round(Math.max(0, Math.min(100, w.usedPercentage || 0)));
+    return `${prov.padEnd(6)} ${win}  ${bar(p)} ${String(p).padStart(3)}%`;
+  };
+  const lines = [];
+  if (usage.claude) {
+    if (usage.claude.fiveHour) lines.push(fmt("CLAUDE", "5H", usage.claude.fiveHour));
+    if (usage.claude.sevenDay) lines.push(fmt("", "WK", usage.claude.sevenDay));
+  }
+  if (usage.codexFormatUnavailable) {
+    lines.push("CODEX  unavailable (format changed)");
+  } else if (usage.codex) {
+    if (usage.codex.fiveHour) lines.push(fmt("CODEX", "5H", usage.codex.fiveHour));
+    if (usage.codex.sevenDay) lines.push(fmt("", "WK", usage.codex.sevenDay));
+  }
+  if (!lines.length) {
+    card.hidden = true;
+    return;
+  }
+  pre.textContent = lines.join("\n");
+  card.hidden = false;
+}
+
 function render(snapshot) {
+  renderUsageCard(snapshot?.usage);
   lastRenderedSnapshot = snapshot;
   if (snapshot.macName) {
     recordPairedMac(window.location.origin, PAIRING_KEY, snapshot.macName);

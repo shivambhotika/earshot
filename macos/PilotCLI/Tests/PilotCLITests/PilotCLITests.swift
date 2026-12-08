@@ -283,4 +283,46 @@ final class PilotCLITests: XCTestCase {
         let resolved = PilotShellWrapper.resolveRealBinary(named: "rm", realPath: "\(shimDir.path):/bin:/usr/bin")
         XCTAssertEqual(resolved, "/bin/rm")
     }
+
+    func testU1StatuslineWrapModePassthroughSpeedAndU4UsageExitCode2() throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("u1-cli-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        let usageURL = tmpDir.appendingPathComponent("usage-claude.json")
+
+        let now = Date()
+        let reset5h = Int(now.addingTimeInterval(3600).timeIntervalSince1970)
+        let stdinJSON = Data("""
+        {"rate_limits":{"five_hour":{"used_percentage":96.0,"resets_at":\(reset5h)},"seven_day":{"used_percentage":20.0,"resets_at":\(reset5h + 86400)}},"context_window":{"used_percentage":61.0}}
+        """.utf8)
+
+        // 1. Speed benchmark: direct statusline runs in < 50 ms
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let direct = PilotUsageCLI.runStatusline(stdinData: stdinJSON, wrapCommand: nil, usageFileURL: usageURL, postToLocalBridge: false, now: now)
+        let elapsedMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
+        XCTAssertEqual(direct.exitCode, 0)
+        XCTAssertEqual(String(data: direct.stdout, encoding: .utf8), "5h 96% · wk 20% · ctx 61%\n")
+        XCTAssertLessThan(elapsedMs, 50.0, "statusline must finish in < 50 ms (took \(elapsedMs) ms)")
+
+        // 2. Wrap mode passes stdout and non-zero exit code through unchanged
+        let wrapped = PilotUsageCLI.runStatusline(
+            stdinData: stdinJSON,
+            wrapCommand: "printf 'USER_CUSTOM_LINE'; exit 7",
+            usageFileURL: usageURL,
+            postToLocalBridge: false,
+            now: now
+        )
+        XCTAssertEqual(wrapped.exitCode, 7)
+        XCTAssertEqual(String(data: wrapped.stdout, encoding: .utf8), "USER_CUSTOM_LINE")
+
+        // 3. `earshot usage` returns exit code 2 when any 5h window >= 95%
+        let (code, output) = PilotUsageCLI.runUsageCommand(asJSON: false, claudeURL: usageURL, codexSessionsRoot: tmpDir, now: now)
+        XCTAssertEqual(code, 2)
+        XCTAssertTrue(output.contains("CLAUDE"))
+        XCTAssertTrue(output.contains("96%"))
+
+        let (jsonCode, jsonOut) = PilotUsageCLI.runUsageCommand(asJSON: true, claudeURL: usageURL, codexSessionsRoot: tmpDir, now: now)
+        XCTAssertEqual(jsonCode, 2)
+        XCTAssertTrue(jsonOut.contains("\"usedPercentage\" : 96"))
+    }
 }

@@ -304,6 +304,7 @@ public struct AgentBridgeSnapshot: Codable, Equatable, Sendable {
     public var inboxItems: [SessionInboxItem]?
     public var pendingPhoneMediaCommand: String?
     public var webPushSubscribedCount: Int?
+    public var usage: UsageAggregateSnapshot?
 
     public init(
         sessions: [AgentSession] = [],
@@ -320,7 +321,8 @@ public struct AgentBridgeSnapshot: Codable, Equatable, Sendable {
         macName: String? = nil,
         inboxItems: [SessionInboxItem]? = nil,
         pendingPhoneMediaCommand: String? = nil,
-        webPushSubscribedCount: Int? = nil
+        webPushSubscribedCount: Int? = nil,
+        usage: UsageAggregateSnapshot? = nil
     ) {
         self.sessions = sessions
         self.pendingApprovals = pendingApprovals
@@ -337,6 +339,7 @@ public struct AgentBridgeSnapshot: Codable, Equatable, Sendable {
         self.inboxItems = inboxItems
         self.pendingPhoneMediaCommand = pendingPhoneMediaCommand
         self.webPushSubscribedCount = webPushSubscribedCount
+        self.usage = usage
     }
 }
 

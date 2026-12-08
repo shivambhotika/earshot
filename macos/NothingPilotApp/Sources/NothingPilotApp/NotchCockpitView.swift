@@ -55,6 +55,7 @@ public struct NotchBezelShape: Shape {
 public struct NotchCockpitView: View {
     @Bindable var store: PilotStore
     @ObservedObject private var afterMeeting = AfterMeetingController.shared
+    @ObservedObject private var usage = UsageController.shared
     @State private var expandedMeetingQuoteID: String? = nil
     let geometry: NotchGeometry
     let expandedWidth: CGFloat
@@ -129,6 +130,9 @@ public struct NotchCockpitView: View {
                     // Main Content
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 16) {
+                            if store.selectedTab == .agents {
+                                usageOverviewBlock
+                            }
                             if let dirty = afterMeeting.dirtyRepoWarning {
                                 dirtyRepoBanner(repoPath: dirty.repoPath)
                             } else if let batch = afterMeeting.activeBatch {
@@ -432,33 +436,49 @@ public struct NotchCockpitView: View {
                 Spacer(minLength: 16)
             }
 
-            // Right Wing: Crisp ANC icon + micro segmented battery bar + %
+            // Right Wing: Battery OR Usage (Auto switches to Usage once any 5h window >= 70%)
             HStack(spacing: 5) {
-                Image(systemName: ancSystemIcon)
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundStyle(store.deviceState.noiseControl?.mode == .anc ? p.textDisplay : p.textSecondary)
-
-                if let level = store.deviceState.battery.lowestPrimaryLevel {
-                    if store.hasLowBattery {
-                        Circle()
-                            .fill(p.accent)
-                            .frame(width: 5, height: 5)
-                    }
+                if usage.shouldShowUsageInDormantPill(), let top = usage.aggregate.highestFiveHour() {
+                    let isRed = top.percent >= 90.0
+                    let filled = max(0, min(4, Int((top.percent / 25.0).rounded())))
                     SegmentedBar(
-                        filledSegments: max(1, Int((Double(level) / 25.0).rounded())),
+                        filledSegments: filled,
                         totalSegments: 4,
-                        activeColor: level <= 15 ? p.accent : p.textDisplay,
+                        activeColor: isRed ? p.accent : p.textDisplay,
                         emptyColor: p.borderVisible
                     )
                     .frame(width: 22)
 
-                    Text("\(level)%")
+                    Text("\(top.code) \(Int(top.percent.rounded()))%")
                         .font(NothingType.label(9, weight: .bold))
-                        .foregroundStyle(level <= 15 ? p.accent : p.textPrimary)
+                        .foregroundStyle(isRed ? p.accent : (top.isStale ? p.textSecondary : p.textPrimary))
                 } else {
-                    Text("--")
-                        .font(NothingType.label(9))
-                        .foregroundStyle(p.textDisabled)
+                    Image(systemName: ancSystemIcon)
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(store.deviceState.noiseControl?.mode == .anc ? p.textDisplay : p.textSecondary)
+
+                    if let level = store.deviceState.battery.lowestPrimaryLevel {
+                        if store.hasLowBattery {
+                            Circle()
+                                .fill(p.accent)
+                                .frame(width: 5, height: 5)
+                        }
+                        SegmentedBar(
+                            filledSegments: max(1, Int((Double(level) / 25.0).rounded())),
+                            totalSegments: 4,
+                            activeColor: level <= 15 ? p.accent : p.textDisplay,
+                            emptyColor: p.borderVisible
+                        )
+                        .frame(width: 22)
+
+                        Text("\(level)%")
+                            .font(NothingType.label(9, weight: .bold))
+                            .foregroundStyle(level <= 15 ? p.accent : p.textPrimary)
+                    } else {
+                        Text("--")
+                            .font(NothingType.label(9))
+                            .foregroundStyle(p.textDisabled)
+                    }
                 }
             }
             .frame(width: wingWidth, alignment: .trailing)
@@ -2037,6 +2057,51 @@ public struct NotchCockpitView: View {
         .padding(.vertical, 10)
         .background(p.surface)
         .overlay(Rectangle().fill(p.accent).frame(height: 1), alignment: .bottom)
+    }
+
+    private var usageOverviewBlock: some View {
+        let lines = usage.aggregate.formattedLines()
+        return Group {
+            if !lines.isEmpty || usage.activeWarningBanner != nil {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("USAGE")
+                            .font(NothingType.label(9, weight: .bold))
+                            .tracking(1.1)
+                            .foregroundStyle(p.textDisabled)
+                        Spacer()
+                        if let c = usage.aggregate.claude, let ctx = c.contextUsedPercentage {
+                            let isWarn = ctx >= 85.0
+                            Text(isWarn ? "ctx \(Int(ctx.rounded()))% · will auto-compact soon" : "ctx \(Int(ctx.rounded()))%")
+                                .font(NothingType.label(9, weight: .bold))
+                                .foregroundStyle(isWarn ? Color.orange : p.textSecondary)
+                        }
+                    }
+                    if let banner = usage.activeWarningBanner {
+                        HStack(spacing: 6) {
+                            Text(banner.message)
+                                .font(NothingType.body(11))
+                                .foregroundStyle(banner.kind == .limited100 || banner.kind == .threshold95 ? p.accent : p.textPrimary)
+                            if banner.switchToCodexHint {
+                                Text("· Switch to Codex")
+                                    .font(NothingType.label(9, weight: .bold))
+                                    .foregroundStyle(p.success)
+                            }
+                        }
+                    }
+                    ForEach(lines, id: \.self) { line in
+                        let isStale = line.contains("as of ")
+                        let isUnavailable = line.contains("unavailable")
+                        Text(line)
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(isStale || isUnavailable ? p.textSecondary : p.textPrimary)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 10).fill(p.surface).overlay(RoundedRectangle(cornerRadius: 10).stroke(p.border, lineWidth: 1)))
+            }
+        }
     }
 
     private func dirtyRepoBanner(repoPath: String) -> some View {

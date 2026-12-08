@@ -1,0 +1,732 @@
+import Foundation
+
+// MARK: - Earshot 1.4 ("How much is left"): Local-Only Claude & Codex Usage Monitor
+// Zero network calls. Zero message text retained.
+
+public enum DormantPillRightMode: String, Codable, CaseIterable, Equatable, Sendable {
+    case battery = "Battery"
+    case usage = "Usage"
+    case auto = "Auto"
+}
+
+public struct UsageWindow: Codable, Equatable, Sendable {
+    public let usedPercentage: Double
+    public let resetsAt: Date?
+    public let windowMinutes: Int?
+
+    public init(usedPercentage: Double, resetsAt: Date? = nil, windowMinutes: Int? = nil) {
+        self.usedPercentage = max(0, min(100, usedPercentage))
+        self.resetsAt = resetsAt
+        self.windowMinutes = windowMinutes
+    }
+
+    public func isReset(at now: Date = Date()) -> Bool {
+        guard let resetsAt else { return false }
+        return now >= resetsAt
+    }
+
+    public func effectivePercentage(at now: Date = Date()) -> Double {
+        isReset(at: now) ? 0.0 : usedPercentage
+    }
+
+    public func isStale(observedAt: Date, at now: Date = Date()) -> Bool {
+        guard !isReset(at: now) else { return false }
+        return now.timeIntervalSince(observedAt) > 1800.0 // > 30 min
+    }
+
+    /// 4-segment Nothing dot-matrix style bar (`▮▮▮▯`).
+    public func fourSegmentBar(at now: Date = Date()) -> String {
+        let pct = effectivePercentage(at: now)
+        let filled: Int
+        if pct >= 87.5 { filled = 4 }
+        else if pct >= 62.5 { filled = 3 }
+        else if pct >= 37.5 { filled = 2 }
+        else if pct >= 12.5 { filled = 1 }
+        else { filled = 0 }
+        return String(repeating: "▮", count: filled) + String(repeating: "▯", count: 4 - filled)
+    }
+
+    public func resetDisplayLabel(isWeekly: Bool = false, at now: Date = Date()) -> String? {
+        guard let resetsAt else { return nil }
+        if now >= resetsAt { return "reset" }
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        if isWeekly {
+            df.dateFormat = "EEE"
+        } else {
+            df.dateFormat = "h:mm a"
+        }
+        return "resets \(df.string(from: resetsAt).lowercased())"
+    }
+}
+
+/// Strictly allowlisted Claude Code `statusLine` reading — NEVER stores message text or full paths.
+public struct ClaudeStatuslineSnapshot: Codable, Equatable, Sendable {
+    public let fiveHour: UsageWindow?
+    public let sevenDay: UsageWindow?
+    public let contextUsedPercentage: Double?
+    public let totalCostUSDEstimate: Double?
+    public let sessionID: String?
+    /// Basename ONLY of `workspace.project_dir` (never full path).
+    public let projectBasename: String?
+    public let promptCacheExpiresAt: Date?
+    public let observedAt: Date
+
+    public init(
+        fiveHour: UsageWindow? = nil,
+        sevenDay: UsageWindow? = nil,
+        contextUsedPercentage: Double? = nil,
+        totalCostUSDEstimate: Double? = nil,
+        sessionID: String? = nil,
+        projectBasename: String? = nil,
+        promptCacheExpiresAt: Date? = nil,
+        observedAt: Date = Date()
+    ) {
+        self.fiveHour = fiveHour
+        self.sevenDay = sevenDay
+        self.contextUsedPercentage = contextUsedPercentage.map { max(0, min(100, $0)) }
+        self.totalCostUSDEstimate = totalCostUSDEstimate
+        self.sessionID = sessionID
+        self.projectBasename = projectBasename
+        self.promptCacheExpiresAt = promptCacheExpiresAt
+        self.observedAt = observedAt
+    }
+}
+
+/// Strictly allowlisted Codex CLI `rate_limits` reading — NEVER stores message content.
+public struct CodexUsageSnapshot: Codable, Equatable, Sendable {
+    public let fiveHour: UsageWindow?
+    public let sevenDay: UsageWindow?
+    public let observedAt: Date
+
+    public init(fiveHour: UsageWindow? = nil, sevenDay: UsageWindow? = nil, observedAt: Date = Date()) {
+        self.fiveHour = fiveHour
+        self.sevenDay = sevenDay
+        self.observedAt = observedAt
+    }
+}
+
+/// Combined usage payload served in `/v1/state`, Mac notch, phone UI, and `earshot usage`.
+public struct UsageAggregateSnapshot: Codable, Equatable, Sendable {
+    public var claude: ClaudeStatuslineSnapshot?
+    public var codex: CodexUsageSnapshot?
+    public var codexFormatUnavailable: Bool
+    public var sessionContextByID: [String: Double]
+
+    public init(
+        claude: ClaudeStatuslineSnapshot? = nil,
+        codex: CodexUsageSnapshot? = nil,
+        codexFormatUnavailable: Bool = false,
+        sessionContextByID: [String: Double] = [:]
+    ) {
+        self.claude = claude
+        self.codex = codex
+        self.codexFormatUnavailable = codexFormatUnavailable
+        self.sessionContextByID = sessionContextByID
+    }
+
+    /// Returns the highest active 5-hour window (`"C"` for Claude, `"X"` for Codex) for the dormant pill.
+    public func highestFiveHour(at now: Date = Date()) -> (code: String, percent: Double, isStale: Bool)? {
+        var best: (code: String, percent: Double, isStale: Bool)? = nil
+        if let c = claude, let w = c.fiveHour {
+            let pct = w.effectivePercentage(at: now)
+            best = ("C", pct, w.isStale(observedAt: c.observedAt, at: now))
+        }
+        if let x = codex, !codexFormatUnavailable, let w = x.fiveHour {
+            let pct = w.effectivePercentage(at: now)
+            if best == nil || pct > best!.percent {
+                best = ("X", pct, w.isStale(observedAt: x.observedAt, at: now))
+            }
+        }
+        return best
+    }
+
+    public func anyFiveHourAtOrAbove(_ threshold: Double, at now: Date = Date()) -> Bool {
+        if let c = claude?.fiveHour, c.effectivePercentage(at: now) >= threshold { return true }
+        if !codexFormatUnavailable, let x = codex?.fiveHour, x.effectivePercentage(at: now) >= threshold { return true }
+        return false
+    }
+
+    /// Numbers-only 4-line summary for phone/widget & CLI (zero repo names).
+    public func formattedLines(at now: Date = Date()) -> [String] {
+        var lines: [String] = []
+        if let c = claude {
+            if let w5 = c.fiveHour {
+                lines.append(Self.formatRow(provider: "CLAUDE", window: "5H", data: w5, observedAt: c.observedAt, isWeekly: false, now: now))
+            }
+            if let w7 = c.sevenDay {
+                lines.append(Self.formatRow(provider: "      ", window: "WK", data: w7, observedAt: c.observedAt, isWeekly: true, now: now))
+            }
+        }
+        if codexFormatUnavailable {
+            lines.append("CODEX    unavailable (format changed)")
+        } else if let x = codex {
+            if let w5 = x.fiveHour {
+                lines.append(Self.formatRow(provider: "CODEX ", window: "5H", data: w5, observedAt: x.observedAt, isWeekly: false, now: now))
+            }
+            if let w7 = x.sevenDay {
+                lines.append(Self.formatRow(provider: "      ", window: "WK", data: w7, observedAt: x.observedAt, isWeekly: true, now: now))
+            }
+        }
+        return lines
+    }
+
+    public static func formatStaleAge(observedAt: Date) -> String {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "h:mm a"
+        return "as of \(df.string(from: observedAt).lowercased())"
+    }
+
+    private static func formatRow(
+        provider: String,
+        window: String,
+        data: UsageWindow,
+        observedAt: Date,
+        isWeekly: Bool,
+        now: Date
+    ) -> String {
+        let bar = data.fourSegmentBar(at: now)
+        let pctInt = Int(data.effectivePercentage(at: now).rounded())
+        let pctStr = String(format: "%3d%%", pctInt)
+        let suffix: String
+        if data.isReset(at: now) {
+            suffix = "reset"
+        } else if data.isStale(observedAt: observedAt, at: now) {
+            suffix = formatStaleAge(observedAt: observedAt)
+        } else {
+            suffix = data.resetDisplayLabel(isWeekly: isWeekly, at: now) ?? ""
+        }
+        return "\(provider)   \(window)  \(bar) \(pctStr)\(suffix.isEmpty ? "" : "   \(suffix)")"
+    }
+}
+
+// MARK: - U1: Strict Claude Statusline Parser
+
+public enum ClaudeStatuslineParser {
+    /// Parses Claude Code `statusLine` stdin JSON, keeping ONLY the 6 allowlisted fields.
+    /// Any extra keys (messages, prompts, transcripts, env) are immediately discarded.
+    public static func parse(_ data: Data, now: Date = Date()) -> ClaudeStatuslineSnapshot? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+
+        var fiveHour: UsageWindow? = nil
+        var sevenDay: UsageWindow? = nil
+        if let rl = root["rate_limits"] as? [String: Any] {
+            if let fh = rl["five_hour"] as? [String: Any], let pct = parseDouble(fh["used_percentage"]) {
+                let resetDate = parseEpochDate(fh["resets_at"])
+                fiveHour = UsageWindow(usedPercentage: pct, resetsAt: resetDate, windowMinutes: 300)
+            }
+            if let sd = rl["seven_day"] as? [String: Any], let pct = parseDouble(sd["used_percentage"]) {
+                let resetDate = parseEpochDate(sd["resets_at"])
+                sevenDay = UsageWindow(usedPercentage: pct, resetsAt: resetDate, windowMinutes: 10080)
+            }
+        }
+
+        let ctxPct: Double? = (root["context_window"] as? [String: Any]).flatMap { parseDouble($0["used_percentage"]) }
+        let costUSD: Double? = (root["cost"] as? [String: Any]).flatMap { parseDouble($0["total_cost_usd"]) }
+        let sessionID: String? = (root["session_id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let projectBasename: String? = (root["workspace"] as? [String: Any])
+            .flatMap { $0["project_dir"] as? String }
+            .map { URL(fileURLWithPath: $0).lastPathComponent }
+            .flatMap { $0.isEmpty ? nil : $0 }
+        let cacheExp: Date? = (root["prompt_cache"] as? [String: Any]).flatMap { parseEpochDate($0["expires_at"]) }
+
+        return ClaudeStatuslineSnapshot(
+            fiveHour: fiveHour,
+            sevenDay: sevenDay,
+            contextUsedPercentage: ctxPct,
+            totalCostUSDEstimate: costUSD,
+            sessionID: (sessionID?.isEmpty == false) ? sessionID : nil,
+            projectBasename: projectBasename,
+            promptCacheExpiresAt: cacheExp,
+            observedAt: now
+        )
+    }
+
+    /// Formats the compact status line printed by `earshot statusline`: `5h 34% · wk 12% · ctx 61%`.
+    public static func formatStatusLine(_ snap: ClaudeStatuslineSnapshot, now: Date = Date()) -> String {
+        var parts: [String] = []
+        if let fh = snap.fiveHour {
+            parts.append("5h \(Int(fh.effectivePercentage(at: now).rounded()))%")
+        }
+        if let sd = snap.sevenDay {
+            parts.append("wk \(Int(sd.effectivePercentage(at: now).rounded()))%")
+        }
+        if let ctx = snap.contextUsedPercentage {
+            parts.append("ctx \(Int(ctx.rounded()))%")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private static func parseDouble(_ any: Any?) -> Double? {
+        if let d = any as? Double { return d }
+        if let i = any as? Int { return Double(i) }
+        if let n = any as? NSNumber { return n.doubleValue }
+        return nil
+    }
+
+    private static func parseEpochDate(_ any: Any?) -> Date? {
+        guard let secs = parseDouble(any), secs > 1_000_000_000 else { return nil }
+        return Date(timeIntervalSince1970: secs)
+    }
+}
+
+// MARK: - U1: Defensive Codex Session Log Parser (Last 64 KB only, Fails Closed After 3 Failures)
+
+public enum CodexUsageParser {
+    public static let maxTailBytes: Int = 64 * 1024
+
+    /// Scans backwards through the tail bytes of a Codex `.jsonl` log for the last line containing `"rate_limits"`,
+    /// decoding ONLY `primary` and `secondary` rate-limit windows. Never keeps message text.
+    public static func parseTailBytes(_ data: Data, now: Date = Date()) -> CodexUsageSnapshot? {
+        guard let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+            return nil
+        }
+        let lines = text.split(whereSeparator: \.isNewline)
+        for rawLine in lines.reversed() {
+            guard rawLine.contains("\"rate_limits\"") else { continue }
+            guard let lineData = String(rawLine).data(using: .utf8),
+                  let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any] else {
+                continue
+            }
+            if let rl = extractRateLimitsObject(from: obj) {
+                let primary = parseWindow(rl["primary"] as? [String: Any])
+                let secondary = parseWindow(rl["secondary"] as? [String: Any])
+                if primary != nil || secondary != nil {
+                    return CodexUsageSnapshot(fiveHour: primary, sevenDay: secondary, observedAt: now)
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Reads ONLY the last 64 KB of the newest `.jsonl` file under `sessionsRoot`.
+    public static func readNewestSessionTail(sessionsRoot: URL) -> Data? {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(
+            at: sessionsRoot,
+            includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else { return nil }
+
+        var newestURL: URL? = nil
+        var newestDate: Date = .distantPast
+        for case let url as URL in enumerator {
+            guard url.pathExtension.lowercased() == "jsonl" else { continue }
+            let vals = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
+            guard vals?.isRegularFile == true else { continue }
+            let mtime = vals?.contentModificationDate ?? .distantPast
+            if mtime > newestDate {
+                newestDate = mtime
+                newestURL = url
+            }
+        }
+        guard let fileURL = newestURL, let fh = try? FileHandle(forReadingFrom: fileURL) else {
+            return nil
+        }
+        defer { try? fh.close() }
+        let fileSize = (try? fh.seekToEnd()) ?? 0
+        let offset = fileSize > UInt64(maxTailBytes) ? fileSize - UInt64(maxTailBytes) : 0
+        try? fh.seek(toOffset: offset)
+        return try? fh.readToEnd()
+    }
+
+    private static func extractRateLimitsObject(from dict: [String: Any]) -> [String: Any]? {
+        if let rl = dict["rate_limits"] as? [String: Any] { return rl }
+        if let payload = dict["payload"] as? [String: Any] {
+            if let rl = payload["rate_limits"] as? [String: Any] { return rl }
+            if let info = payload["info"] as? [String: Any], let rl = info["rate_limits"] as? [String: Any] { return rl }
+        }
+        return nil
+    }
+
+    private static func parseWindow(_ dict: [String: Any]?) -> UsageWindow? {
+        guard let dict else { return nil }
+        let pct: Double?
+        if let d = dict["used_percent"] as? Double { pct = d }
+        else if let i = dict["used_percent"] as? Int { pct = Double(i) }
+        else if let n = dict["used_percent"] as? NSNumber { pct = n.doubleValue }
+        else { pct = nil }
+        guard let validPct = pct else { return nil }
+
+        let mins = dict["window_minutes"] as? Int
+        var resetDate: Date? = nil
+        if let secs = (dict["resets_at"] as? Double) ?? (dict["resets_at"] as? Int).map(Double.init), secs > 1_000_000_000 {
+            resetDate = Date(timeIntervalSince1970: secs)
+        } else if let iso = dict["resets_at"] as? String {
+            resetDate = ISO8601DateFormatter().date(from: iso)
+        }
+        return UsageWindow(usedPercentage: validPct, resetsAt: resetDate, windowMinutes: mins)
+    }
+}
+
+/// Fail-closed Codex usage watcher: after 3 consecutive decode failures, marks unavailable and stops retrying.
+public final class CodexUsageWatcher: @unchecked Sendable {
+    public let sessionsRoot: URL
+    public private(set) var consecutiveFailures: Int = 0
+    public private(set) var isFormatUnavailable: Bool = false
+    public private(set) var latestSnapshot: CodexUsageSnapshot? = nil
+
+    public init(sessionsRoot: URL? = nil) {
+        self.sessionsRoot = sessionsRoot
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".codex/sessions", isDirectory: true)
+    }
+
+    /// Evaluates raw tail bytes (unit-testable). Fails closed after 3 consecutive decode failures.
+    @discardableResult
+    public func ingestTailBytes(_ tail: Data, now: Date = Date()) -> CodexUsageSnapshot? {
+        guard !isFormatUnavailable else { return nil }
+        if let parsed = CodexUsageParser.parseTailBytes(tail, now: now) {
+            consecutiveFailures = 0
+            latestSnapshot = parsed
+            return parsed
+        }
+        consecutiveFailures += 1
+        if consecutiveFailures >= 3 {
+            isFormatUnavailable = true
+            latestSnapshot = nil
+        }
+        return nil
+    }
+
+    @discardableResult
+    public func pollDisk(now: Date = Date()) -> CodexUsageSnapshot? {
+        guard !isFormatUnavailable else { return nil }
+        guard let tail = CodexUsageParser.readNewestSessionTail(sessionsRoot: sessionsRoot) else {
+            return latestSnapshot
+        }
+        return ingestTailBytes(tail, now: now)
+    }
+}
+
+// MARK: - U1: Claude `statusLine` Installer / Wrapper / Byte-for-Byte Uninstaller
+
+public enum ClaudeStatuslineInstallState: Equatable, Sendable {
+    case notInstalled
+    case installedDirect
+    case installedWrapped(originalCommand: String)
+    case existingThirdParty(command: String)
+}
+
+public enum ClaudeStatuslineInstaller {
+    /// Inspects `~/.claude/settings.json` to see if `statusLine` is already configured.
+    public static func inspect(settingsURL: URL) -> ClaudeStatuslineInstallState {
+        guard let data = try? Data(contentsOf: settingsURL),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let sl = root["statusLine"] as? [String: Any],
+              let cmd = sl["command"] as? String, !cmd.isEmpty else {
+            return .notInstalled
+        }
+        if cmd.contains("statusline --wrap ") {
+            return .installedWrapped(originalCommand: cmd)
+        }
+        if cmd.contains("earshot statusline") || cmd.contains("pilot statusline") {
+            return .installedDirect
+        }
+        return .existingThirdParty(command: cmd)
+    }
+
+    /// Installs Earshot `statusline` (or `--wrap '<existing>'` when `wrapExisting == true`),
+    /// always saving a byte-for-byte backup first so `uninstall` restores the exact original file.
+    @discardableResult
+    public static func install(
+        settingsURL: URL,
+        backupURL: URL,
+        earshotBinaryPath: String,
+        wrapExisting: Bool = false
+    ) throws -> String {
+        let fm = FileManager.default
+        try fm.createDirectory(at: settingsURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.createDirectory(at: backupURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        let hadOriginal = fm.fileExists(atPath: settingsURL.path)
+        let originalData = hadOriginal ? (try Data(contentsOf: settingsURL)) : nil
+
+        // Save byte-for-byte backup if not already backed up
+        if !fm.fileExists(atPath: backupURL.path) {
+            if let originalData {
+                try originalData.write(to: backupURL, options: .atomic)
+            } else {
+                try Data("__EARSHOT_NO_PREVIOUS_SETTINGS__".utf8).write(to: backupURL, options: .atomic)
+            }
+        }
+
+        var root: [String: Any] = originalData
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+
+        let command: String
+        if let existing = (root["statusLine"] as? [String: Any])?["command"] as? String,
+           !existing.isEmpty,
+           !existing.contains("earshot statusline"),
+           !existing.contains("pilot statusline") {
+            guard wrapExisting else {
+                throw NSError(domain: "ClaudeStatuslineInstaller", code: 1, userInfo: [
+                    NSLocalizedDescriptionKey: "Existing statusLine found; use wrap mode."
+                ])
+            }
+            let escaped = existing.replacingOccurrences(of: "'", with: "'\\''")
+            command = "\(earshotBinaryPath) statusline --wrap '\(escaped)'"
+        } else {
+            command = "\(earshotBinaryPath) statusline"
+        }
+
+        root["statusLine"] = [
+            "type": "command",
+            "command": command
+        ]
+        let out = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+        try out.write(to: settingsURL, options: .atomic)
+        return command
+    }
+
+    /// Restores the exact byte-for-byte backup of `settings.json`.
+    public static func uninstall(settingsURL: URL, backupURL: URL) throws {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: backupURL.path) else { return }
+        let backupData = try Data(contentsOf: backupURL)
+        if String(data: backupData, encoding: .utf8) == "__EARSHOT_NO_PREVIOUS_SETTINGS__" {
+            try? fm.removeItem(at: settingsURL)
+        } else {
+            try backupData.write(to: settingsURL, options: .atomic)
+        }
+        try? fm.removeItem(at: backupURL)
+    }
+}
+
+// MARK: - U3: Pace Prediction & Calm Threshold Warnings
+
+public struct UsageWarningEvent: Equatable, Sendable {
+    public enum Kind: String, Equatable, Sendable {
+        case paceWarning
+        case threshold80
+        case threshold95
+        case limited100
+        case resetBack
+        case weekly80
+    }
+    public let provider: String // "Claude" | "Codex"
+    public let kind: Kind
+    public let message: String
+    public let earcon: String // "arrive.safe" | "done" | ""
+    public let switchToCodexHint: Bool
+
+    public init(provider: String, kind: Kind, message: String, earcon: String, switchToCodexHint: Bool = false) {
+        self.provider = provider
+        self.kind = kind
+        self.message = message
+        self.earcon = earcon
+        self.switchToCodexHint = switchToCodexHint
+    }
+}
+
+public final class UsagePaceWarningEngine: @unchecked Sendable {
+    private struct Sample {
+        let time: Date
+        let pct: Double
+    }
+    private var samplesByProvider: [String: [Sample]] = [:]
+    private var firedKeys: Set<String> = []
+    private var hitLimitResetEpochByProvider: [String: Int] = [:]
+    private var lastWeeklyWarningDayByProvider: [String: String] = [:]
+
+    public init() {}
+
+    /// Fits a linear burn rate over the last 30 minutes of samples.
+    /// Returns predicted timestamp when 100% will be reached if burn rate > 0.
+    public func predictHit100Time(provider: String, now: Date = Date()) -> Date? {
+        guard let list = samplesByProvider[provider], list.count >= 2 else { return nil }
+        let cutoff = now.addingTimeInterval(-1800)
+        let recent = list.filter { $0.time >= cutoff }
+        guard recent.count >= 2, let first = recent.first, let last = recent.last else { return nil }
+        let dt = last.time.timeIntervalSince(first.time)
+        let dp = last.pct - first.pct
+        guard dt >= 60, dp > 0.5 else { return nil } // need >= 1 min span and meaningful burn
+        let ratePerSec = dp / dt
+        let remaining = max(0, 100.0 - last.pct)
+        return last.time.addingTimeInterval(remaining / ratePerSec)
+    }
+
+    public func evaluate(
+        provider: String,
+        fiveHour: UsageWindow?,
+        sevenDay: UsageWindow?,
+        codexFiveHourPercent: Double? = nil,
+        resetPingEnabled: Bool = false,
+        now: Date = Date()
+    ) -> [UsageWarningEvent] {
+        var events: [UsageWarningEvent] = []
+
+        if let w5 = fiveHour {
+            let cycleKey = w5.resetsAt.map { String(Int($0.timeIntervalSince1970)) } ?? "none"
+            let pct = w5.effectivePercentage(at: now)
+
+            // Reset ping: if a previously-hit window just reset
+            if w5.isReset(at: now), let prevReset = hitLimitResetEpochByProvider[provider],
+               let curReset = w5.resetsAt.map({ Int($0.timeIntervalSince1970) }), prevReset == curReset {
+                hitLimitResetEpochByProvider.removeValue(forKey: provider)
+                if resetPingEnabled {
+                    events.append(UsageWarningEvent(
+                        provider: provider,
+                        kind: .resetBack,
+                        message: "\(provider) is back",
+                        earcon: "done",
+                        switchToCodexHint: false
+                    ))
+                }
+            }
+
+            if !w5.isReset(at: now) {
+                var arr = samplesByProvider[provider, default: []]
+                arr.append(Sample(time: now, pct: pct))
+                let cutoff = now.addingTimeInterval(-1800)
+                arr.removeAll { $0.time < cutoff }
+                samplesByProvider[provider] = arr
+
+                // 100% limited
+                if pct >= 100.0 {
+                    let k = "\(provider)-100-\(cycleKey)"
+                    if !firedKeys.contains(k) {
+                        firedKeys.insert(k)
+                        if let r = w5.resetsAt { hitLimitResetEpochByProvider[provider] = Int(r.timeIntervalSince1970) }
+                        let switchHint = (provider == "Claude") && ((codexFiveHourPercent ?? 100.0) < 50.0)
+                        let resetText = Self.formatLimitReset(resetsAt: w5.resetsAt, now: now)
+                        events.append(UsageWarningEvent(
+                            provider: provider,
+                            kind: .limited100,
+                            message: "\(provider) limited · \(resetText)",
+                            earcon: "arrive.safe",
+                            switchToCodexHint: switchHint
+                        ))
+                    }
+                } else if pct >= 95.0 {
+                    let k = "\(provider)-95-\(cycleKey)"
+                    if !firedKeys.contains(k) {
+                        firedKeys.insert(k)
+                        if let r = w5.resetsAt { hitLimitResetEpochByProvider[provider] = Int(r.timeIntervalSince1970) }
+                        events.append(UsageWarningEvent(
+                            provider: provider,
+                            kind: .threshold95,
+                            message: "\(provider) 5-hour usage at \(Int(pct.rounded()))%.",
+                            earcon: "arrive.safe",
+                            switchToCodexHint: false
+                        ))
+                    }
+                } else if pct >= 80.0 {
+                    let k = "\(provider)-80-\(cycleKey)"
+                    if !firedKeys.contains(k) {
+                        firedKeys.insert(k)
+                        events.append(UsageWarningEvent(
+                            provider: provider,
+                            kind: .threshold80,
+                            message: "\(provider) 5-hour usage at \(Int(pct.rounded()))%.",
+                            earcon: "arrive.safe",
+                            switchToCodexHint: false
+                        ))
+                    }
+                }
+
+                // Pace prediction: warn once per reset cycle if predicted 100% is BEFORE resets_at
+                if pct < 95.0, let resetsAt = w5.resetsAt,
+                   let hitTime = predictHit100Time(provider: provider, now: now),
+                   hitTime < resetsAt.addingTimeInterval(-300) { // at least 5m early
+                    let k = "\(provider)-pace-\(cycleKey)"
+                    if !firedKeys.contains(k) {
+                        firedKeys.insert(k)
+                        let earlySecs = Int(resetsAt.timeIntervalSince(hitTime))
+                        let hitStr = Self.formatClock(hitTime)
+                        let earlyStr = Self.formatDuration(seconds: earlySecs)
+                        events.append(UsageWarningEvent(
+                            provider: provider,
+                            kind: .paceWarning,
+                            message: "\(provider): at this pace you'll hit the 5-hour limit around \(hitStr), \(earlyStr) before it resets.",
+                            earcon: "arrive.safe",
+                            switchToCodexHint: false
+                        ))
+                    }
+                }
+            }
+        }
+
+        // Weekly >= 80%: once per day
+        if let w7 = sevenDay, !w7.isReset(at: now), w7.effectivePercentage(at: now) >= 80.0 {
+            let dayStr = Self.dayKey(now)
+            if lastWeeklyWarningDayByProvider[provider] != dayStr {
+                lastWeeklyWarningDayByProvider[provider] = dayStr
+                let left = max(0, Int((100.0 - w7.effectivePercentage(at: now)).rounded()))
+                let resetDay = w7.resetsAt.map { Self.weekdayName($0) } ?? "soon"
+                events.append(UsageWarningEvent(
+                    provider: provider,
+                    kind: .weekly80,
+                    message: "\(left)% of the week left, resets \(resetDay).",
+                    earcon: "arrive.safe",
+                    switchToCodexHint: false
+                ))
+            }
+        }
+
+        return events
+    }
+
+    private static func formatClock(_ d: Date) -> String {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "h:mm a"
+        return df.string(from: d).lowercased()
+    }
+
+    private static func formatDuration(seconds: Int) -> String {
+        let mins = max(1, seconds / 60)
+        let h = mins / 60
+        let m = mins % 60
+        if h > 0 && m > 0 { return "\(h) h \(m) m" }
+        if h > 0 { return "\(h) h" }
+        return "\(m) m"
+    }
+
+    private static func formatLimitReset(resetsAt: Date?, now: Date) -> String {
+        guard let resetsAt else { return "resets soon" }
+        let rem = max(0, Int(resetsAt.timeIntervalSince(now)))
+        return "resets \(formatClock(resetsAt)) (\(formatDuration(seconds: rem)))"
+    }
+
+    private static func dayKey(_ d: Date) -> String {
+        let df = DateFormatter()
+        df.dateFormat = "yyyy-MM-dd"
+        return df.string(from: d)
+    }
+
+    private static func weekdayName(_ d: Date) -> String {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "EEEE"
+        return df.string(from: d)
+    }
+}
+
+// MARK: - Local Atomic Disk Store (`usage-claude.json`)
+
+public enum UsageDiskStore {
+    public static var claudeUsageURL: URL {
+        PilotSecretStore.appSupportDir.appendingPathComponent("usage-claude.json")
+    }
+
+    public static var statuslineBackupURL: URL {
+        PilotSecretStore.appSupportDir.appendingPathComponent("claude-statusline-backup.json")
+    }
+
+    public static func saveClaude(_ snapshot: ClaudeStatuslineSnapshot, to url: URL = claudeUsageURL) {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(snapshot) {
+            try? data.write(to: url, options: .atomic)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        }
+    }
+
+    public static func loadClaude(from url: URL = claudeUsageURL) -> ClaudeStatuslineSnapshot? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(ClaudeStatuslineSnapshot.self, from: data)
+    }
+}

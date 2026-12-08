@@ -32,6 +32,8 @@ public enum PilotCommand: Equatable, Sendable {
     case inbox(text: String, repo: String?)
     case hooks(action: String, agent: String, projectScope: Bool)
     case hookAgent(agent: String, event: String, extraArgs: [String])
+    case statusline(wrap: String?)
+    case usage(json: Bool)
     case doctor
     case logs(follow: Bool)
     case shellInit(shell: String)
@@ -131,6 +133,14 @@ public enum PilotCLIParser {
             let text = parts.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { return .invalid("Usage: pilot inbox <note> [--repo <name>]") }
             return .inbox(text: text, repo: repo)
+        case "statusline":
+            var wrap: String? = nil
+            if let idx = rest.firstIndex(of: "--wrap"), idx + 1 < rest.count {
+                wrap = rest[idx + 1]
+            }
+            return .statusline(wrap: wrap)
+        case "usage":
+            return .usage(json: rest.contains("--json"))
         case "doctor":
             return .doctor
         case "install":
@@ -870,6 +880,22 @@ public enum PilotCLIRunner {
                 return 1
             }
 
+        case .statusline(let wrap):
+            let stdinData = FileHandle.standardInput.readDataToEndOfFile()
+            let res = PilotUsageCLI.runStatusline(stdinData: stdinData, wrapCommand: wrap)
+            if !res.stdout.isEmpty {
+                FileHandle.standardOutput.write(res.stdout)
+            }
+            if !res.stderr.isEmpty {
+                FileHandle.standardError.write(res.stderr)
+            }
+            return res.exitCode
+
+        case .usage(let asJSON):
+            let (code, output) = PilotUsageCLI.runUsageCommand(asJSON: asJSON)
+            print(output, terminator: "")
+            return code
+
         case .doctor:
             let fm = FileManager.default
             let home = fm.homeDirectoryForCurrentUser
@@ -963,6 +989,9 @@ public enum PilotCLIRunner {
             }
 
         case .uninstall(let deleteDataFlag):
+            // Earshot 1.4: Restore byte-for-byte previous Claude `statusLine` backup if present.
+            let claudeSettingsURL = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".claude/settings.json")
+            try? ClaudeStatuslineInstaller.uninstall(settingsURL: claudeSettingsURL, backupURL: UsageDiskStore.statuslineBackupURL)
             let removed = EarshotUninstaller.run(
                 homeDirectory: FileManager.default.homeDirectoryForCurrentUser,
                 deleteData: deleteDataFlag ?? {

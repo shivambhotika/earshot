@@ -672,6 +672,76 @@ public struct PilotSettingsView: View {
     }
 
     @ObservedObject private var afterMeeting = AfterMeetingController.shared
+    @ObservedObject private var usage = UsageController.shared
+
+    private var usageSettingsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            sectionHeader("USAGE (CLAUDE & CODEX)")
+
+            HStack {
+                Text("Right side shows")
+                    .font(NothingType.body(12))
+                    .foregroundStyle(p.textPrimary)
+                Spacer()
+                HStack(spacing: 4) {
+                    ForEach(DormantPillRightMode.allCases, id: \.self) { mode in
+                        Button(mode.rawValue) {
+                            usage.dormantPillRightMode = mode
+                        }
+                        .font(NothingType.label(9, weight: .bold))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(usage.dormantPillRightMode == mode ? p.accent : p.surface))
+                        .foregroundStyle(usage.dormantPillRightMode == mode ? Color.white : p.textSecondary)
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Claude Code statusLine")
+                        .font(NothingType.body(12))
+                        .foregroundStyle(p.textPrimary)
+                    Text(statuslineSubtitle)
+                        .font(NothingType.body(10))
+                        .foregroundStyle(p.textSecondary)
+                }
+                Spacer()
+                switch usage.statuslineState {
+                case .notInstalled:
+                    Button("Show Claude usage") { usage.installClaudeStatusline(wrapExisting: false) }
+                        .font(NothingType.body(11)).foregroundStyle(p.interactive).buttonStyle(.plain)
+                case .existingThirdParty:
+                    Button("Wrap existing") { usage.installClaudeStatusline(wrapExisting: true) }
+                        .font(NothingType.body(11)).foregroundStyle(p.interactive).buttonStyle(.plain)
+                case .installedDirect, .installedWrapped:
+                    Button("Turn off & restore") { usage.uninstallClaudeStatusline() }
+                        .font(NothingType.body(11)).foregroundStyle(p.accent).buttonStyle(.plain)
+                }
+            }
+
+            if let msg = usage.setupStatusMessage {
+                Text(msg).font(NothingType.body(10)).foregroundStyle(p.textSecondary)
+            }
+
+            switchRow("Ping when rate limit resets", isOn: $usage.resetPingEnabled)
+
+            Text("Local only — zero network calls, zero message text. Cursor & Gemini usage: not available.")
+                .font(NothingType.body(10))
+                .foregroundStyle(p.textDisabled)
+        }
+        .onAppear { usage.refreshStatuslineState() }
+    }
+
+    private var statuslineSubtitle: String {
+        switch usage.statuslineState {
+        case .notInstalled: return "Not enabled · backs up ~/.claude/settings.json first"
+        case .installedDirect: return "Active · prints 5h / wk / ctx in Claude Code"
+        case .installedWrapped: return "Wrap mode · preserves your custom statusLine output"
+        case .existingThirdParty(let cmd): return "Existing statusLine detected (\(cmd.prefix(32)))"
+        }
+    }
 
     private var afterMeetingAndNotesSection: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -774,6 +844,8 @@ public struct PilotSettingsView: View {
 
     private var recentActivitySection: some View {
         VStack(alignment: .leading, spacing: 10) {
+            usageSettingsSection
+            Rectangle().fill(p.border).frame(height: 1).padding(.vertical, 6)
             afterMeetingAndNotesSection
             Rectangle().fill(p.border).frame(height: 1).padding(.vertical, 6)
             HStack {

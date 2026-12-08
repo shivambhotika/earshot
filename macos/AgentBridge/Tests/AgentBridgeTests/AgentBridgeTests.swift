@@ -1471,4 +1471,123 @@ final class AgentBridgeTests: XCTestCase {
         XCTAssertNotNil(png)
         XCTAssertGreaterThan(png?.count ?? 0, 1000)
     }
+
+    // MARK: - Earshot 1.4 ("How much is left"): Usage Parser, Privacy, Stale/Reset, Fail-Closed Codex, Settings Restore & Pace Warnings
+
+    func testU1PrivacyAllowlistOnlyNoMessageTextRetainedForClaudeAndCodex() throws {
+        let now = Date()
+        let reset5h = Int(now.addingTimeInterval(3600).timeIntervalSince1970)
+        let reset7d = Int(now.addingTimeInterval(86400 * 3).timeIntervalSince1970)
+        let claudeJSON = """
+        {
+          "rate_limits": {
+            "five_hour": { "used_percentage": 34.2, "resets_at": \(reset5h) },
+            "seven_day": { "used_percentage": 12.0, "resets_at": \(reset7d) }
+          },
+          "context_window": { "used_percentage": 61.0 },
+          "cost": { "total_cost_usd": 0.42 },
+          "session_id": "sess-1",
+          "workspace": { "project_dir": "/Users/dev/secret-parent/earshot" },
+          "messages": [{ "role": "user", "content": "SUPER_SECRET_PROMPT_TEXT_12345" }],
+          "transcript": "DO_NOT_STORE_THIS_TRANSCRIPT"
+        }
+        """
+        let snap = try XCTUnwrap(ClaudeStatuslineParser.parse(Data(claudeJSON.utf8), now: now))
+        XCTAssertEqual(snap.projectBasename, "earshot")
+        XCTAssertEqual(ClaudeStatuslineParser.formatStatusLine(snap, now: now), "5h 34% · wk 12% · ctx 61%")
+        let encodedClaude = String(data: try JSONEncoder().encode(snap), encoding: .utf8)!
+        XCTAssertFalse(encodedClaude.contains("SUPER_SECRET_PROMPT_TEXT_12345"))
+        XCTAssertFalse(encodedClaude.contains("DO_NOT_STORE_THIS_TRANSCRIPT"))
+        XCTAssertFalse(encodedClaude.contains("secret-parent"))
+
+        let codexLine = """
+        {"type":"token_count","message":"CODEX_PRIVATE_USER_TEXT_999","rate_limits":{"primary":{"used_percent":8.0,"window_minutes":300,"resets_at":\(reset5h)},"secondary":{"used_percent":1.0,"window_minutes":10080,"resets_at":\(reset7d)}}}
+        """
+        let codexSnap = try XCTUnwrap(CodexUsageParser.parseTailBytes(Data(codexLine.utf8), now: now))
+        XCTAssertEqual(codexSnap.fiveHour?.usedPercentage, 8.0)
+        XCTAssertEqual(codexSnap.sevenDay?.usedPercentage, 1.0)
+        let encodedCodex = String(data: try JSONEncoder().encode(codexSnap), encoding: .utf8)!
+        XCTAssertFalse(encodedCodex.contains("CODEX_PRIVATE_USER_TEXT_999"))
+    }
+
+    func testU1StaleResetMissingWindowAndCodexFailClosedAfter3Failures() {
+        let now = Date()
+        // Past resets_at -> counts as reset (0%)
+        let pastWin = UsageWindow(usedPercentage: 92.0, resetsAt: now.addingTimeInterval(-60))
+        XCTAssertTrue(pastWin.isReset(at: now))
+        XCTAssertEqual(pastWin.effectivePercentage(at: now), 0.0)
+        XCTAssertFalse(pastWin.isStale(observedAt: now.addingTimeInterval(-3600), at: now))
+
+        // Older than 30 min and not past reset -> stale ("as of ...")
+        let oldObserved = now.addingTimeInterval(-2400)
+        let activeWin = UsageWindow(usedPercentage: 72.0, resetsAt: now.addingTimeInterval(3600))
+        XCTAssertTrue(activeWin.isStale(observedAt: oldObserved, at: now))
+        let agg = UsageAggregateSnapshot(claude: ClaudeStatuslineSnapshot(fiveHour: activeWin, sevenDay: nil, observedAt: oldObserved))
+        let lines = agg.formattedLines(at: now)
+        XCTAssertEqual(lines.count, 1) // missing seven_day handled cleanly
+        XCTAssertTrue(lines[0].contains("as of "))
+
+        // Codex fails closed after 3 consecutive decode failures
+        let watcher = CodexUsageWatcher(sessionsRoot: URL(fileURLWithPath: "/nonexistent"))
+        XCTAssertNil(watcher.ingestTailBytes(Data("{\"broken\":1}\n".utf8), now: now))
+        XCTAssertFalse(watcher.isFormatUnavailable)
+        XCTAssertNil(watcher.ingestTailBytes(Data("{\"broken\":2}\n".utf8), now: now))
+        XCTAssertFalse(watcher.isFormatUnavailable)
+        XCTAssertNil(watcher.ingestTailBytes(Data("{\"broken\":3}\n".utf8), now: now))
+        XCTAssertTrue(watcher.isFormatUnavailable)
+    }
+
+    func testU1SettingsJsonBackupAndByteForByteUninstallRestore() throws {
+        let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("u1-settings-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+
+        let settingsURL = tmpDir.appendingPathComponent("settings.json")
+        let backupURL = tmpDir.appendingPathComponent("backup.json")
+        let originalBytes = Data("{\n  \"theme\": \"dark\",\n  \"statusLine\": { \"type\": \"command\", \"command\": \"echo custom\" }\n}\n".utf8)
+        try originalBytes.write(to: settingsURL)
+
+        // Never replaces existing statusLine silently when wrapExisting == false
+        XCTAssertThrowsError(try ClaudeStatuslineInstaller.install(
+            settingsURL: settingsURL, backupURL: backupURL, earshotBinaryPath: "/usr/local/bin/earshot", wrapExisting: false
+        ))
+
+        // Wrap mode installs cleanly
+        let cmd = try ClaudeStatuslineInstaller.install(
+            settingsURL: settingsURL, backupURL: backupURL, earshotBinaryPath: "/usr/local/bin/earshot", wrapExisting: true
+        )
+        XCTAssertTrue(cmd.contains("statusline --wrap 'echo custom'"))
+
+        // Uninstall restores exact byte-for-byte original settings.json
+        try ClaudeStatuslineInstaller.uninstall(settingsURL: settingsURL, backupURL: backupURL)
+        let restored = try Data(contentsOf: settingsURL)
+        XCTAssertEqual(restored, originalBytes)
+    }
+
+    func testU3PacePredictionThresholdsSwitchToCodexAndResetPing() {
+        let engine = UsagePaceWarningEngine()
+        let t0 = Date()
+        let resetsAt = t0.addingTimeInterval(3 * 3600) // resets in 3h
+
+        // 20% at t0, then 60% at t0 + 20m -> burning 2%/min -> hits 100% in 20m (well before 3h reset!)
+        _ = engine.evaluate(provider: "Claude", fiveHour: UsageWindow(usedPercentage: 20, resetsAt: resetsAt), sevenDay: nil, now: t0)
+        let paceEvents = engine.evaluate(provider: "Claude", fiveHour: UsageWindow(usedPercentage: 60, resetsAt: resetsAt), sevenDay: nil, now: t0.addingTimeInterval(1200))
+        XCTAssertTrue(paceEvents.contains { $0.kind == .paceWarning && $0.message.contains("at this pace you'll hit the 5-hour limit") })
+
+        // Pace warning fires only ONCE per reset cycle
+        let repeatPace = engine.evaluate(provider: "Claude", fiveHour: UsageWindow(usedPercentage: 65, resetsAt: resetsAt), sevenDay: nil, now: t0.addingTimeInterval(1300))
+        XCTAssertFalse(repeatPace.contains { $0.kind == .paceWarning })
+
+        // 80% threshold fires once, 100% fires with Switch to Codex hint when Codex < 50%
+        let e80 = engine.evaluate(provider: "Claude", fiveHour: UsageWindow(usedPercentage: 82, resetsAt: resetsAt), sevenDay: nil, now: t0.addingTimeInterval(1400))
+        XCTAssertTrue(e80.contains { $0.kind == .threshold80 && $0.earcon == "arrive.safe" })
+
+        let e100 = engine.evaluate(provider: "Claude", fiveHour: UsageWindow(usedPercentage: 100, resetsAt: resetsAt), sevenDay: UsageWindow(usedPercentage: 82, resetsAt: t0.addingTimeInterval(86400 * 2)), codexFiveHourPercent: 12.0, resetPingEnabled: true, now: t0.addingTimeInterval(1500))
+        XCTAssertTrue(e100.contains { $0.kind == .limited100 && $0.switchToCodexHint })
+        XCTAssertTrue(e100.contains { $0.kind == .weekly80 && $0.message.contains("18% of the week left") })
+
+        // Past reset -> emits soft done "Claude is back"
+        let eReset = engine.evaluate(provider: "Claude", fiveHour: UsageWindow(usedPercentage: 100, resetsAt: resetsAt), sevenDay: nil, resetPingEnabled: true, now: resetsAt.addingTimeInterval(5))
+        XCTAssertTrue(eReset.contains { $0.kind == .resetBack && $0.earcon == "done" && $0.message == "Claude is back" })
+    }
 }

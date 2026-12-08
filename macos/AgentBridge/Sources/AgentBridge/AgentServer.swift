@@ -283,6 +283,9 @@ public final class AgentBridgeServer: @unchecked Sendable {
     public var onMeetingEndedRequested: (() -> Void)?
     public var onMeetingStartRequested: ((String?) -> Void)?
     public var onMeetingDismissRequested: (() -> Void)?
+    /// Earshot 1.4: Local usage provider & live Claude statusline receiver.
+    public var usageProvider: (() -> UsageAggregateSnapshot?)?
+    public var onClaudeUsageReceived: ((ClaudeStatuslineSnapshot) -> Void)?
     public var pairingClaimTimeoutSeconds: TimeInterval = 60.0
     private var shortcutToken: String
     private var pendingPhoneMediaCommand: String? = nil
@@ -1219,7 +1222,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
             macName: macDisplayName,
             inboxItems: inboxStore.pendingItems(),
             pendingPhoneMediaCommand: pendingPhoneMediaCommand,
-            webPushSubscribedCount: webPush.subscriptionCount
+            webPushSubscribedCount: webPush.subscriptionCount,
+            usage: usageProvider?()
         )
     }
 
@@ -1391,6 +1395,22 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 onEvent?(.pairingClaimRequested(claim))
                 return
             }
+        }
+
+        // Earshot 1.4: Local-only Claude statusline ingestion (`POST /v1/usage`, strictly loopback + agentToken)
+        if method == "POST" && rawPath == "/v1/usage" {
+            guard isAuthorizedAgent(headers, connection: connection) else {
+                rejectAuth(connection: connection, message: "Unauthorized (local agent token required)")
+                return
+            }
+            if let snap = try? decoder.decode(ClaudeStatuslineSnapshot.self, from: body) {
+                onClaudeUsageReceived?(snap)
+                emitSnapshot()
+                sendJSON(["ok": true], status: "200 OK", on: connection)
+            } else {
+                sendJSON(["error": "invalid_usage_payload"], status: "400 Bad Request", on: connection)
+            }
+            return
         }
 
         // Part M: "After the meeting" endpoints (`POST /v1/meeting/ended`, `/start`, `/dismiss`)

@@ -703,6 +703,23 @@ public final class PilotStore {
                 AfterMeetingController.shared.dismissActiveBatch()
             }
         }
+        agentServer.usageProvider = {
+            MainActor.assumeIsolated { UsageController.shared.aggregate }
+        }
+        agentServer.onClaudeUsageReceived = { snap in
+            Task { @MainActor in
+                UsageController.shared.ingestClaude(snap)
+            }
+        }
+        UsageController.shared.onCalmWarning = { [weak self] ev in
+            guard let self else { return }
+            // Calm: respect Focus/snooze, calls, presenting mode, and mute
+            guard !self.isMuted, !self.isSnoozed, !self.presentationModeEnabled, !self.meetingMode.isQuiet else { return }
+            self.statusMessage = ev.message
+            if self.canPlayEarbudAudio && self.audioMode == .fullTTS {
+                self.tts.speakNow(ev.message, interrupt: false)
+            }
+        }
         pairedDevices = agentServer.listPairedDevices()
         if let notice = agentServer.deviceCeilingMigrationNotice {
             statusMessage = notice
