@@ -157,16 +157,24 @@ public enum ApprovalChannelPolicy {
         return trimmed.isEmpty ? "app" : trimmed
     }
 
-    /// S3: Never trust spoofed `X-Forwarded-Proto` or `Tailscale-*` headers from a LAN IP!
-    /// A `web` client only gets upgraded to full `app` when arriving on Pilot's own TLS listener
-    /// OR via loopback (`127.0.0.1` / `::1`) with `tailscaleHTTPSAllowed` enabled (`tailscale serve`).
+    /// S1 + S3: Effective channel is ALWAYS the lower of what the device claims and its Mac-stored ceiling.
+    /// A `.safe` device claiming `X-Pilot-Channel: app` is clamped to `"web"` (Safe-only, 403 `needs_screen`
+    /// for Standard/Elevated/Critical). Never trusts spoofed `X-Forwarded-Proto` or `Tailscale-*` headers!
     public static func effectiveChannel(
         claimedChannel rawChannel: String?,
         isTLSListener: Bool,
         isLoopback: Bool,
-        tailscaleHTTPSAllowed: Bool
+        tailscaleHTTPSAllowed: Bool,
+        deviceCeiling: DeviceApprovalCeiling = .full
     ) -> String {
         let ch = normalizedChannel(rawChannel)
+        if deviceCeiling == .safe {
+            // Safe-only devices can NEVER reach `"app"` regardless of claimed header or transport.
+            if ch == "app" || ch == "web" {
+                return "web"
+            }
+            return ch
+        }
         if ch == "web" {
             let trustedHTTPS = isTLSListener || (isLoopback && tailscaleHTTPSAllowed)
             return trustedHTTPS ? "app" : "web"

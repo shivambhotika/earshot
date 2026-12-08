@@ -527,11 +527,18 @@ public struct PilotSettingsView: View {
                                     Text(dev.name)
                                         .font(NothingType.body(12, weight: .medium))
                                         .foregroundStyle(p.textPrimary)
-                                    Text("\(dev.platform.capitalized) · \(RelativeDateTimeFormatter().localizedString(for: dev.lastSeenAt, relativeTo: Date()))")
+                                    Text("\(dev.platform.capitalized) · \(dev.approvalCeiling.displayBadge) · \(RelativeDateTimeFormatter().localizedString(for: dev.lastSeenAt, relativeTo: Date()))")
                                         .font(NothingType.body(11))
                                         .foregroundStyle(p.textSecondary)
                                 }
                                 Spacer()
+                                if dev.approvalCeiling == .full {
+                                    Button("Lower to Safe") { store.lowerPairedDeviceCeiling(id: dev.id) }
+                                        .font(NothingType.body(11))
+                                        .foregroundStyle(p.textSecondary)
+                                        .buttonStyle(.plain)
+                                        .padding(.trailing, 8)
+                                }
                                 Button("Remove") { store.removePairedDevice(id: dev.id) }
                                     .font(NothingType.body(11))
                                     .foregroundStyle(p.accent)

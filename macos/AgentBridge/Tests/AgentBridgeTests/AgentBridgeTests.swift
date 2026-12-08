@@ -1214,4 +1214,105 @@ final class AgentBridgeTests: XCTestCase {
         XCTAssertEqual(rmrf.action, .gate)
         XCTAssertTrue(rmrf.safetyFloorEnforced)
     }
+
+    // MARK: - Part S (S1 Device Ceiling, S2 Handoff Inheritance, S3 Beta Updater)
+
+    func testS1DeviceApprovalCeilingEnforcedPersistedAndMigratedIdempotently() throws {
+        // 1. A `.safe` device forging `X-Pilot-Channel: app` is clamped to `"web"` and cannot approve Standard/Elevated/Critical
+        let clamped = ApprovalChannelPolicy.effectiveChannel(
+            claimedChannel: "app",
+            isTLSListener: true,
+            isLoopback: true,
+            tailscaleHTTPSAllowed: true,
+            deviceCeiling: .safe
+        )
+        XCTAssertEqual(clamped, "web")
+        XCTAssertTrue(ApprovalChannelPolicy.isAllowed(channel: clamped, resolution: .allow, riskTier: .safe, isCurrentApproval: true))
+        XCTAssertFalse(ApprovalChannelPolicy.isAllowed(channel: clamped, resolution: .allow, riskTier: .standard, isCurrentApproval: true))
+        XCTAssertFalse(ApprovalChannelPolicy.isAllowed(channel: clamped, resolution: .allow, riskTier: .elevated, isCurrentApproval: true))
+        XCTAssertFalse(ApprovalChannelPolicy.isAllowed(channel: clamped, resolution: .allow, riskTier: .critical, isCurrentApproval: true))
+
+        // 2. A `.full` device (Android app) can approve Critical with on-screen hold
+        let fullCh = ApprovalChannelPolicy.effectiveChannel(
+            claimedChannel: "app",
+            isTLSListener: false,
+            isLoopback: false,
+            tailscaleHTTPSAllowed: false,
+            deviceCeiling: .full
+        )
+        XCTAssertEqual(fullCh, "app")
+        XCTAssertTrue(ApprovalChannelPolicy.isAllowed(channel: fullCh, resolution: .allow, riskTier: .critical, isCurrentApproval: true))
+
+        // 3. Ceiling survives restart and can only be lowered (never raised)
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("s1-reg-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let reg1 = PairedDeviceRegistry(storageURL: tmp)
+        let androidDev = reg1.createDirectDevice(name: "Pixel 9", platform: "android-app")
+        let webDev = reg1.createDirectDevice(name: "iPhone", platform: "ios-web", ceiling: .full) // attempt to raise web -> must stay .safe!
+        XCTAssertEqual(androidDev.approvalCeiling, .full)
+        XCTAssertEqual(webDev.approvalCeiling, .safe)
+
+        XCTAssertTrue(reg1.lowerCeiling(deviceID: androidDev.id))
+        XCTAssertFalse(reg1.lowerCeiling(deviceID: webDev.id))
+
+        let reg2 = PairedDeviceRegistry(storageURL: tmp)
+        XCTAssertEqual(reg2.ceiling(for: androidDev.id), .safe)
+        XCTAssertEqual(reg2.ceiling(for: webDev.id), .safe)
+        XCTAssertNil(reg2.lastMigrationNotice)
+
+        // 4. Idempotent migration of legacy JSON lacking `approvalCeiling`
+        let legacyURL = FileManager.default.temporaryDirectory.appendingPathComponent("s1-legacy-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: legacyURL) }
+        let nowSec = Date().timeIntervalSinceReferenceDate
+        let legacyJSON = """
+        [
+          {"id":"d1","name":"Pixel 9","platform":"android","deviceKeyBase64":"k1","isPendingMigration":false,"createdAt":\(nowSec),"lastSeenAt":\(nowSec)},
+          {"id":"d2","name":"iPhone","platform":"ios-web","deviceKeyBase64":"k2","isPendingMigration":false,"createdAt":\(nowSec),"lastSeenAt":\(nowSec)}
+        ]
+        """
+        try legacyJSON.write(to: legacyURL, atomically: true, encoding: .utf8)
+        let migrated = PairedDeviceRegistry(storageURL: legacyURL)
+        XCTAssertEqual(migrated.ceiling(for: "d1"), .full)
+        XCTAssertEqual(migrated.ceiling(for: "d2"), .safe)
+        XCTAssertNotNil(migrated.lastMigrationNotice)
+
+        // Reloading again is idempotent (no second migration notice)
+        let reloaded = PairedDeviceRegistry(storageURL: legacyURL)
+        XCTAssertEqual(reloaded.ceiling(for: "d1"), .full)
+        XCTAssertEqual(reloaded.ceiling(for: "d2"), .safe)
+        XCTAssertNil(reloaded.lastMigrationNotice)
+    }
+
+    func testS3BetaManifestSelectionAndBadSignatureHandling() throws {
+        // beta < stable -> offers stable; beta > stable -> offers beta; bad sig -> ignored
+        let priv = Curve25519.Signing.PrivateKey()
+        let pubB64 = priv.publicKey.rawRepresentation.base64EncodedString()
+
+        func makeSigned(_ version: String) throws -> (Data, String) {
+            let json = """
+            {"schema":2,"version":"\(version)","date":"2026-12-08","public":true,"minMacOS":"14.0","macZipUrl":"https://github.com/shivambhotika/earshot/releases/download/v\(version)/Earshot-\(version).zip","sha256":"abc"}
+            """
+            let data = Data(json.utf8)
+            let sig = try priv.signature(for: data).base64EncodedString()
+            return (data, sig)
+        }
+
+        let (v100, sig100) = try makeSigned("1.0.0")
+        let (v113, sig113) = try makeSigned("1.1.3")
+        let (v120, sig120) = try makeSigned("1.2.0")
+
+        let m100 = try? AppUpdateVerifier.verifyManifest(manifestBytes: v100, signatureBase64: sig100, publicKeyBase64: pubB64, currentVersion: "0.9.0", currentMacOS: "15.0")
+        let m113 = try? AppUpdateVerifier.verifyManifest(manifestBytes: v113, signatureBase64: sig113, publicKeyBase64: pubB64, currentVersion: "0.9.0", currentMacOS: "15.0")
+        let m120 = try? AppUpdateVerifier.verifyManifest(manifestBytes: v120, signatureBase64: sig120, publicKeyBase64: pubB64, currentVersion: "0.9.0", currentMacOS: "15.0")
+        let badSig = try? AppUpdateVerifier.verifyManifest(manifestBytes: v120, signatureBase64: "AAAA", publicKeyBase64: pubB64, currentVersion: "0.9.0", currentMacOS: "15.0")
+
+        XCTAssertNotNil(m100)
+        XCTAssertNotNil(m113)
+        XCTAssertNotNil(m120)
+        XCTAssertNil(badSig)
+        // beta (1.0.0) < stable (1.1.3) -> pick stable
+        XCTAssertTrue(AppUpdateVerifier.isSemverGreater(m113!.version, than: m100!.version))
+        // beta (1.2.0) > stable (1.1.3) -> pick beta
+        XCTAssertTrue(AppUpdateVerifier.isSemverGreater(m120!.version, than: m113!.version))
+    }
 }

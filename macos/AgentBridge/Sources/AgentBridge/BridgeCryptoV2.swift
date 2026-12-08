@@ -253,7 +253,41 @@ public final class HandoffGuard: @unchecked Sendable {
     }
 }
 
-// MARK: - S8: Per-Device Key Registry (2-Step Pending -> Finalized Migration)
+// MARK: - S1 + S8: Per-Device Approval Ceiling & Key Registry
+
+/// S1: Server-stored approval ceiling fixed on the Mac when the user taps Allow.
+/// Can be lowered from `.full` to `.safe` in Settings, never raised beyond pairing.
+public enum DeviceApprovalCeiling: String, Codable, Equatable, Sendable {
+    case full
+    case safe
+
+    /// Client-claimed platform is only a suggestion: only native Android app claims pre-select `.full`;
+    /// everything else (web, iOS Safari, unknown) is strictly `.safe` and cannot be raised.
+    public static func suggested(platform: String, clientHeader: String? = nil) -> DeviceApprovalCeiling {
+        let p = platform.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let c = (clientHeader ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if p == "android-app" || p == "android_app" || (p == "android" && !c.contains("web")) || c.contains("android-app") {
+            return .full
+        }
+        return .safe
+    }
+
+    public var displayBadge: String {
+        switch self {
+        case .full: return "FULL (SCREEN HOLD)"
+        case .safe: return "SAFE ONLY"
+        }
+    }
+
+    public func allowPromptText(deviceName: String) -> String {
+        switch self {
+        case .full:
+            return "Allow \(deviceName) (Android app): can approve risky steps from its screen"
+        case .safe:
+            return "Allow \(deviceName) (web): safe steps only"
+        }
+    }
+}
 
 public struct PairedDeviceRecord: Identifiable, Codable, Equatable, Sendable {
     public let id: String
@@ -261,8 +295,13 @@ public struct PairedDeviceRecord: Identifiable, Codable, Equatable, Sendable {
     public var platform: String
     public var deviceKeyBase64: String
     public var isPendingMigration: Bool
+    public var approvalCeiling: DeviceApprovalCeiling
     public var createdAt: Date
     public var lastSeenAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, platform, deviceKeyBase64, isPendingMigration, approvalCeiling, createdAt, lastSeenAt
+    }
 
     public init(
         id: String = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16).lowercased(),
@@ -270,6 +309,7 @@ public struct PairedDeviceRecord: Identifiable, Codable, Equatable, Sendable {
         platform: String,
         deviceKeyBase64: String? = nil,
         isPendingMigration: Bool = false,
+        approvalCeiling: DeviceApprovalCeiling? = nil,
         now: Date = Date()
     ) {
         self.id = id
@@ -282,8 +322,22 @@ public struct PairedDeviceRecord: Identifiable, Codable, Equatable, Sendable {
             self.deviceKeyBase64 = k.withUnsafeBytes { Data($0).base64EncodedString() }
         }
         self.isPendingMigration = isPendingMigration
+        self.approvalCeiling = approvalCeiling ?? DeviceApprovalCeiling.suggested(platform: platform)
         self.createdAt = now
         self.lastSeenAt = now
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try c.decode(String.self, forKey: .id)
+        self.name = try c.decode(String.self, forKey: .name)
+        self.platform = try c.decode(String.self, forKey: .platform)
+        self.deviceKeyBase64 = try c.decode(String.self, forKey: .deviceKeyBase64)
+        self.isPendingMigration = try c.decodeIfPresent(Bool.self, forKey: .isPendingMigration) ?? false
+        self.approvalCeiling = try c.decodeIfPresent(DeviceApprovalCeiling.self, forKey: .approvalCeiling)
+            ?? DeviceApprovalCeiling.suggested(platform: self.platform)
+        self.createdAt = try c.decode(Date.self, forKey: .createdAt)
+        self.lastSeenAt = try c.decode(Date.self, forKey: .lastSeenAt)
     }
 }
 
@@ -291,6 +345,8 @@ public final class PairedDeviceRegistry: @unchecked Sendable {
     public static let pendingTTLSeconds: TimeInterval = 7 * 24 * 3600 // 7 days
     private var devices: [String: PairedDeviceRecord] = [:]
     private let storageURL: URL?
+    /// S1: Populated once when existing records without `approvalCeiling` are migrated on load.
+    public private(set) var lastMigrationNotice: String? = nil
 
     public init(storageURL: URL? = nil) {
         self.storageURL = storageURL
@@ -312,12 +368,27 @@ public final class PairedDeviceRegistry: @unchecked Sendable {
         return devices[id]
     }
 
+    public func ceiling(for id: String, now: Date = Date()) -> DeviceApprovalCeiling {
+        device(for: id, now: now)?.approvalCeiling ?? .safe
+    }
+
+    /// S1: Allows lowering a device's ceiling from `.full` to `.safe`. Never raises `.safe` to `.full`.
+    @discardableResult
+    public func lowerCeiling(deviceID: String) -> Bool {
+        guard var rec = devices[deviceID], rec.approvalCeiling == .full else { return false }
+        rec.approvalCeiling = .safe
+        devices[deviceID] = rec
+        save()
+        return true
+    }
+
     /// Step 1 of S8 migration: issues or returns an existing pending key for a migrating phone.
     /// If the reply is dropped mid-way, the phone retries with the old key and gets the same pending key.
     public func issueOrReusePendingDevice(
         legacyClientKey: String,
         name: String,
         platform: String,
+        ceiling: DeviceApprovalCeiling? = nil,
         now: Date = Date()
     ) -> PairedDeviceRecord {
         pruneExpiredPending(now: now)
@@ -329,6 +400,7 @@ public final class PairedDeviceRegistry: @unchecked Sendable {
             name: name,
             platform: platform,
             isPendingMigration: true,
+            approvalCeiling: ceiling ?? DeviceApprovalCeiling.suggested(platform: platform),
             now: now
         )
         devices[rec.id] = rec
@@ -336,10 +408,24 @@ public final class PairedDeviceRegistry: @unchecked Sendable {
         return rec
     }
 
-    /// B1: Creates a finalized per-device key directly after the user approves a one-time QR claim on Mac.
+    /// B1 + S1: Creates a finalized per-device key directly after the user approves a one-time QR claim on Mac.
     @discardableResult
-    public func createDirectDevice(name: String, platform: String, now: Date = Date()) -> PairedDeviceRecord {
-        let rec = PairedDeviceRecord(name: name, platform: platform, isPendingMigration: false, now: now)
+    public func createDirectDevice(
+        name: String,
+        platform: String,
+        ceiling: DeviceApprovalCeiling? = nil,
+        now: Date = Date()
+    ) -> PairedDeviceRecord {
+        let suggested = DeviceApprovalCeiling.suggested(platform: platform)
+        // Never allow raising above what the platform supports (web/unknown is always `.safe`)
+        let finalCeiling: DeviceApprovalCeiling = (suggested == .full && ceiling != .safe) ? .full : .safe
+        let rec = PairedDeviceRecord(
+            name: name,
+            platform: platform,
+            isPendingMigration: false,
+            approvalCeiling: finalCeiling,
+            now: now
+        )
         devices[rec.id] = rec
         save()
         return rec
@@ -386,6 +472,14 @@ public final class PairedDeviceRegistry: @unchecked Sendable {
         guard let url = storageURL, let data = try? Data(contentsOf: url),
               let list = try? JSONDecoder().decode([PairedDeviceRecord].self, from: data) else { return }
         for rec in list { devices[rec.id] = rec }
+        // S1 idempotent migration: if persisted JSON lacked `approvalCeiling`, re-save with explicit ceilings and record a one-shot notice.
+        if let rawText = String(data: data, encoding: .utf8),
+           !list.isEmpty,
+           !rawText.contains("\"approvalCeiling\"") {
+            let summary = list.map { "\($0.name) (\($0.approvalCeiling.rawValue))" }.joined(separator: ", ")
+            lastMigrationNotice = "Device levels: \(summary)"
+            save()
+        }
     }
 
     private func save() {
@@ -415,8 +509,14 @@ public enum HookScopePolicy {
         permissionMode: String?,
         guardMode: GuardMode,
         riskTier: RiskTier,
-        allowOtherClaudeApps: Bool
+        allowOtherClaudeApps: Bool,
+        isEarshotStarted: Bool = false
     ) -> Bool {
+        // New Rule 2: Sessions started by Earshot ("After the meeting") are ALWAYS gated,
+        // even if the user's own default is `bypassPermissions`.
+        if isEarshotStarted {
+            return true
+        }
         let pm = (permissionMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if pm == "bypasspermissions" { return false }
 

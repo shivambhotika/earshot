@@ -356,4 +356,5 @@ public enum AgentBridgeEvent: Sendable {
     case handoffReceived(IncomingHandoffItem)
     case pairingClaimRequested(PendingPairingClaim)
     case pairingClaimResolved(claimID: String, approved: Bool)
+    case handoffCompleted(deviceName: String, target: String)
 }

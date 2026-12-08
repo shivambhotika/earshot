@@ -1981,12 +1981,14 @@ public struct NotchCockpitView: View {
     }
 
     private func pairingClaimBanner(_ claim: PendingPairingClaim) -> some View {
-        HStack(spacing: 12) {
+        let suggested = DeviceApprovalCeiling.suggested(platform: claim.platform)
+        return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Pair \(claim.deviceName)?")
-                    .font(NothingType.body(13))
+                Text(suggested.allowPromptText(deviceName: claim.deviceName))
+                    .font(NothingType.body(12))
                     .fontWeight(.semibold)
                     .foregroundStyle(p.textDisplay)
+                    .lineLimit(2)
                 Text("On-screen approval only · expires in 60s")
                     .font(NothingType.label(9))
                     .foregroundStyle(p.textSecondary)
@@ -1996,23 +1998,35 @@ public struct NotchCockpitView: View {
                 store.resolvePairingClaim(allow: false)
             }
             .font(NothingType.label(10, weight: .bold))
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(Capsule().stroke(p.borderVisible, lineWidth: 1))
             .foregroundStyle(p.textPrimary)
             .buttonStyle(.plain)
 
+            if suggested == .full {
+                Button("Safe only") {
+                    store.resolvePairingClaim(allow: true, ceilingOverride: .safe)
+                }
+                .font(NothingType.label(10, weight: .bold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                .foregroundStyle(p.textPrimary)
+                .buttonStyle(.plain)
+            }
+
             Button("Allow") {
-                store.resolvePairingClaim(allow: true)
+                store.resolvePairingClaim(allow: true, ceilingOverride: suggested)
             }
             .font(NothingType.label(10, weight: .bold))
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(Capsule().fill(p.textDisplay))
             .foregroundStyle(store.isDarkMode ? Color.black : Color.white)
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(p.surface)
         .overlay(Rectangle().fill(p.accent).frame(height: 1), alignment: .bottom)

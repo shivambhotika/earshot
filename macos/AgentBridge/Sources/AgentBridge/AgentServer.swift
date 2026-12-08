@@ -276,7 +276,9 @@ public final class AgentBridgeServer: @unchecked Sendable {
     /// Build 1.1: Non-invasive local `git write-tree` checkpoint manager for 1-click undo.
     public let checkpointManager = GitCheckpointManager()
     private var pendingPairingClaimConnection: (claimID: String, connection: NWConnection, timer: DispatchWorkItem)? = nil
-    private var pendingHandoffTransfer: (token: String, sourceDeviceID: String)? = nil
+    /// S2: Active 1-for-1 handoff transfer (token -> source device ID, name, inherited ceiling, expiry).
+    /// Concurrent second handoffs while one is unexpired are rejected (`409 handoff_in_progress`).
+    private var pendingHandoffTransfer: (token: String, sourceDeviceID: String, sourceDeviceName: String, sourceCeiling: DeviceApprovalCeiling, expiresAt: Date)? = nil
     public var pairingClaimTimeoutSeconds: TimeInterval = 60.0
     private var shortcutToken: String
     private var pendingPhoneMediaCommand: String? = nil
@@ -337,6 +339,21 @@ public final class AgentBridgeServer: @unchecked Sendable {
 
     public func listPairedDevices() -> [PairedDeviceRecord] {
         queue.sync { deviceRegistry.allDevices() }
+    }
+
+    /// S1: One-shot migration notice listing existing devices and their assigned approval ceilings.
+    public var deviceCeilingMigrationNotice: String? {
+        queue.sync { deviceRegistry.lastMigrationNotice }
+    }
+
+    /// S1: Lowers a paired device's approval ceiling from `.full` to `.safe` (never raises).
+    @discardableResult
+    public func lowerDeviceCeiling(id: String) -> Bool {
+        queue.sync {
+            let changed = deviceRegistry.lowerCeiling(deviceID: id)
+            if changed { emitSnapshot() }
+            return changed
+        }
     }
 
     public func setNetworkTrust(_ trust: NetworkTrustLevel) {
@@ -422,13 +439,18 @@ public final class AgentBridgeServer: @unchecked Sendable {
         }
     }
 
-    public func resolvePairingClaim(id claimID: String, allow: Bool) {
+    public func resolvePairingClaim(id claimID: String, allow: Bool, ceilingOverride: DeviceApprovalCeiling? = nil) {
         queue.async {
-            self.resolvePairingClaimLocked(id: claimID, allow: allow)
+            self.resolvePairingClaimLocked(id: claimID, allow: allow, ceilingOverride: ceilingOverride)
         }
     }
 
-    private func resolvePairingClaimLocked(id claimID: String, allow: Bool) {
+    private func resolvePairingClaimLocked(
+        id claimID: String,
+        allow: Bool,
+        ceilingOverride: DeviceApprovalCeiling? = nil,
+        inheritedCeiling: DeviceApprovalCeiling? = nil
+    ) {
         let pendingConn = pendingPairingClaimConnection
         if let pendingConn, pendingConn.claimID == claimID {
             pendingConn.timer.cancel()
@@ -436,7 +458,20 @@ public final class AgentBridgeServer: @unchecked Sendable {
         }
 
         if allow, let claim = pairingManager.pendingClaim, claim.id == claimID {
-            let newDev = deviceRegistry.createDirectDevice(name: claim.deviceName, platform: claim.platform)
+            // S1 + S2: Effective ceiling is fixed on the Mac. Handoffs inherit the old device's ceiling (never higher);
+            // normal pairing uses Android-app suggestion (confirmable or lowerable to `.safe`), never raising web/unknown.
+            let targetCeiling: DeviceApprovalCeiling
+            if let inheritedCeiling {
+                let suggested = DeviceApprovalCeiling.suggested(platform: claim.platform)
+                targetCeiling = (inheritedCeiling == .full && suggested == .full) ? .full : .safe
+            } else {
+                targetCeiling = ceilingOverride ?? DeviceApprovalCeiling.suggested(platform: claim.platform)
+            }
+            let newDev = deviceRegistry.createDirectDevice(
+                name: claim.deviceName,
+                platform: claim.platform,
+                ceiling: targetCeiling
+            )
             let res = pairingManager.resolveClaim(
                 claimID: claimID,
                 allow: true,
@@ -1086,12 +1121,19 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 onEvent?(.phoneConnected(info))
             }
 
-            // S3: Determine effective channel (never trust spoofed X-Forwarded-Proto from LAN!)
+            // S1 + S3: Effective channel is the lower of what the device claims and its Mac-stored approval ceiling.
+            let storedCeiling: DeviceApprovalCeiling = {
+                if let devID = finalizedDeviceID {
+                    return deviceRegistry.ceiling(for: devID, now: now)
+                }
+                return isAndroidApp ? .full : .safe
+            }()
             let effectiveCh = ApprovalChannelPolicy.effectiveChannel(
                 claimedChannel: rawCh,
                 isTLSListener: false,
                 isLoopback: loopback,
-                tailscaleHTTPSAllowed: tailscaleHTTPSAllowed
+                tailscaleHTTPSAllowed: tailscaleHTTPSAllowed,
+                deviceCeiling: storedCeiling
             )
             return .phone(PhoneAuthContext(
                 isV2: true,
@@ -1120,11 +1162,18 @@ public final class AgentBridgeServer: @unchecked Sendable {
             lastPhoneWasLocalLAN = !isTailscaleIP(ip) && !loopback
             updateBonjourServiceLocked()
             onEvent?(.legacyV1ClientConnected(client: clientHeader ?? "web"))
+            let v1Ceiling: DeviceApprovalCeiling = {
+                if let devID = matched.deviceID {
+                    return deviceRegistry.ceiling(for: devID, now: Date())
+                }
+                return .safe
+            }()
             let effectiveCh = ApprovalChannelPolicy.effectiveChannel(
                 claimedChannel: headers["x-pilot-channel"],
                 isTLSListener: false,
                 isLoopback: loopback,
-                tailscaleHTTPSAllowed: tailscaleHTTPSAllowed
+                tailscaleHTTPSAllowed: tailscaleHTTPSAllowed,
+                deviceCeiling: v1Ceiling
             )
             return .phone(PhoneAuthContext(
                 isV2: false,
@@ -1256,19 +1305,31 @@ public final class AgentBridgeServer: @unchecked Sendable {
             return
         }
 
-        // Authenticated 1-Tap Browser Handoff (`POST /v1/pair/handoff`):
-        // Lets an already-paired per-device browser (e.g. Brave on iOS) transfer its slot to Safari.
-        // On claim, the source device is revoked & replaced 1-for-1 (never adds an extra device without Allow).
+        // S2: Authenticated 1-for-1 Browser Handoff (`POST /v1/pair/handoff`):
+        // Replaces the requesting device on claim, inherits its approval ceiling (never higher),
+        // and rejects concurrent double-handoffs with 409 Conflict.
         if method == "POST" && rawPath == "/v1/pair/handoff" {
             let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
             switch outcome {
             case .phone(let auth):
-                let record = pairingManager.issueToken()
-                if let sourceID = auth.deviceID, !sourceID.isEmpty {
-                    pendingHandoffTransfer = (token: record.token, sourceDeviceID: sourceID)
-                } else {
-                    pendingHandoffTransfer = nil
+                let now = Date()
+                if let active = pendingHandoffTransfer, active.expiresAt > now {
+                    sendAuthedJSON(["error": "handoff_in_progress"], auth: auth, headers: headers, statusCode: 409, statusText: "409 Conflict", on: connection)
+                    return
                 }
+                guard let sourceID = auth.deviceID, !sourceID.isEmpty,
+                      let sourceRec = deviceRegistry.device(for: sourceID, now: now) else {
+                    sendAuthedJSON(["error": "device_required"], auth: auth, headers: headers, statusCode: 403, statusText: "403 Forbidden", on: connection)
+                    return
+                }
+                let record = pairingManager.issueToken()
+                pendingHandoffTransfer = (
+                    token: record.token,
+                    sourceDeviceID: sourceID,
+                    sourceDeviceName: sourceRec.name,
+                    sourceCeiling: sourceRec.approvalCeiling,
+                    expiresAt: record.expiresAt
+                )
                 sendAuthedJSON(["token": record.token], auth: auth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
             default:
                 sendAuthFailure(outcome, on: connection)
@@ -1311,12 +1372,15 @@ public final class AgentBridgeServer: @unchecked Sendable {
                     self?.resolvePairingClaimLocked(id: claimID, allow: false)
                 }
                 pendingPairingClaimConnection = (claimID: claimID, connection: connection, timer: timeoutWork)
-                if let transfer = pendingHandoffTransfer, BridgeSecurity.constantTimeEquals(transfer.token, req.token) {
+                if let transfer = pendingHandoffTransfer,
+                   transfer.expiresAt > Date(),
+                   BridgeSecurity.constantTimeEquals(transfer.token, req.token) {
                     pendingHandoffTransfer = nil
-                    // Replace the source browser/device 1-for-1 so handoff never adds an extra unauthorized device
+                    // S2: Replace the source device 1-for-1 and inherit its ceiling (never higher)
                     deviceRegistry.remove(deviceID: transfer.sourceDeviceID)
                     forwardSecrecyStore.revokeDevice(transfer.sourceDeviceID)
-                    resolvePairingClaimLocked(id: claimID, allow: true)
+                    resolvePairingClaimLocked(id: claimID, allow: true, inheritedCeiling: transfer.sourceCeiling)
+                    onEvent?(.handoffCompleted(deviceName: transfer.sourceDeviceName, target: claim.deviceName))
                     return
                 }
                 queue.asyncAfter(deadline: .now() + pairingClaimTimeoutSeconds, execute: timeoutWork)

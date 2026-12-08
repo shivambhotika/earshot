@@ -689,6 +689,9 @@ public final class PilotStore {
             endpointsCache.endpoints
         }
         pairedDevices = agentServer.listPairedDevices()
+        if let notice = agentServer.deviceCeilingMigrationNotice {
+            statusMessage = notice
+        }
 
         micLock.isEnabled = micLockEnabled
         micLock.start()
@@ -1199,11 +1202,17 @@ public final class PilotStore {
         pairingStatusOverride = nil
     }
 
-    /// Part B1: On-screen-only approval for a phone claiming a one-time QR token.
-    public func resolvePairingClaim(allow: Bool) {
+    /// S1: Lower a paired device's approval ceiling from `.full` to `.safe` (never raises).
+    public func lowerPairedDeviceCeiling(id: String) {
+        _ = agentServer.lowerDeviceCeiling(id: id)
+        pairedDevices = agentServer.listPairedDevices()
+    }
+
+    /// Part B1 + S1: On-screen-only approval for a phone claiming a one-time QR token.
+    public func resolvePairingClaim(allow: Bool, ceilingOverride: DeviceApprovalCeiling? = nil) {
         guard let claim = pendingPairingClaim else { return }
         pendingPairingClaim = nil
-        agentServer.resolvePairingClaim(id: claim.id, allow: allow)
+        agentServer.resolvePairingClaim(id: claim.id, allow: allow, ceilingOverride: ceilingOverride)
         if allow {
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 guard let self else { return }
@@ -1821,6 +1830,14 @@ public final class PilotStore {
                         self.activePairingURL = nil
                         self.pairingSecondsRemaining = 0
                         self.pairingCountdownTask?.cancel()
+                    }
+                case .handoffCompleted(let deviceName, _):
+                    self.pairedDevices = self.agentServer.listPairedDevices()
+                    self.statusMessage = "\(deviceName) moved to Safari"
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
+                        if self?.statusMessage == "\(deviceName) moved to Safari" {
+                            self?.statusMessage = "[READY]"
+                        }
                     }
                 case .approvalResolved:
                     self.activePinchApprovalID = nil
