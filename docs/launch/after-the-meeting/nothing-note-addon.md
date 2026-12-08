@@ -1,0 +1,3 @@
+# Add-on Paragraph for the Nothing Note
+
+With today's Ear (note) + Granola partnership, we also built **"After the meeting"** (beta, opt-in) into Earshot 1.2: when a call ends — or when you tap *Meeting ended* after an in-person conversation — Earshot pulls your coding action items through Granola's official MCP connector, reads them in your earbuds, lets you start Claude Code with a double tap, and keeps every risky step locked to your screen. It works great with Nothing Ear (note) and Granola, like any headphones, and stays 100% local and free (independent open-source project, not affiliated with Nothing Technology Ltd. or Granola).

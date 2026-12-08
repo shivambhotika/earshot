@@ -2,13 +2,18 @@
 
 All notable changes to Earshot (formerly Nothing Pilot) are documented here.
 
-## v1.2.0 — Earshot for Windows 10/11 (Tauri v2 + Rust) (2026-12-07)
+## v1.2.0 — "After the Meeting" (Beta), Session Notes, Away Card & Per-Device Ceilings (2026-12-08)
 
-- **Native Windows 10/11 App (`windows/`):** Built with Tauri v2 + Rust + WebView2 (~6–8 MB footprint, zero runtime prerequisites) matching the Nothing Design System v3.0 look & feel.
-- **Full Wire-Compatible `AgentBridge`:** 100% compatible with the existing iPhone Safari web app and Android APK — including X25519 v3 one-time QR pairing, 1-for-1 `/v1/pair/handoff` device replacement, per-device HMAC-SHA256 authentication, sliding-window rate limiting, and **Windows DPAPI** encrypted secret storage.
-- **Fast Native Windows Agent Hooks (`earshot.exe hook`):** Headless ~3 ms Rust CLI hook shim for Claude Code (plus Cursor, Codex, Windsurf, and OpenCode detection) — no Git Bash or Python dependency required.
-- **Floating Top-Center HUD Pill & System Tray:** Pre-warmed `#000000` Nothing HUD pill with zero first-paint flash, live status dot, inline 4-line diff previews, Global Hotkeys (`Alt+Shift+Y`/`N`/`Z`/`M`), Auto-Keep-Awake (`SetThreadExecutionState`), Launch at Login (`HKCU\...\Run`), Call Auto-Silence (Windows mic-in-use detection), Universal Now Playing controls (WinRT `GlobalSystemMediaTransportControls`), and Nothing/CMF Buds RFCOMM protocol framing.
-- **One-Command Windows Installer & CI:** Added `site/install.ps1` (`irm https://tryearshot.vercel.app/install.ps1 | iex`), macOS/Windows auto-detecting switcher on `tryearshot.vercel.app`, and GitHub Actions `windows-latest` build + test pipeline.
+- **Safety Fixes (1.1.3 / Part S):**
+  - **Per-Device Approval Ceilings (S1):** Each paired phone's approval ceiling (`full` for Android app with on-screen hold, `safe` for web/unknown) is fixed on the Mac when you tap Allow, persisted across restarts, and enforced on every request regardless of client headers. You can lower a device's ceiling to Safe-only in Settings → Phones (never raise it).
+  - **Hardened 1-for-1 Pairing Handoff (S2):** `/v1/pair/handoff` replaces the requesting device 1-for-1, inherits its approval ceiling (never higher), rejects concurrent double-handoffs (`409`), and shows a quiet notch notice (`"<device> moved to Safari"`).
+  - **Beta Updater Parity (S3):** Beta channel checks both `release-beta.json` and `release.json`, verifies both Ed25519 signatures, and offers whichever is newer.
+- **"After the Meeting" (Beta, off by default — Part M):**
+  - Works great with Nothing Ear (note) and Granola, like any headphones. Uses Granola's official MCP connector in read-only mode through Claude Code (never reads Granola's local files directly).
+  - Strict JSON validation (capped at 7 coding tasks, control characters stripped, meeting text treated strictly as untrusted quoted data), automatic retry schedule (+60s, +3m, +6m, +10m), dirty-repo confirmation on screen, and `--permission-mode default` enforced on every started session.
+  - **Post-Call / Return Catch-Up:** Holds non-risky alerts during calls and delivers one calm spoken + notch catch-up summary after hang-up or return (at most once per 10 minutes).
+- **Local Session Notes (off by default — Part N):** Saves redacted Markdown receipts (`YYYY-MM-DD HHmm <repo>.md`) with changed file names only — zero diff contents, env vars, or secrets — plus a **Copy as Markdown** button.
+- **Shareable Away Card (Part K):** Renders 1200×675 and 1080×1080 Nothing dot-matrix PNGs (`WALKED AWAY · N TASKS DONE · SAFE STEPS FROM MY EARS`) with numbers only by default (zero repo/file/meeting names unless opted in), saved to `~/Downloads` and copied to clipboard.
 
 ## v1.1.3 — 1-for-1 Pairing Handoff, Beta Updater Parity & Earshot Release Assets (2026-12-07)
 

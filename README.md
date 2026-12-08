@@ -51,6 +51,10 @@ cargo tauri build
 2. **Try it:** Tap **Try it** to send a Safe test approval (`echo hello`) and approve it from your earbuds or the Mac notch.
 3. **Phone (optional):** Open the one-time QR code to pair your Android phone or iPhone web app — or click **Skip**.
 
+## After the meeting (beta, opt-in)
+
+Works great with Nothing Ear (note) and Granola, like any headphones. When a call ends (or when you tap **Meeting ended**), Earshot reads your coding tasks via Granola's official MCP connector in Claude Code, starts Claude Code in normal permission mode (`--permission-mode default`), and lets you approve safe steps from your ears while keeping risky steps on screen. See [docs/after-the-meeting.md](docs/after-the-meeting.md).
+
 ## The safety rule
 
 **Dangerous steps never get approved from your ears.**

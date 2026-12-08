@@ -33,13 +33,22 @@
       <h1>Changelog</h1>
       <p>Every release of Nothing Pilot for macOS and Android, including hardware safety notes.</p>
       <p>All notable changes to Earshot (formerly Nothing Pilot) are documented here.</p>
-<section class="cl-release" id="v1-2-0"><h2>v1.2.0 — Earshot for Windows 10/11 (Tauri v2 + Rust) (2026-12-07)</h2>
+<section class="cl-release" id="v1-2-0"><h2>v1.2.0 — &quot;After the Meeting&quot; (Beta), Session Notes, Away Card &amp; Per-Device Ceilings (2026-12-08)</h2>
 <ul>
-<li><strong>Native Windows 10/11 App (<code>windows/</code>):</strong> Built with Tauri v2 + Rust + WebView2 (~6–8 MB footprint, zero runtime prerequisites) matching the Nothing Design System v3.0 look &amp; feel.</li>
-<li><strong>Full Wire-Compatible <code>AgentBridge</code>:</strong> 100% compatible with the existing iPhone Safari web app and Android APK — including X25519 v3 one-time QR pairing, 1-for-1 <code>/v1/pair/handoff</code> device replacement, per-device HMAC-SHA256 authentication, sliding-window rate limiting, and <strong>Windows DPAPI</strong> encrypted secret storage.</li>
-<li><strong>Fast Native Windows Agent Hooks (<code>earshot.exe hook</code>):</strong> Headless ~3 ms Rust CLI hook shim for Claude Code (plus Cursor, Codex, Windsurf, and OpenCode detection) — no Git Bash or Python dependency required.</li>
-<li><strong>Floating Top-Center HUD Pill &amp; System Tray:</strong> Pre-warmed <code>#000000</code> Nothing HUD pill with zero first-paint flash, live status dot, inline 4-line diff previews, Global Hotkeys (<code>Alt+Shift+Y</code>/<code>N</code>/<code>Z</code>/<code>M</code>), Auto-Keep-Awake (<code>SetThreadExecutionState</code>), Launch at Login (<code>HKCU\...\Run</code>), Call Auto-Silence (Windows mic-in-use detection), Universal Now Playing controls (WinRT <code>GlobalSystemMediaTransportControls</code>), and Nothing/CMF Buds RFCOMM protocol framing.</li>
-<li><strong>One-Command Windows Installer &amp; CI:</strong> Added <code>site/install.ps1</code> (<code>irm https://tryearshot.vercel.app/install.ps1 | iex</code>), macOS/Windows auto-detecting switcher on <code>tryearshot.vercel.app</code>, and GitHub Actions <code>windows-latest</code> build + test pipeline.</li>
+<li><strong>Safety Fixes (1.1.3 / Part S):</strong></li>
+</ul>
+<p>- <strong>Per-Device Approval Ceilings (S1):</strong> Each paired phone&#x27;s approval ceiling (<code>full</code> for Android app with on-screen hold, <code>safe</code> for web/unknown) is fixed on the Mac when you tap Allow, persisted across restarts, and enforced on every request regardless of client headers. You can lower a device&#x27;s ceiling to Safe-only in Settings → Phones (never raise it).</p>
+<p>- <strong>Hardened 1-for-1 Pairing Handoff (S2):</strong> <code>/v1/pair/handoff</code> replaces the requesting device 1-for-1, inherits its approval ceiling (never higher), rejects concurrent double-handoffs (<code>409</code>), and shows a quiet notch notice (<code>&quot;&lt;device&gt; moved to Safari&quot;</code>).</p>
+<p>- <strong>Beta Updater Parity (S3):</strong> Beta channel checks both <code>release-beta.json</code> and <code>release.json</code>, verifies both Ed25519 signatures, and offers whichever is newer.</p>
+<ul>
+<li><strong>&quot;After the Meeting&quot; (Beta, off by default — Part M):</strong></li>
+</ul>
+<p>- Works great with Nothing Ear (note) and Granola, like any headphones. Uses Granola&#x27;s official MCP connector in read-only mode through Claude Code (never reads Granola&#x27;s local files directly).</p>
+<p>- Strict JSON validation (capped at 7 coding tasks, control characters stripped, meeting text treated strictly as untrusted quoted data), automatic retry schedule (+60s, +3m, +6m, +10m), dirty-repo confirmation on screen, and <code>--permission-mode default</code> enforced on every started session.</p>
+<p>- <strong>Post-Call / Return Catch-Up:</strong> Holds non-risky alerts during calls and delivers one calm spoken + notch catch-up summary after hang-up or return (at most once per 10 minutes).</p>
+<ul>
+<li><strong>Local Session Notes (off by default — Part N):</strong> Saves redacted Markdown receipts (<code>YYYY-MM-DD HHmm &lt;repo&gt;.md</code>) with changed file names only — zero diff contents, env vars, or secrets — plus a <strong>Copy as Markdown</strong> button.</li>
+<li><strong>Shareable Away Card (Part K):</strong> Renders 1200×675 and 1080×1080 Nothing dot-matrix PNGs (<code>WALKED AWAY · N TASKS DONE · SAFE STEPS FROM MY EARS</code>) with numbers only by default (zero repo/file/meeting names unless opted in), saved to <code>~/Downloads</code> and copied to clipboard.</li>
 </ul>
 
 </section>
