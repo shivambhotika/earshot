@@ -28,7 +28,7 @@
 
     <h2>2. Encryption &amp; authentication</h2>
     <p><strong>HMAC-SHA256 + AES-256-GCM (v2):</strong> Every phone-to-Mac request on <code>/v1/*</code> is signed with HMAC-SHA256 over the method, path, timestamp, nonce, channel, and body hash, and every request and response body is encrypted with AES-256-GCM using HKDF-SHA256 subkeys (<code>k_sig</code>, <code>k_enc</code>, <code>k_mac_proof</code>). Every Mac reply also carries an <code>X-Pilot-Proof</code> MAC over the phone's nonce, HTTP status, and response body so a rogue device on public Wi-Fi cannot impersonate your Mac.</p>
-    <p><strong>Per-device keys:</strong> Each paired phone gets its own 256-bit key. Removing a phone in Settings → Phone deletes its key immediately so its next request is rejected without affecting your other devices.</p>
+    <p><strong>Per-device keys &amp; approval ceilings (S1):</strong> Each paired phone gets its own 256-bit key and a server-enforced approval ceiling fixed on the Mac when you tap Allow (<code>full</code> for the native Android app with on-screen hold; <code>safe</code> for web browsers and anything unknown). Even if a web client forges <code>X-Pilot-Channel: app</code>, the Mac clamps it to Safe-only (<code>403 needs_screen</code>). You can lower any phone's ceiling to Safe-only in Settings → Phones, never raise it. Browser handoffs (<code>/v1/pair/handoff</code>) replace the requesting device 1-for-1 and inherit its ceiling.</p>
     <p><strong>One-time pairing QR (v3):</strong> The QR code carries a 128-bit random token that expires in 2 minutes and works once — never a long-term key. The phone sends an ephemeral X25519 public key to <code>POST /v1/pair/claim</code>, your Mac prompts on-screen ("Pair Pixel 9? Allow / Deny", never approvable via earbuds), and on Allow returns the new per-device key encrypted with X25519 + HKDF-SHA256 + AES-256-GCM. The QR window sets <code>NSWindow.sharingType = .none</code> so it is blank in screen recordings.</p>
     <p><strong>Forward-secret ephemeral sessions (<code>/v1/session/handshake</code>):</strong> Clients can negotiate RAM-only X25519 ephemeral session keys (<code>earshot-fs-v3</code>, 1-hour TTL, never written to disk) via <code>X-Pilot-Session</code>. Revoking a device destroys its active ephemeral sessions immediately.</p>
 
@@ -54,7 +54,14 @@
       </tbody>
     </table>
 
-    <h2>6. Known limits</h2>
+    <h2>6. "After the meeting" (Granola MCP, opt-in beta)</h2>
+    <ul>
+      <li><strong>Off by default:</strong> When disabled, Earshot performs zero fetches, zero prompts, and zero meeting speech.</li>
+      <li><strong>Official connector only:</strong> Earshot never reads Granola's local files or private APIs. It invokes Claude Code headless with <code>--allowedTools</code> restricted to Granola's read-only MCP tools and <code>--permission-mode default</code>.</li>
+      <li><strong>Untrusted meeting text:</strong> Extracted tasks are strictly validated as JSON (max 7 coding tasks, control chars stripped) and passed to Claude Code as quoted data — never executed as commands. Started sessions always enforce <code>--permission-mode default</code> and are gated even if your default is <code>bypassPermissions</code>.</li>
+    </ul>
+
+    <h2>7. Known limits</h2>
     <ul>
       <li>The iPhone/browser web app over plain HTTP is strictly <strong>Safe-only</strong> (enable Tailscale HTTPS in Settings → Advanced for full TLS).</li>
       <li>Local agent hooks and external webhook callers read their respective <code>0600</code> tokens (<code>agent-token</code>, <code>external-token</code>). External callback URLs are restricted to public HTTPS hosts (loopback and private LAN IPs are blocked to prevent SSRF).</li>

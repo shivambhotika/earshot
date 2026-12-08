@@ -111,4 +111,4 @@ Pull requests and issues are welcome! Licensed under the [MIT License](LICENSE).
 
 ---
 
-*Earshot is an independent open-source project and is not affiliated with Nothing Technology Ltd.*
+*Earshot is an independent open-source project and is not affiliated with Nothing Technology Ltd. or Granola.*

@@ -54,6 +54,8 @@ public struct NotchBezelShape: Shape {
 /// MacBook Notch Cockpit — Nothing Design System v3.0 + True Around-the-Notch Layout + Live Media Bar.
 public struct NotchCockpitView: View {
     @Bindable var store: PilotStore
+    @ObservedObject private var afterMeeting = AfterMeetingController.shared
+    @State private var expandedMeetingQuoteID: String? = nil
     let geometry: NotchGeometry
     let expandedWidth: CGFloat
     let onExpandChanged: (Bool) -> Void
@@ -127,6 +129,11 @@ public struct NotchCockpitView: View {
                     // Main Content
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 16) {
+                            if let dirty = afterMeeting.dirtyRepoWarning {
+                                dirtyRepoBanner(repoPath: dirty.repoPath)
+                            } else if let batch = afterMeeting.activeBatch {
+                                meetingTaskCard(batch)
+                            }
                             if store.showSnoozePicker {
                                 HStack(spacing: 8) {
                                     Text("SNOOZE ALERTS")
@@ -2030,6 +2037,85 @@ public struct NotchCockpitView: View {
         .padding(.vertical, 10)
         .background(p.surface)
         .overlay(Rectangle().fill(p.accent).frame(height: 1), alignment: .bottom)
+    }
+
+    private func dirtyRepoBanner(repoPath: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("YOUR PROJECT HAS UNSAVED CHANGES")
+                .font(NothingType.label(9, weight: .bold))
+                .foregroundStyle(p.accent)
+            Text("Start anyway in \(URL(fileURLWithPath: repoPath).lastPathComponent)? (Screen confirmation only)")
+                .font(NothingType.body(12))
+                .foregroundStyle(p.textPrimary)
+            HStack(spacing: 8) {
+                Button("Cancel") { afterMeeting.dirtyRepoWarning = nil }
+                    .font(NothingType.label(10, weight: .bold))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                    .foregroundStyle(p.textPrimary).buttonStyle(.plain)
+                Button("Start anyway") { afterMeeting.startSelectedTasks(repoPathOverride: repoPath, forceIfDirty: true) }
+                    .font(NothingType.label(10, weight: .bold))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Capsule().fill(p.accent))
+                    .foregroundStyle(Color.white).buttonStyle(.plain)
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(p.surface).overlay(RoundedRectangle(cornerRadius: 10).stroke(p.accent, lineWidth: 1)))
+    }
+
+    private func meetingTaskCard(_ batch: MeetingTaskBatch) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("AFTER THE MEETING · \(batch.meeting.title.uppercased())")
+                    .font(NothingType.label(9, weight: .bold))
+                    .foregroundStyle(p.accent)
+                Spacer()
+                Text("\(batch.tasks.filter(\.selected).count)/\(batch.tasks.count)")
+                    .font(NothingType.label(9, weight: .bold))
+                    .foregroundStyle(p.textSecondary)
+            }
+            ForEach(Array(batch.tasks.enumerated()), id: \.element.id) { idx, item in
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Button {
+                            afterMeeting.activeBatch?.tasks[idx].selected.toggle()
+                        } label: {
+                            Image(systemName: item.selected ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 13))
+                                .foregroundStyle(item.selected ? p.accent : p.textSecondary)
+                        }
+                        .buttonStyle(.plain)
+                        Text(item.text)
+                            .font(NothingType.body(12))
+                            .foregroundStyle(p.textPrimary)
+                            .onTapGesture {
+                                expandedMeetingQuoteID = (expandedMeetingQuoteID == item.id) ? nil : item.id
+                            }
+                    }
+                    if expandedMeetingQuoteID == item.id, !item.quote.isEmpty {
+                        Text("“\(item.quote)”")
+                            .font(NothingType.body(11))
+                            .foregroundStyle(p.textSecondary)
+                            .padding(.leading, 21)
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                Button("Not now") { afterMeeting.dismissActiveBatch() }
+                    .font(NothingType.label(10, weight: .bold))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Capsule().stroke(p.borderVisible, lineWidth: 1))
+                    .foregroundStyle(p.textPrimary).buttonStyle(.plain)
+                Button("Start in Claude Code") { afterMeeting.startSelectedTasks() }
+                    .font(NothingType.label(10, weight: .bold))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(Capsule().fill(p.accent))
+                    .foregroundStyle(Color.white).buttonStyle(.plain)
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(p.surface).overlay(RoundedRectangle(cornerRadius: 10).stroke(p.borderVisible, lineWidth: 1)))
     }
 
     @ViewBuilder

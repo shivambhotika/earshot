@@ -698,6 +698,25 @@ if (inboxMicBtnEl && inboxInputEl) {
     });
   }
 }
+document.getElementById("meetingEndedBtn")?.addEventListener("click", async () => {
+  const btn = document.getElementById("meetingEndedBtn");
+  if (!btn) return;
+  const prev = btn.textContent;
+  btn.textContent = "CHECKING…";
+  try {
+    const bodyStr = "{}";
+    const res = await fetch(`${API_BASE}/v1/meeting/ended`, {
+      method: "POST",
+      headers: signedHeaders("POST", "/v1/meeting/ended", bodyStr),
+      body: bodyStr
+    });
+    btn.textContent = res.ok ? "CHECKING GRANOLA ✓" : "ENABLE ON MAC";
+  } catch {
+    btn.textContent = "OFFLINE";
+  }
+  setTimeout(() => { btn.textContent = prev; }, 2500);
+});
+
 if (inboxSendBtnEl) inboxSendBtnEl.addEventListener("click", sendInboxNote);
 if (inboxInputEl) {
   inboxInputEl.addEventListener("keydown", (e) => {

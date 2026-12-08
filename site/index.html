@@ -23,6 +23,7 @@
       </a>
       <nav class="nav-links">
         <a href="#try">DEMO</a>
+        <a href="#ear-note">EAR (NOTE)</a>
         <a href="#safety">SAFETY</a>
         <a href="#install">INSTALL</a>
         <a href="/security">SECURITY</a>
@@ -142,26 +143,50 @@
       </div>
     </section>
 
-    <!-- 2b. After the meeting -->
-    <section id="after-the-meeting">
-      <span class="kicker">AFTER THE MEETING (BETA · OPT-IN)</span>
-      <h2>Made for meetings that end in code.</h2>
-      <p class="lead">Works great with Nothing Ear (note) and Granola, like any headphones.</p>
-      <div class="steps-grid">
-        <div class="step-item">
-          <span class="step-num">01</span>
-          <h3>Your meeting ends</h3>
-          <p>A Zoom, Meet, or Teams call hangs up — or you tap <strong>Meeting ended</strong> after an in-person chat recorded on Ear (note) and Granola.</p>
+    <!-- 2b. Dedicated Nothing Ear (note) + Granola Section -->
+    <section id="ear-note">
+      <div class="earnote-banner">
+        <div class="earnote-head">
+          <span class="kicker">NOTHING EAR (NOTE) + GRANOLA · AFTER THE MEETING</span>
+          <h2>Made for meetings that end in code.</h2>
+          <p class="lead">Nothing Ear (note) and Granola capture the meeting and write the notes. Earshot adds the step right after: your earbuds hand you the coding tasks, one tap starts Claude Code, and you approve safe work from your ears.</p>
         </div>
-        <div class="step-item">
-          <span class="step-num">02</span>
-          <h3>Your earbuds read the coding tasks</h3>
-          <p>Earshot pulls only coding action items through Granola's official MCP connector in Claude Code. Tap twice to start in your repo.</p>
+
+        <div class="earnote-pair">
+          <div class="earnote-col">
+            <span class="kicker">EAR (NOTE) + GRANOLA</span>
+            <h3>Record &amp; take notes</h3>
+            <p>Your earbuds and case capture the conversation; Granola turns it into clean meeting notes and action items.</p>
+          </div>
+          <div class="earnote-arrow" aria-hidden="true">→</div>
+          <div class="earnote-col earnote-col-accent">
+            <span class="kicker">EARSHOT (OPT-IN BETA)</span>
+            <h3>Execute &amp; stay in control</h3>
+            <p>Pulls only coding tasks via Granola's official MCP connector in Claude Code, starts in normal permission mode, and sends safe approvals to your ears.</p>
+          </div>
         </div>
-        <div class="step-item">
-          <span class="step-num">03</span>
-          <h3>Walk away; approve safe steps from your ears</h3>
-          <p>Sessions always start in normal permission mode. Safe steps ping your ears; risky steps stay locked to your screen.</p>
+
+        <div class="steps-grid earnote-steps">
+          <div class="step-item">
+            <span class="step-num">01</span>
+            <h3>Your meeting ends</h3>
+            <p>A Zoom, Meet, or Teams call hangs up — or tap <strong>Meeting ended</strong> on your Mac or phone after an in-person chat recorded on Ear (note).</p>
+          </div>
+          <div class="step-item">
+            <span class="step-num">02</span>
+            <h3>Your earbuds read the coding tasks</h3>
+            <p>Earshot waits for Granola's notes, extracts up to 7 coding tasks as untrusted quoted data, and reads them aloud. Tap twice to start.</p>
+          </div>
+          <div class="step-item">
+            <span class="step-num">03</span>
+            <h3>Walk away; approve from your ears</h3>
+            <p>Claude Code always opens with <code>--permission-mode default</code>. Safe steps ping your ears; risky steps stay locked to your screen. Return to one catch-up summary, optional local Markdown notes, and a privacy-first Away Card.</p>
+          </div>
+        </div>
+
+        <div class="earnote-foot">
+          <p>Works great with Nothing Ear (note) and Granola, like any headphones. Earshot never reads Granola's local files directly — it uses <a class="inline-link" href="https://docs.granola.ai/article/granola-mcp">Granola's official MCP connector</a> with your own Granola and Claude Code accounts.</p>
+          <span class="earnote-disclaimer">Independent open-source project · Not affiliated with Nothing Technology Ltd. or Granola.</span>
         </div>
       </div>
     </section>

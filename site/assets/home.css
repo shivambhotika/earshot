@@ -491,3 +491,57 @@ footer { padding: 40px 0 64px; font-size: 13px; color: var(--text-disabled); }
   padding: 6px 14px; border-radius: 999px; transition: background 0.14s ease, color 0.14s ease;
 }
 .os-pill.active { background: var(--accent); color: #ffffff; }
+
+/* Nothing Ear (note) + Granola Showcase */
+.earnote-banner {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  padding: 36px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.earnote-head h2 { margin-top: 6px; }
+.earnote-pair {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 16px;
+  align-items: center;
+}
+.earnote-col {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px 20px;
+  background: var(--bg);
+}
+.earnote-col-accent {
+  border-color: var(--accent);
+}
+.earnote-col h3 { margin: 6px 0 6px; font-size: 16px; color: var(--text-display); }
+.earnote-col p { margin: 0; font-size: 14px; color: var(--text-secondary); }
+.earnote-arrow {
+  font-family: "Space Mono", monospace;
+  font-size: 20px;
+  color: var(--accent);
+}
+.earnote-steps { margin-top: 0; }
+.earnote-foot {
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.earnote-foot p { margin: 0; font-size: 13px; color: var(--text-secondary); }
+.earnote-disclaimer {
+  font-family: "Space Mono", monospace;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--text-disabled);
+}
+@media (max-width: 720px) {
+  .earnote-banner { padding: 24px 20px; }
+  .earnote-pair { grid-template-columns: 1fr; }
+  .earnote-arrow { text-align: center; transform: rotate(90deg); }
+}
