@@ -688,6 +688,21 @@ public final class PilotStore {
         agentServer.endpointsProvider = {
             endpointsCache.endpoints
         }
+        agentServer.onMeetingEndedRequested = {
+            Task { @MainActor in
+                AfterMeetingController.shared.handleMeetingEnded(immediateFirstCheck: true)
+            }
+        }
+        agentServer.onMeetingStartRequested = { repo in
+            Task { @MainActor in
+                AfterMeetingController.shared.startSelectedTasks(repoPathOverride: repo)
+            }
+        }
+        agentServer.onMeetingDismissRequested = {
+            Task { @MainActor in
+                AfterMeetingController.shared.dismissActiveBatch()
+            }
+        }
         pairedDevices = agentServer.listPairedDevices()
         if let notice = agentServer.deviceCeilingMigrationNotice {
             statusMessage = notice

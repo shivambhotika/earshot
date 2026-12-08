@@ -671,8 +671,111 @@ public struct PilotSettingsView: View {
         }
     }
 
+    @ObservedObject private var afterMeeting = AfterMeetingController.shared
+
+    private var afterMeetingAndNotesSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeader("AFTER THE MEETING (BETA)")
+
+            switchRow("After the meeting (beta)", isOn: $afterMeeting.config.enabled)
+
+            if afterMeeting.config.enabled {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Circle().fill(afterMeeting.claudeInstalled ? p.success : p.accent).frame(width: 7, height: 7)
+                        Text("Claude Code installed").font(NothingType.body(12)).foregroundStyle(p.textPrimary)
+                        Spacer()
+                        Button("Check") { afterMeeting.refreshPrerequisites() }
+                            .font(NothingType.body(11)).foregroundStyle(p.interactive).buttonStyle(.plain)
+                    }
+                    HStack {
+                        Circle().fill(!afterMeeting.detectedGranolaServers.isEmpty ? p.success : p.accent).frame(width: 7, height: 7)
+                        Text(afterMeeting.detectedGranolaServers.isEmpty ? "Granola MCP not connected" : "Granola MCP: \(afterMeeting.detectedGranolaServers.joined(separator: ", "))")
+                            .font(NothingType.body(12)).foregroundStyle(p.textPrimary)
+                        Spacer()
+                        Button("Setup") {
+                            if let url = URL(string: GranolaMCPDiscovery.officialDocsURL) {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                        .font(NothingType.body(11)).foregroundStyle(p.interactive).buttonStyle(.plain)
+                    }
+                    HStack {
+                        Circle().fill((afterMeeting.config.defaultRepoPath?.isEmpty == false) ? p.success : p.accent).frame(width: 7, height: 7)
+                        Text(afterMeeting.config.defaultRepoPath ?? "No default project folder")
+                            .font(NothingType.body(11)).foregroundStyle(p.textSecondary).lineLimit(1)
+                        Spacer()
+                        Button("Choose…") {
+                            let panel = NSOpenPanel()
+                            panel.canChooseDirectories = true
+                            panel.canChooseFiles = false
+                            if panel.runModal() == .OK, let url = panel.url {
+                                afterMeeting.config.defaultRepoPath = url.path
+                            }
+                        }
+                        .font(NothingType.body(11)).foregroundStyle(p.interactive).buttonStyle(.plain)
+                    }
+                }
+                .padding(10)
+                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface))
+
+                Text("Action items from your meetings are sent to Claude (Anthropic) to pick out the coding tasks. Earshot never reads Granola's files directly. Uses your own Granola and Claude Code accounts.")
+                    .font(NothingType.body(11))
+                    .foregroundStyle(p.textSecondary)
+
+                switchRow("Trigger on calls (5+ min)", isOn: $afterMeeting.config.triggerOnCalls)
+                switchRow("Only my tasks", isOn: $afterMeeting.config.onlyMyTasks)
+                switchRow("Read tasks aloud", isOn: $afterMeeting.config.readTasksAloud)
+
+                HStack(spacing: 10) {
+                    Button("Meeting ended") { afterMeeting.handleMeetingEnded(immediateFirstCheck: true) }
+                        .font(NothingType.body(11)).foregroundStyle(p.interactive).buttonStyle(.plain)
+                    if let notice = afterMeeting.statusNotice {
+                        Text(notice).font(NothingType.body(11)).foregroundStyle(p.textSecondary).lineLimit(1)
+                    }
+                }
+            }
+
+            Rectangle().fill(p.border).frame(height: 1)
+
+            sectionHeader("SESSION NOTES & AWAY CARD")
+            switchRow("Save session notes (Markdown)", isOn: $afterMeeting.sessionNoteConfig.enabled)
+            if afterMeeting.sessionNoteConfig.enabled {
+                HStack {
+                    Text(afterMeeting.sessionNoteConfig.folderPath)
+                        .font(NothingType.body(11)).foregroundStyle(p.textSecondary).lineLimit(1)
+                    Spacer()
+                    Button("Folder…") {
+                        let panel = NSOpenPanel()
+                        panel.canChooseDirectories = true
+                        panel.canChooseFiles = false
+                        if panel.runModal() == .OK, let url = panel.url {
+                            afterMeeting.sessionNoteConfig.folderPath = url.path
+                        }
+                    }
+                    .font(NothingType.body(11)).foregroundStyle(p.interactive).buttonStyle(.plain)
+                }
+            }
+            switchRow("Include project name on Away Card", isOn: $afterMeeting.awayCardIncludeProjectName)
+
+            HStack(spacing: 12) {
+                Button("Copy as Markdown") {
+                    afterMeeting.copySessionNoteMarkdown(repoName: store.agentSnapshot.sessions.first?.repoName ?? "workspace")
+                }
+                .font(NothingType.body(11)).foregroundStyle(p.interactive).buttonStyle(.plain)
+                Button("Share Away Card") {
+                    afterMeeting.shareAwayCard(projectName: store.agentSnapshot.sessions.first?.repoName)
+                }
+                .font(NothingType.body(11)).foregroundStyle(p.accent).buttonStyle(.plain)
+            }
+        }
+        .onAppear { afterMeeting.refreshPrerequisites() }
+    }
+
     private var recentActivitySection: some View {
         VStack(alignment: .leading, spacing: 10) {
+            afterMeetingAndNotesSection
+            Rectangle().fill(p.border).frame(height: 1).padding(.vertical, 6)
             HStack {
                 sectionHeader("WHILE YOU WERE AWAY")
                 Spacer()

@@ -279,6 +279,10 @@ public final class AgentBridgeServer: @unchecked Sendable {
     /// S2: Active 1-for-1 handoff transfer (token -> source device ID, name, inherited ceiling, expiry).
     /// Concurrent second handoffs while one is unexpired are rejected (`409 handoff_in_progress`).
     private var pendingHandoffTransfer: (token: String, sourceDeviceID: String, sourceDeviceName: String, sourceCeiling: DeviceApprovalCeiling, expiresAt: Date)? = nil
+    /// Part M: Callbacks for "After the meeting" endpoints (`/v1/meeting/ended`, `/start`, `/dismiss`).
+    public var onMeetingEndedRequested: (() -> Void)?
+    public var onMeetingStartRequested: ((String?) -> Void)?
+    public var onMeetingDismissRequested: (() -> Void)?
     public var pairingClaimTimeoutSeconds: TimeInterval = 60.0
     private var shortcutToken: String
     private var pendingPhoneMediaCommand: String? = nil
@@ -1387,6 +1391,60 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 onEvent?(.pairingClaimRequested(claim))
                 return
             }
+        }
+
+        // Part M: "After the meeting" endpoints (`POST /v1/meeting/ended`, `/start`, `/dismiss`)
+        if method == "POST" && rawPath == "/v1/meeting/ended" {
+            let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            switch outcome {
+            case .phone(let auth):
+                onMeetingEndedRequested?()
+                sendAuthedJSON(["ok": true], auth: auth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
+            case .localAgent:
+                onMeetingEndedRequested?()
+                sendJSON(["ok": true], status: "200 OK", on: connection)
+            default:
+                sendAuthFailure(outcome, on: connection)
+            }
+            return
+        }
+
+        if method == "POST" && rawPath == "/v1/meeting/start" {
+            let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            switch outcome {
+            case .phone(let auth):
+                // M4 + S1: Web app is Safe-only and read-only for meeting tasks — Start requires Mac or Android app.
+                if auth.effectiveChannel != "app" {
+                    sendAuthedJSON(["error": "needs_screen"], auth: auth, headers: headers, statusCode: 403, statusText: "403 Forbidden", on: connection)
+                    return
+                }
+                let plain = decryptRequestBody(body: body, auth: auth, headers: headers) ?? body
+                let repo = (try? JSONSerialization.jsonObject(with: plain) as? [String: Any])?["repoPath"] as? String
+                onMeetingStartRequested?(repo)
+                sendAuthedJSON(["ok": true], auth: auth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
+            case .localAgent:
+                let repo = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["repoPath"] as? String
+                onMeetingStartRequested?(repo)
+                sendJSON(["ok": true], status: "200 OK", on: connection)
+            default:
+                sendAuthFailure(outcome, on: connection)
+            }
+            return
+        }
+
+        if method == "POST" && rawPath == "/v1/meeting/dismiss" {
+            let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            switch outcome {
+            case .phone(let auth):
+                onMeetingDismissRequested?()
+                sendAuthedJSON(["ok": true], auth: auth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
+            case .localAgent:
+                onMeetingDismissRequested?()
+                sendJSON(["ok": true], status: "200 OK", on: connection)
+            default:
+                sendAuthFailure(outcome, on: connection)
+            }
+            return
         }
 
         // Phone + Local State (S1/S2 v2 E2EE + proof, or loopback agentToken)
