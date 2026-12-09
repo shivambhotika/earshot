@@ -711,6 +711,61 @@ public final class PilotStore {
                 UsageController.shared.ingestClaude(snap)
             }
         }
+        agentServer.macEventsProvider = {
+            MainActor.assumeIsolated { MacAwarenessController.shared.coordinator.phoneSafeEvents() }
+        }
+        let aware = MacAwarenessController.shared
+        aware.hasActiveAgentsProvider = { [weak self] in
+            guard let self else { return false }
+            return ActiveWorkEvaluator.hasFreshActiveWork(
+                sessions: self.agentSnapshot.sessions,
+                pendingApprovals: self.agentSnapshot.pendingApprovals
+            )
+        }
+        aware.activeAgentCountProvider = { [weak self] in
+            guard let self else { return 0 }
+            return ActiveWorkEvaluator.freshActiveSessionCount(
+                sessions: self.agentSnapshot.sessions,
+                pendingApprovals: self.agentSnapshot.pendingApprovals
+            )
+        }
+        aware.pendingApprovalsProvider = { [weak self] in
+            self?.agentSnapshot.pendingApprovals ?? []
+        }
+        aware.suppressionProvider = { [weak self] in
+            guard let self else { return MacAwarenessSuppression() }
+            return MacAwarenessSuppression(
+                cameraOn: aware.isCameraOn,
+                presenting: self.presentationModeEnabled,
+                inCall: self.meetingMode.isQuiet,
+                focusMode: false,
+                snoozed: self.isSnoozed,
+                volumeMuted: aware.isSoundMuted,
+                isAway: self.agentSnapshot.presence == .afk
+            )
+        }
+        aware.onReleaseKeepAwakeRequested = { [weak self] in
+            self?.awakeManager.release()
+            self?.isKeepingMacAwake = false
+        }
+        aware.onDelivery = { [weak self] ev, decision in
+            guard let self else { return }
+            self.recordActivityReceipt(
+                agentName: "Mac",
+                summary: "MAC · \(ev.line)",
+                outcome: ev.isTest ? "TEST" : ev.priority.rawValue.uppercased(),
+                decidedBy: "Earshot"
+            )
+            if let voice = decision.speakVoiceLine, self.canPlayEarbudAudio && self.audioMode == .fullTTS {
+                self.tts.speakNow(voice, interrupt: false)
+            }
+        }
+        // Bug 0.9: 60s timer so stale sessions/approvals release keep-awake even when no new events arrive.
+        Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshSystemUnlocksState()
+            }
+        }
         UsageController.shared.onCalmWarning = { [weak self] ev in
             guard let self else { return }
             // Calm: respect Focus/snooze, calls, presenting mode, and mute

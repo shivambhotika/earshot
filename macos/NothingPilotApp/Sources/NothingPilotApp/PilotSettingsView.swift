@@ -673,6 +673,50 @@ public struct PilotSettingsView: View {
 
     @ObservedObject private var afterMeeting = AfterMeetingController.shared
     @ObservedObject private var usage = UsageController.shared
+    @ObservedObject private var aware = MacAwarenessController.shared
+
+    private var macAwarenessSettingsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                sectionHeader("MAC AWARENESS")
+                Spacer()
+                Button("Test alerts") { aware.fireTestAlert() }
+                    .font(NothingType.body(11))
+                    .foregroundStyle(p.interactive)
+                    .buttonStyle(.plain)
+            }
+            Text("Earshot watches your battery, lid, earbuds and screen so agents don't stall without you knowing. It never changes your Mac's settings.")
+                .font(NothingType.body(12))
+                .foregroundStyle(p.textSecondary)
+
+            switchRow("Mac awareness (master)", isOn: $aware.config.masterEnabled)
+            if aware.config.masterEnabled {
+                switchRow("Keep Mac awake while agents work", isOn: $aware.config.smartKeepAwake)
+                switchRow("Lid closed / sleep recovery", isOn: $aware.config.lidClosed)
+                switchRow("Battery saver at 20% & unplugged", isOn: $aware.config.batterySaver)
+                switchRow("Thermal & Low Power Mode", isOn: $aware.config.thermalAndLPM)
+                switchRow("Earbuds dying or switched", isOn: $aware.config.earbudsDying)
+                switchRow("Go quiet when the camera is on", isOn: $aware.config.cameraQuiet)
+                switchRow("Mac restarted mid-task recovery", isOn: $aware.config.restartRecovery)
+                HStack {
+                    Text("Remind me after")
+                        .font(NothingType.body(12))
+                        .foregroundStyle(p.textPrimary)
+                    Spacer()
+                    HStack(spacing: 4) {
+                        ForEach([(2, "2 min"), (5, "5 min"), (0, "Never")], id: \.0) { mins, label in
+                            Button(label) { aware.config.escalationMinutes = mins }
+                                .font(NothingType.label(9, weight: .bold))
+                                .padding(.horizontal, 9).padding(.vertical, 4)
+                                .background(Capsule().fill(aware.config.escalationMinutes == mins ? p.accent : p.surface))
+                                .foregroundStyle(aware.config.escalationMinutes == mins ? Color.white : p.textSecondary)
+                                .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     private var usageSettingsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -844,6 +888,8 @@ public struct PilotSettingsView: View {
 
     private var recentActivitySection: some View {
         VStack(alignment: .leading, spacing: 10) {
+            macAwarenessSettingsSection
+            Rectangle().fill(p.border).frame(height: 1).padding(.vertical, 6)
             usageSettingsSection
             Rectangle().fill(p.border).frame(height: 1).padding(.vertical, 6)
             afterMeetingAndNotesSection

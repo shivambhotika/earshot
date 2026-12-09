@@ -56,6 +56,7 @@ public struct NotchCockpitView: View {
     @Bindable var store: PilotStore
     @ObservedObject private var afterMeeting = AfterMeetingController.shared
     @ObservedObject private var usage = UsageController.shared
+    @ObservedObject private var aware = MacAwarenessController.shared
     @State private var expandedMeetingQuoteID: String? = nil
     let geometry: NotchGeometry
     let expandedWidth: CGFloat
@@ -130,6 +131,19 @@ public struct NotchCockpitView: View {
                     // Main Content
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 16) {
+                            if let ev = aware.topEvent {
+                                macAwarenessCard(ev, compact: store.currentApproval != nil)
+                            }
+                            if store.isKeepingMacAwake {
+                                let n = ActiveWorkEvaluator.freshActiveSessionCount(
+                                    sessions: store.agentSnapshot.sessions,
+                                    pendingApprovals: store.agentSnapshot.pendingApprovals
+                                )
+                                Text("KEEPING MAC AWAKE · \(max(1, n)) \(n == 1 ? "agent" : "agents")")
+                                    .font(NothingType.label(11, weight: .medium))
+                                    .foregroundStyle(p.textSecondary)
+                                    .help("Your Mac won't fall asleep on its own while agents are working. Closing the lid still sleeps it.")
+                            }
                             if store.selectedTab == .agents {
                                 usageOverviewBlock
                             }
@@ -436,8 +450,13 @@ public struct NotchCockpitView: View {
                 Spacer(minLength: 16)
             }
 
-            // Right Wing: Battery OR Usage (Auto switches to Usage once any 5h window >= 70%)
+            // Right Wing: Battery OR Usage + 1.5 CAM tag & 6x6 status dot
             HStack(spacing: 5) {
+                if aware.isCameraOn && aware.config.cameraQuiet {
+                    Text("CAM")
+                        .font(NothingType.label(11, weight: .bold))
+                        .foregroundStyle(p.textSecondary)
+                }
                 if usage.shouldShowUsageInDormantPill(), let top = usage.aggregate.highestFiveHour() {
                     let isRed = top.percent >= 90.0
                     let filled = max(0, min(4, Int((top.percent / 25.0).rounded())))
@@ -479,6 +498,12 @@ public struct NotchCockpitView: View {
                             .font(NothingType.label(9))
                             .foregroundStyle(p.textDisabled)
                     }
+                }
+                if let ev = aware.topEvent, ev.priority == .urgent || ev.priority == .heads {
+                    Circle()
+                        .fill(ev.priority == .urgent ? p.accent : p.warning)
+                        .frame(width: 6, height: 6)
+                        .padding(.leading, 2)
                 }
             }
             .frame(width: wingWidth, alignment: .trailing)
@@ -2057,6 +2082,91 @@ public struct NotchCockpitView: View {
         .padding(.vertical, 10)
         .background(p.surface)
         .overlay(Rectangle().fill(p.accent).frame(height: 1), alignment: .bottom)
+    }
+
+    private func macAwarenessCard(_ ev: AwareEvent, compact: Bool) -> some View {
+        let hideDetail = (aware.isCameraOn && aware.config.cameraQuiet) || store.presentationModeEnabled
+        let dotColor: Color = ev.priority == .urgent ? p.accent : (ev.priority == .heads ? p.warning : p.success)
+        let metaText = ev.isTest ? "TEST" : "MAC"
+
+        return Group {
+            if compact {
+                HStack(spacing: 8) {
+                    Circle().fill(dotColor).frame(width: 6, height: 6)
+                    Text(ev.line)
+                        .font(NothingType.body(12, weight: .semibold))
+                        .foregroundStyle(p.textDisplay)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("×") { aware.dismissEvent(id: ev.id) }
+                        .font(NothingType.body(14))
+                        .foregroundStyle(p.textSecondary)
+                        .frame(width: 24, height: 24)
+                        .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 28)
+                .background(RoundedRectangle(cornerRadius: 8).fill(p.surface).overlay(RoundedRectangle(cornerRadius: 8).stroke(p.borderVisible, lineWidth: 1)))
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Circle().fill(dotColor).frame(width: 7, height: 7)
+                        Text(ev.line)
+                            .font(NothingType.body(13, weight: .semibold))
+                            .foregroundStyle(p.textDisplay)
+                            .monospacedDigit()
+                            .lineLimit(2)
+                        Spacer()
+                        Text(metaText)
+                            .font(NothingType.label(11, weight: .medium))
+                            .foregroundStyle(p.textSecondary)
+                        Button("×") { aware.dismissEvent(id: ev.id) }
+                            .font(NothingType.body(16))
+                            .foregroundStyle(p.textSecondary)
+                            .frame(width: 24, height: 24)
+                            .buttonStyle(.plain)
+                    }
+                    if !hideDetail, let detail = ev.detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(NothingType.body(12))
+                            .foregroundStyle(p.textPrimary)
+                            .monospacedDigit()
+                            .padding(.leading, 15)
+                    }
+                    if let merged = aware.mergedSecondaryLine, !merged.isEmpty, !hideDetail {
+                        Text(merged)
+                            .font(NothingType.body(11))
+                            .foregroundStyle(p.textSecondary)
+                            .padding(.leading, 15)
+                    }
+                    if ev.primaryAction != nil || ev.secondaryAction != nil {
+                        HStack(spacing: 10) {
+                            if let primary = ev.primaryAction {
+                                Button(primary.title) { aware.performAction(primary, eventID: ev.id) }
+                                    .font(NothingType.body(12, weight: .medium))
+                                    .padding(.horizontal, 12)
+                                    .frame(height: 24)
+                                    .background(RoundedRectangle(cornerRadius: 6).fill(Color(hex: 0x333333)))
+                                    .foregroundStyle(Color.white)
+                                    .buttonStyle(.plain)
+                            }
+                            if let secondary = ev.secondaryAction {
+                                Button(secondary.title) { aware.performAction(secondary, eventID: ev.id) }
+                                    .font(NothingType.body(12))
+                                    .frame(height: 24)
+                                    .foregroundStyle(p.textSecondary)
+                                    .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.leading, 15)
+                    }
+                }
+                .padding(12)
+                .background(RoundedRectangle(cornerRadius: 12).fill(p.surface).overlay(RoundedRectangle(cornerRadius: 12).stroke(p.borderVisible, lineWidth: 1)))
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Mac alert. \(ev.line). \(hideDetail ? "" : (ev.detail ?? ""))")
+            }
+        }
     }
 
     private var usageOverviewBlock: some View {
