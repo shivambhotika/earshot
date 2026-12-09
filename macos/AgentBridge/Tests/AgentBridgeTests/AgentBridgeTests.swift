@@ -1629,4 +1629,72 @@ final class AgentBridgeTests: XCTestCase {
         let eReset = engine.evaluate(provider: "Claude", fiveHour: UsageWindow(usedPercentage: 100, resetsAt: resetsAt), sevenDay: nil, resetPingEnabled: true, now: resetsAt.addingTimeInterval(5))
         XCTAssertTrue(eReset.contains { $0.kind == .resetBack && $0.earcon == "done" && $0.message == "Claude is back" })
     }
+
+    // MARK: - Earshot 1.5 ("Aware"): Storm Cap, Suppression, Restart Recovery, Phone Redaction & Escalation
+
+    func testAwareStormGlobalVoiceCapAndPriorityOrder() {
+        let coord = MacAwarenessCoordinator()
+        let cfg = MacAwarenessConfig()
+        let sup = MacAwarenessSuppression()
+        let t0 = Date()
+
+        let storm: [AwareEvent] = [
+            AwareEvent(kind: .unplugged, priority: .info, line: "Unplugged · 2 agents running", voiceLine: "Unplugged."),
+            AwareEvent(kind: .thermalHot, priority: .heads, line: "Your Mac is running hot", voiceLine: "Mac is hot."),
+            AwareEvent(kind: .budsDyingOrDisconnect, priority: .heads, line: "Earbuds low · 15%", voiceLine: "Earbuds at fifteen percent."),
+            AwareEvent(kind: .meetingSoon, priority: .heads, line: "Meeting in 5 min · 2 approvals waiting", voiceLine: "Meeting in five.")
+        ]
+
+        var spokenCount = 0
+        for (idx, ev) in storm.enumerated() {
+            let dec = coord.submit(ev, config: cfg, hasActiveAgents: true, suppression: sup, now: t0.addingTimeInterval(Double(idx)))
+            XCTAssertTrue(dec.accepted)
+            if dec.speakVoiceLine != nil { spokenCount += 1 }
+        }
+        XCTAssertEqual(spokenCount, 1, "Global voice cap (1 Mac line / 2 min) must hold under a storm")
+        XCTAssertEqual(coord.topEvent?.kind, .budsDyingOrDisconnect)
+    }
+
+    func testAwareSuppressionTablePhoneRedactionRestartRecoveryAndEscalation() throws {
+        let coord = MacAwarenessCoordinator()
+        let cfg = MacAwarenessConfig()
+        let t0 = Date()
+
+        let ev = AwareEvent(
+            kind: .batterySaver20,
+            priority: .urgent,
+            line: "Battery at 20% · agents keeping Mac awake",
+            detail: "Pick one:",
+            voiceLine: "Battery at twenty."
+        )
+        let camSup = MacAwarenessSuppression(cameraOn: true, isAway: true)
+        let dec = coord.submit(ev, config: cfg, hasActiveAgents: true, suppression: camSup, now: t0)
+        XCTAssertNil(dec.speakVoiceLine)
+        XCTAssertNil(dec.earcon)
+        XCTAssertTrue(dec.hideDetailLine)
+        XCTAssertTrue(dec.sendPhonePush)
+
+        let phoneEvents = coord.phoneSafeEvents(now: t0)
+        XCTAssertEqual(phoneEvents.count, 1)
+        XCTAssertEqual(phoneEvents[0].pushText, "Battery at 20% · agents keeping Mac awake · Earshot")
+
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("aware-restart-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let rec = ActiveSessionSnapshotRecord(sessionID: "abc-123", agent: "Claude Code", repo: "api", cwd: "/Users/dev/api", lastEventAt: t0.addingTimeInterval(-600))
+        RestartRecoveryStore.saveActiveSessions([rec], to: tmp)
+        XCTAssertTrue(RestartRecoveryStore.detectCutOffSessions(from: tmp, bootTime: t0.addingTimeInterval(-3600), now: t0).isEmpty)
+        let cut = RestartRecoveryStore.detectCutOffSessions(from: tmp, bootTime: t0.addingTimeInterval(-60), now: t0)
+        XCTAssertEqual(cut.count, 1)
+        XCTAssertEqual(cut[0].resumeCommand(), "cd '/Users/dev/api' && claude --resume abc-123")
+
+        let esc = LongWaitEscalator()
+        let appr = PendingApproval(sessionID: "s1", agentName: "Claude", repoName: "api", toolName: "Bash", rawCommand: "pytest", humanizedSummary: "Run tests", riskTier: .safe, riskReason: "safe")
+        XCTAssertTrue(esc.tick(approvals: [appr], dt: 300, remindMinutes: 2, paused: true).isEmpty)
+        let s1 = esc.tick(approvals: [appr], dt: 120, remindMinutes: 2, paused: false)
+        XCTAssertEqual(s1.first?.step, .voiceRemind)
+        let s2 = esc.tick(approvals: [appr], dt: 480, remindMinutes: 2, paused: false)
+        XCTAssertEqual(s2.first?.step, .phonePush)
+        let s3 = esc.tick(approvals: [appr], dt: 1200, remindMinutes: 2, paused: false)
+        XCTAssertEqual(s3.first?.step, .urgentDot)
+    }
 }

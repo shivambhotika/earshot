@@ -286,6 +286,8 @@ public final class AgentBridgeServer: @unchecked Sendable {
     /// Earshot 1.4: Local usage provider & live Claude statusline receiver.
     public var usageProvider: (() -> UsageAggregateSnapshot?)?
     public var onClaudeUsageReceived: ((ClaudeStatuslineSnapshot) -> Void)?
+    /// Earshot 1.5: Phone-safe Mac awareness events provider (`GET /v1/mac-events`).
+    public var macEventsProvider: (() -> [PhoneSafeMacEvent])?
     public var pairingClaimTimeoutSeconds: TimeInterval = 60.0
     private var shortcutToken: String
     private var pendingPhoneMediaCommand: String? = nil
@@ -1395,6 +1397,21 @@ public final class AgentBridgeServer: @unchecked Sendable {
                 onEvent?(.pairingClaimRequested(claim))
                 return
             }
+        }
+
+        // Earshot 1.5: Phone-safe Mac awareness events (`GET /v1/mac-events`, same auth as approvals, zero paths/IDs/repos)
+        if method == "GET" && rawPath == "/v1/mac-events" {
+            let outcome = authenticatePhoneOrAgentLocked(method: method, fullTarget: fullTarget, rawPath: rawPath, headers: headers, body: body, connection: connection)
+            let events = macEventsProvider?() ?? []
+            switch outcome {
+            case .phone(let auth):
+                sendAuthedJSON(["events": events], auth: auth, headers: headers, statusCode: 200, statusText: "200 OK", on: connection)
+            case .localAgent:
+                sendJSON(["events": events], status: "200 OK", on: connection)
+            default:
+                sendAuthFailure(outcome, on: connection)
+            }
+            return
         }
 
         // Earshot 1.4: Local-only Claude statusline ingestion (`POST /v1/usage`, strictly loopback + agentToken)
