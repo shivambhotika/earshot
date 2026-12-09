@@ -704,7 +704,7 @@ public final class PilotStore {
             }
         }
         agentServer.usageProvider = {
-            MainActor.assumeIsolated { UsageController.shared.aggregate }
+            UsageController.threadSafeAggregate()
         }
         agentServer.onClaudeUsageReceived = { snap in
             Task { @MainActor in
@@ -712,7 +712,7 @@ public final class PilotStore {
             }
         }
         agentServer.macEventsProvider = {
-            MainActor.assumeIsolated { MacAwarenessController.shared.coordinator.phoneSafeEvents() }
+            MacAwarenessController.threadSafePhoneEvents()
         }
         let aware = MacAwarenessController.shared
         aware.hasActiveAgentsProvider = { [weak self] in

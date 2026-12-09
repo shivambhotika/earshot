@@ -15,7 +15,22 @@ public final class MacAwarenessController: ObservableObject {
     @Published public var config: MacAwarenessConfig {
         didSet { saveConfig() }
     }
-    @Published public var activeEvents: [AwareEvent] = []
+    @Published public var activeEvents: [AwareEvent] = [] {
+        didSet {
+            let safe = coordinator.phoneSafeEvents()
+            Self.phoneEventsLock.lock()
+            Self._threadSafePhoneEvents = safe
+            Self.phoneEventsLock.unlock()
+        }
+    }
+    private static let phoneEventsLock = NSLock()
+    private nonisolated(unsafe) static var _threadSafePhoneEvents: [PhoneSafeMacEvent] = []
+
+    public nonisolated static func threadSafePhoneEvents() -> [PhoneSafeMacEvent] {
+        phoneEventsLock.lock()
+        defer { phoneEventsLock.unlock() }
+        return _threadSafePhoneEvents
+    }
     @Published public var topEvent: AwareEvent? = nil
     @Published public var mergedSecondaryLine: String? = nil
     @Published public var isCameraOn: Bool = false

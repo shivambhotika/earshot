@@ -13,7 +13,21 @@ public final class UsageController: ObservableObject {
     @Published public var resetPingEnabled: Bool {
         didSet { UserDefaults.standard.set(resetPingEnabled, forKey: "earshot_usage_reset_ping") }
     }
-    @Published public var aggregate: UsageAggregateSnapshot = UsageAggregateSnapshot()
+    @Published public var aggregate: UsageAggregateSnapshot = UsageAggregateSnapshot() {
+        didSet {
+            Self.aggregateLock.lock()
+            Self._threadSafeAggregate = aggregate
+            Self.aggregateLock.unlock()
+        }
+    }
+    private static let aggregateLock = NSLock()
+    private nonisolated(unsafe) static var _threadSafeAggregate = UsageAggregateSnapshot()
+
+    public nonisolated static func threadSafeAggregate() -> UsageAggregateSnapshot {
+        aggregateLock.lock()
+        defer { aggregateLock.unlock() }
+        return _threadSafeAggregate
+    }
     @Published public var activeWarningBanner: UsageWarningEvent? = nil
     @Published public var statuslineState: ClaudeStatuslineInstallState = .notInstalled
     @Published public var setupStatusMessage: String? = nil
