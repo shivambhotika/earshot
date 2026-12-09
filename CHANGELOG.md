@@ -2,6 +2,13 @@
 
 All notable changes to Earshot (formerly Nothing Pilot) are documented here.
 
+## v1.5.0 — "Aware": Physical & Mac Awareness + Part 0 Fixes (2026-12-09)
+
+- **Mac Awareness Engine (Read-Only, Zero System Changes):** Central `MacAwarenessEngine` with strict priority ordering, 3-second merge rule, 1 spoken line per 2 minutes global voice cap, and full suppression during camera-on, Presenting mode, calls, Focus, and Snooze.
+- **14 Awareness Capabilities:** Smart keep-awake with stale-session guard (30 min / 2 h), lid-closed / sleep wake summary, thermal & Low Power Mode heads-up, earbuds low-battery (15% / 5%) & disconnect handoff, pre-meeting approval reminder, output-device switch detection, muted-volume notch peek, welcome-back summary on unlock, unplanned camera-on quiet mode (`CAM` tag), long-wait approval escalation (2m/5m → 10m → 30m, paused in quiet modes), unplugged battery estimator, Mac restart recovery (`active-sessions.json` `0600`, copy-only resume commands), deterministic multi-monitor/clamshell notch anchoring, and 20% / 10% battery saver choice.
+- **Phone & Settings:** Added `GET /v1/mac-events` (strictly redacted: no file paths, session IDs, commands, or repo names), 44 px Mac Alert Strip on phone, mobile readability floor (12 px labels, 15 px body, 16 px inputs), and Settings → Mac awareness + **Test alerts**.
+- **Part 0 Bug Fixes:** Protected `~/.claude/settings.json` against invalid JSON overwrites and preserved later hooks on uninstall; optimized Codex usage watcher to check only today/yesterday folders; cleared pace-prediction samples across reset boundaries; fixed multi-display notch geometry updates.
+
 ## v1.4.0 — "How Much Is Left": Local Claude & Codex Usage in the Notch (2026-12-09)
 
 - **Local-Only Usage Collection (Zero Network Calls):** Added `earshot statusline` (direct & `--wrap '<cmd>'` mode) for Claude Code and a defensive 64 KB tail watcher for Codex CLI (`~/.codex/sessions`), keeping only rate-limit percentages, reset timestamps, context %, and project basename — never message text.

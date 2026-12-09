@@ -32,6 +32,15 @@
       <span class="mono-label">RELEASE HISTORY</span>
       <h1>Changelog</h1>
       <p>All notable changes to Earshot (formerly Nothing Pilot) are documented here.</p>
+<section class="cl-release" id="v1-5-0"><h2>v1.5.0 — &quot;Aware&quot;: Physical &amp; Mac Awareness + Part 0 Fixes (2026-12-09)</h2>
+<ul>
+<li><strong>Mac Awareness Engine (Read-Only, Zero System Changes):</strong> Central <code>MacAwarenessEngine</code> with strict priority ordering, 3-second merge rule, 1 spoken line per 2 minutes global voice cap, and full suppression during camera-on, Presenting mode, calls, Focus, and Snooze.</li>
+<li><strong>14 Awareness Capabilities:</strong> Smart keep-awake with stale-session guard (30 min / 2 h), lid-closed / sleep wake summary, thermal &amp; Low Power Mode heads-up, earbuds low-battery (15% / 5%) &amp; disconnect handoff, pre-meeting approval reminder, output-device switch detection, muted-volume notch peek, welcome-back summary on unlock, unplanned camera-on quiet mode (<code>CAM</code> tag), long-wait approval escalation (2m/5m → 10m → 30m, paused in quiet modes), unplugged battery estimator, Mac restart recovery (<code>active-sessions.json</code> <code>0600</code>, copy-only resume commands), deterministic multi-monitor/clamshell notch anchoring, and 20% / 10% battery saver choice.</li>
+<li><strong>Phone &amp; Settings:</strong> Added <code>GET /v1/mac-events</code> (strictly redacted: no file paths, session IDs, commands, or repo names), 44 px Mac Alert Strip on phone, mobile readability floor (12 px labels, 15 px body, 16 px inputs), and Settings → Mac awareness + <strong>Test alerts</strong>.</li>
+<li><strong>Part 0 Bug Fixes:</strong> Protected <code>~/.claude/settings.json</code> against invalid JSON overwrites and preserved later hooks on uninstall; optimized Codex usage watcher to check only today/yesterday folders; cleared pace-prediction samples across reset boundaries; fixed multi-display notch geometry updates.</li>
+</ul>
+
+</section>
 <section class="cl-release" id="v1-4-0"><h2>v1.4.0 — &quot;How Much Is Left&quot;: Local Claude &amp; Codex Usage in the Notch (2026-12-09)</h2>
 <ul>
 <li><strong>Local-Only Usage Collection (Zero Network Calls):</strong> Added <code>earshot statusline</code> (direct &amp; <code>--wrap &#x27;&lt;cmd&gt;&#x27;</code> mode) for Claude Code and a defensive 64 KB tail watcher for Codex CLI (<code>~/.codex/sessions</code>), keeping only rate-limit percentages, reset timestamps, context %, and project basename — never message text.</li>

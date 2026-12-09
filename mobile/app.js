@@ -456,8 +456,43 @@ function renderUsageCard(usage) {
   card.hidden = false;
 }
 
+let lastMacEventsFetchAt = 0;
+async function refreshMacEvents() {
+  const now = Date.now();
+  if (now - lastMacEventsFetchAt < 10000) return;
+  lastMacEventsFetchAt = now;
+  const strip = document.getElementById("macAlertStrip");
+  const dot = document.getElementById("macAlertDot");
+  const line = document.getElementById("macAlertLine");
+  const detail = document.getElementById("macAlertDetail");
+  if (!strip || !line || !detail) return;
+  try {
+    const res = await fetch(`${API_BASE}/v1/mac-events`, {
+      headers: signedHeaders("GET", "/v1/mac-events", "")
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const events = Array.isArray(data.events) ? data.events : [];
+    if (!events.length) {
+      strip.hidden = true;
+      return;
+    }
+    const ev = events[0];
+    if (dot) dot.style.background = ev.priority === "urgent" ? "#d71921" : "#d4a843";
+    line.textContent = ev.line || "";
+    detail.textContent = ev.isRestartRecovery ? "Resume on your Mac" : (ev.detail || "");
+    strip.hidden = false;
+  } catch {}
+}
+
+document.getElementById("macAlertStrip")?.addEventListener("click", () => {
+  const detail = document.getElementById("macAlertDetail");
+  if (detail && detail.textContent) detail.hidden = !detail.hidden;
+});
+
 function render(snapshot) {
   renderUsageCard(snapshot?.usage);
+  refreshMacEvents();
   lastRenderedSnapshot = snapshot;
   if (snapshot.macName) {
     recordPairedMac(window.location.origin, PAIRING_KEY, snapshot.macName);

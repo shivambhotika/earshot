@@ -106,6 +106,14 @@
           <span class="label" id="lastSync">SYNCING</span>
         </div>
         <div id="multiMacStrip" class="btn-row" hidden style="margin-bottom:10px;flex-wrap:wrap;gap:6px;"></div>
+        <div id="macAlertStrip" class="card" hidden style="margin-bottom:10px;padding:10px 12px;cursor:pointer;min-height:44px;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span id="macAlertDot" style="width:7px;height:7px;border-radius:50%;background:#d4a843;flex-shrink:0;"></span>
+            <strong id="macAlertLine" style="font-size:13px;"></strong>
+            <span style="margin-left:auto;font-size:12px;opacity:.65;">MAC</span>
+          </div>
+          <div id="macAlertDetail" hidden style="margin-top:6px;padding-left:15px;font-size:13px;opacity:.85;"></div>
+        </div>
         <div id="usageCard" class="card" hidden style="margin-bottom:10px;padding:10px 12px;">
           <div class="label" style="margin-bottom:6px;">USAGE (LOCAL · NUMBERS ONLY)</div>
           <pre id="usageLines" style="margin:0;font-family:var(--mono,monospace);font-size:11px;line-height:1.5;white-space:pre-wrap;"></pre>
