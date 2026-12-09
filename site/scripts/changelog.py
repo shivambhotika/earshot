@@ -64,8 +64,8 @@ page = f"""<!DOCTYPE html>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#000000" />
-  <title>Changelog — Nothing Pilot</title>
-  <meta name="description" content="Release history and safety notes for Nothing Pilot on macOS and Android." />
+  <title>Changelog — Earshot</title>
+  <meta name="description" content="Release history and safety notes for Earshot on macOS and Android." />
   <link rel="canonical" href="https://tryearshot.vercel.app/changelog" />
   <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/icon-32.png" />
@@ -91,7 +91,6 @@ page = f"""<!DOCTYPE html>
     <article class="prose-page">
       <span class="mono-label">RELEASE HISTORY</span>
       <h1>Changelog</h1>
-      <p>Every release of Nothing Pilot for macOS and Android, including hardware safety notes.</p>
       {rebuilt}
       <p><a class="inline-link" href="/">← Back home</a></p>
     </article>

@@ -302,28 +302,82 @@ public enum CodexUsageParser {
         return nil
     }
 
-    /// Reads ONLY the last 64 KB of the newest `.jsonl` file under `sessionsRoot`.
-    public static func readNewestSessionTail(sessionsRoot: URL) -> Data? {
-        let fm = FileManager.default
-        guard let enumerator = fm.enumerator(
-            at: sessionsRoot,
-            includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else { return nil }
+    private static let lastFullWalkLock = NSLock()
+    private nonisolated(unsafe) static var lastFullWalkAt: Date = .distantPast
 
-        var newestURL: URL? = nil
-        var newestDate: Date = .distantPast
-        for case let url as URL in enumerator {
-            guard url.pathExtension.lowercased() == "jsonl" else { continue }
-            let vals = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
-            guard vals?.isRegularFile == true else { continue }
-            let mtime = vals?.contentModificationDate ?? .distantPast
-            if mtime > newestDate {
-                newestDate = mtime
-                newestURL = url
+    /// Reads ONLY the last 64 KB of the newest `.jsonl` file under `sessionsRoot`.
+    /// Bug 0.4: Only inspects today's and yesterday's `YYYY/MM/DD` folders; falls back to a full walk
+    /// at most once per hour and only if both folders are empty.
+    public static func readNewestSessionTail(sessionsRoot: URL, now: Date = Date()) -> Data? {
+        let fm = FileManager.default
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy/MM/dd"
+
+        let todayDir = sessionsRoot.appendingPathComponent(df.string(from: now), isDirectory: true)
+        let yesterdayDir = sessionsRoot.appendingPathComponent(df.string(from: now.addingTimeInterval(-86400)), isDirectory: true)
+
+        func newestJSONL(in dir: URL, recursive: Bool) -> (url: URL, mtime: Date)? {
+            guard fm.fileExists(atPath: dir.path) else { return nil }
+            var bestURL: URL? = nil
+            var bestDate: Date = .distantPast
+            if recursive {
+                guard let enumerator = fm.enumerator(
+                    at: dir,
+                    includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+                    options: [.skipsHiddenFiles]
+                ) else { return nil }
+                for case let url as URL in enumerator {
+                    guard url.pathExtension.lowercased() == "jsonl" else { continue }
+                    let vals = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
+                    guard vals?.isRegularFile == true else { continue }
+                    let mtime = vals?.contentModificationDate ?? .distantPast
+                    if mtime > bestDate {
+                        bestDate = mtime
+                        bestURL = url
+                    }
+                }
+            } else {
+                guard let items = try? fm.contentsOfDirectory(
+                    at: dir,
+                    includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey],
+                    options: [.skipsHiddenFiles]
+                ) else { return nil }
+                for url in items where url.pathExtension.lowercased() == "jsonl" {
+                    let vals = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey])
+                    guard vals?.isRegularFile == true else { continue }
+                    let mtime = vals?.contentModificationDate ?? .distantPast
+                    if mtime > bestDate {
+                        bestDate = mtime
+                        bestURL = url
+                    }
+                }
+            }
+            return bestURL.map { ($0, bestDate) }
+        }
+
+        var candidate = newestJSONL(in: todayDir, recursive: false)
+        if let y = newestJSONL(in: yesterdayDir, recursive: false) {
+            if candidate == nil || y.mtime > candidate!.mtime {
+                candidate = y
             }
         }
-        guard let fileURL = newestURL, let fh = try? FileHandle(forReadingFrom: fileURL) else {
+        if candidate == nil {
+            let shouldWalk: Bool = {
+                lastFullWalkLock.lock()
+                defer { lastFullWalkLock.unlock() }
+                if now.timeIntervalSince(lastFullWalkAt) >= 3600 {
+                    lastFullWalkAt = now
+                    return true
+                }
+                return false
+            }()
+            if shouldWalk {
+                candidate = newestJSONL(in: sessionsRoot, recursive: true)
+            }
+        }
+
+        guard let fileURL = candidate?.url, let fh = try? FileHandle(forReadingFrom: fileURL) else {
             return nil
         }
         defer { try? fh.close() }
@@ -429,7 +483,10 @@ public enum ClaudeStatuslineInstaller {
     }
 
     /// Installs Earshot `statusline` (or `--wrap '<existing>'` when `wrapExisting == true`),
-    /// always saving a byte-for-byte backup first so `uninstall` restores the exact original file.
+    /// Bugs 0.1, 0.2, 0.3:
+    /// - Refuses to touch `settings.json` if it exists and is not valid JSON (zero data loss).
+    /// - Saves the previous `statusLine` value separately so `uninstall` preserves all keys/hooks added later.
+    /// - Writes with `.prettyPrinted` + `.withoutEscapingSlashes` (no `.sortedKeys` churn).
     @discardableResult
     public static func install(
         settingsURL: URL,
@@ -442,19 +499,32 @@ public enum ClaudeStatuslineInstaller {
         try fm.createDirectory(at: backupURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 
         let hadOriginal = fm.fileExists(atPath: settingsURL.path)
-        let originalData = hadOriginal ? (try Data(contentsOf: settingsURL)) : nil
-
-        // Save byte-for-byte backup if not already backed up
-        if !fm.fileExists(atPath: backupURL.path) {
-            if let originalData {
-                try originalData.write(to: backupURL, options: .atomic)
-            } else {
-                try Data("__EARSHOT_NO_PREVIOUS_SETTINGS__".utf8).write(to: backupURL, options: .atomic)
+        var root: [String: Any] = [:]
+        if hadOriginal {
+            let originalData = try Data(contentsOf: settingsURL)
+            guard let parsed = try? JSONSerialization.jsonObject(with: originalData) as? [String: Any] else {
+                throw NSError(domain: "ClaudeStatuslineInstaller", code: 2, userInfo: [
+                    NSLocalizedDescriptionKey: "settings.json isn't valid JSON — Earshot didn't touch it."
+                ])
             }
+            root = parsed
+            // Keep a timestamped raw safety copy (last-resort only, never used to overwrite later edits)
+            let stamp = Int(Date().timeIntervalSince1970)
+            let rawSafetyCopy = settingsURL.deletingLastPathComponent()
+                .appendingPathComponent("settings.json.earshot-backup-\(stamp)")
+            try? originalData.write(to: rawSafetyCopy, options: .atomic)
         }
 
-        var root: [String: Any] = originalData
-            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        // Record ONLY the previous `statusLine` value (or absent) in `backupURL` if not already saved.
+        if !fm.fileExists(atPath: backupURL.path) {
+            var meta: [String: Any] = ["hadPreviousStatusLine": false]
+            if let prevSL = root["statusLine"] {
+                meta["hadPreviousStatusLine"] = true
+                meta["previousStatusLine"] = prevSL
+            }
+            let metaData = try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .withoutEscapingSlashes])
+            try metaData.write(to: backupURL, options: .atomic)
+        }
 
         let command: String
         if let existing = (root["statusLine"] as? [String: Any])?["command"] as? String,
@@ -476,21 +546,41 @@ public enum ClaudeStatuslineInstaller {
             "type": "command",
             "command": command
         ]
-        let out = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])
+        let out = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .withoutEscapingSlashes])
         try out.write(to: settingsURL, options: .atomic)
         return command
     }
 
-    /// Restores the exact byte-for-byte backup of `settings.json`.
+    /// Bug 0.2: Reads current `settings.json` and restores ONLY the `statusLine` key to its backed-up value
+    /// (or removes it if absent originally) so any hooks/edits added since install are preserved intact.
     public static func uninstall(settingsURL: URL, backupURL: URL) throws {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: backupURL.path) else { return }
-        let backupData = try Data(contentsOf: backupURL)
-        if String(data: backupData, encoding: .utf8) == "__EARSHOT_NO_PREVIOUS_SETTINGS__" {
-            try? fm.removeItem(at: settingsURL)
-        } else {
-            try backupData.write(to: settingsURL, options: .atomic)
+        guard fm.fileExists(atPath: settingsURL.path) else {
+            try? fm.removeItem(atPath: backupURL.path)
+            return
         }
+        let currentData = try Data(contentsOf: settingsURL)
+        guard var root = try? JSONSerialization.jsonObject(with: currentData) as? [String: Any] else {
+            throw NSError(domain: "ClaudeStatuslineInstaller", code: 2, userInfo: [
+                NSLocalizedDescriptionKey: "settings.json isn't valid JSON — Earshot didn't touch it."
+            ])
+        }
+
+        if fm.fileExists(atPath: backupURL.path),
+           let metaData = try? Data(contentsOf: backupURL),
+           let meta = try? JSONSerialization.jsonObject(with: metaData) as? [String: Any],
+           meta["hadPreviousStatusLine"] != nil {
+            if (meta["hadPreviousStatusLine"] as? Bool) == true, let prev = meta["previousStatusLine"] {
+                root["statusLine"] = prev
+            } else {
+                root.removeValue(forKey: "statusLine")
+            }
+        } else {
+            root.removeValue(forKey: "statusLine")
+        }
+
+        let out = try JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .withoutEscapingSlashes])
+        try out.write(to: settingsURL, options: .atomic)
         try? fm.removeItem(at: backupURL)
     }
 }
@@ -505,6 +595,18 @@ public struct UsageWarningEvent: Equatable, Sendable {
         case limited100
         case resetBack
         case weekly80
+
+        /// Bug 0.5 priority order: limited100 > threshold95 > paceWarning > threshold80 > weekly80 > resetBack
+        public var priorityRank: Int {
+            switch self {
+            case .limited100: return 6
+            case .threshold95: return 5
+            case .paceWarning: return 4
+            case .threshold80: return 3
+            case .weekly80: return 2
+            case .resetBack: return 1
+            }
+        }
     }
     public let provider: String // "Claude" | "Codex"
     public let kind: Kind
@@ -527,6 +629,7 @@ public final class UsagePaceWarningEngine: @unchecked Sendable {
         let pct: Double
     }
     private var samplesByProvider: [String: [Sample]] = [:]
+    private var lastResetEpochByProvider: [String: Int] = [:]
     private var firedKeys: Set<String> = []
     private var hitLimitResetEpochByProvider: [String: Int] = [:]
     private var lastWeeklyWarningDayByProvider: [String: String] = [:]
@@ -578,6 +681,14 @@ public final class UsagePaceWarningEngine: @unchecked Sendable {
             }
 
             if !w5.isReset(at: now) {
+                // Bug 0.6: Clear provider samples whenever its 5-hour resets_at changes so burn rate never spans two windows.
+                if let r = w5.resetsAt {
+                    let epoch = Int(r.timeIntervalSince1970)
+                    if let prev = lastResetEpochByProvider[provider], abs(prev - epoch) > 60 {
+                        samplesByProvider[provider] = []
+                    }
+                    lastResetEpochByProvider[provider] = epoch
+                }
                 var arr = samplesByProvider[provider, default: []]
                 arr.append(Sample(time: now, pct: pct))
                 let cutoff = now.addingTimeInterval(-1800)
@@ -702,6 +813,42 @@ public final class UsagePaceWarningEngine: @unchecked Sendable {
         df.locale = Locale(identifier: "en_US_POSIX")
         df.dateFormat = "EEEE"
         return df.string(from: d)
+    }
+}
+
+// MARK: - Bug 0.9: Stale-Work Guard for Keep-Awake & Awareness Watchers
+
+public enum ActiveWorkEvaluator {
+    public static let maxSessionIdleSeconds: TimeInterval = 30 * 60 // 30 min
+    public static let maxApprovalAgeSeconds: TimeInterval = 2 * 3600 // 2 h
+
+    /// Returns true ONLY if there is a fresh pending approval (< 2h old) OR a running/waiting session
+    /// with a hook event in the last 30 minutes. Prevents dead/crashed terminals from holding sleep forever.
+    public static func hasFreshActiveWork(
+        sessions: [AgentSession],
+        pendingApprovals: [PendingApproval],
+        now: Date = Date()
+    ) -> Bool {
+        let freshApproval = pendingApprovals.contains { now.timeIntervalSince($0.createdAt) <= maxApprovalAgeSeconds }
+        if freshApproval { return true }
+        return sessions.contains { s in
+            (s.status == .running || s.status == .waitingApproval) &&
+            now.timeIntervalSince(s.updatedAt) <= maxSessionIdleSeconds
+        }
+    }
+
+    public static func freshActiveSessionCount(
+        sessions: [AgentSession],
+        pendingApprovals: [PendingApproval],
+        now: Date = Date()
+    ) -> Int {
+        let activeSessions = sessions.filter { s in
+            (s.status == .running || s.status == .waitingApproval) &&
+            now.timeIntervalSince(s.updatedAt) <= maxSessionIdleSeconds
+        }
+        if !activeSessions.isEmpty { return activeSessions.count }
+        let freshApprovals = pendingApprovals.filter { now.timeIntervalSince($0.createdAt) <= maxApprovalAgeSeconds }
+        return freshApprovals.isEmpty ? 0 : 1
     }
 }
 

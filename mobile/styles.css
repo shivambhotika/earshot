@@ -133,7 +133,7 @@ body {
 
 .label {
   font-family: "Space Mono", monospace;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.2;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -237,7 +237,7 @@ body {
 
 .risk-tag {
   font-family: "Space Mono", monospace;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   padding: 3px 8px;
@@ -253,7 +253,7 @@ body {
 
 .card-agent-line {
   font-family: "Space Mono", monospace;
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-secondary);
@@ -277,7 +277,7 @@ body {
   padding: 6px 0;
   min-height: 32px;
   font-family: "Space Mono", monospace;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--text-secondary);
@@ -311,7 +311,7 @@ body {
   padding: 8px 0;
   min-height: 44px;
   font-family: "Space Mono", monospace;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--text-secondary);
@@ -328,7 +328,7 @@ body {
   flex: 1;
   min-height: 48px;
   font-family: "Space Mono", monospace;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -354,7 +354,7 @@ body {
 
 .pill-btn {
   font-family: "Space Mono", monospace;
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   padding: 6px 12px;
@@ -380,7 +380,7 @@ body {
 
 .empty-state {
   font-family: "Space Mono", monospace;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.06em;
   color: var(--text-disabled);
   padding: 20px 0;
@@ -399,7 +399,7 @@ body {
 .pair-error {
   margin: 0;
   font-family: "Space Mono", monospace;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.06em;
   color: var(--accent);
 }
@@ -624,7 +624,7 @@ body {
 
 .update-link {
   font-family: "Space Mono", monospace;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--text-display);
@@ -655,7 +655,7 @@ body {
 
 .header-feedback {
   font-family: "Space Mono", monospace;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--text-display);
@@ -681,7 +681,7 @@ body {
 
 .offline-badge {
   font-family: "Space Mono", monospace;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--accent);
@@ -717,7 +717,7 @@ body {
 
 .thumb-bar-meta {
   font-family: "Space Mono", monospace;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -793,7 +793,7 @@ body.has-thumb-bar .shell {
   border: 1px solid var(--border-visible);
   border-radius: 8px;
   font-family: "Space Mono", monospace;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.45;
   overflow-x: auto;
 }
@@ -803,3 +803,7 @@ body.has-thumb-bar .shell {
 .diff-add { color: #2ecc71; }
 .diff-del { color: var(--accent); }
 .diff-ctx { color: var(--text-secondary); }
+
+/* Earshot 1.5 Bug 0.13: Phone readability floor & iOS no-zoom inputs */
+body { font-size: 15px; }
+input, textarea, select { font-size: 16px !important; }

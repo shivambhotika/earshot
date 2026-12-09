@@ -133,9 +133,10 @@ public final class UsageController: ObservableObject {
                 resetPingEnabled: resetPingEnabled,
                 now: now
             )
-            for ev in events {
-                activeWarningBanner = ev
-                onCalmWarning?(ev)
+            // Bug 0.5: Keep only the highest-priority event per provider per tick
+            if let top = events.max(by: { $0.kind.priorityRank < $1.kind.priorityRank }) {
+                activeWarningBanner = top
+                onCalmWarning?(top)
             }
         }
         if !aggregate.codexFormatUnavailable, let x = aggregate.codex {
@@ -147,9 +148,9 @@ public final class UsageController: ObservableObject {
                 resetPingEnabled: resetPingEnabled,
                 now: now
             )
-            for ev in events {
-                activeWarningBanner = ev
-                onCalmWarning?(ev)
+            if let top = events.max(by: { $0.kind.priorityRank < $1.kind.priorityRank }) {
+                activeWarningBanner = top
+                onCalmWarning?(top)
             }
         }
     }

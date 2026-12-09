@@ -1460,8 +1460,11 @@ public final class PilotStore {
     }
 
     public func refreshSystemUnlocksState() {
-        let hasActiveWork = !agentSnapshot.pendingApprovals.isEmpty ||
-            agentSnapshot.sessions.contains(where: { $0.status == .running || $0.status == .waitingApproval })
+        // Bug 0.9: Only count sessions with a hook event in the last 30 min and approvals younger than 2 h.
+        let hasActiveWork = ActiveWorkEvaluator.hasFreshActiveWork(
+            sessions: agentSnapshot.sessions,
+            pendingApprovals: agentSnapshot.pendingApprovals
+        )
         awakeManager.update(enabled: keepAwakeWhileAgentsActive, hasActiveAgentWork: hasActiveWork)
         isKeepingMacAwake = awakeManager.isHoldingAssertion
         isCallDetectedActive = CallDetector.isMicrophoneActiveInCall(excludingOwnVoiceListening: isListeningVoice)

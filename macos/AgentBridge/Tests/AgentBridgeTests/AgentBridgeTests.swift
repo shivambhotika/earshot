@@ -1558,10 +1558,49 @@ final class AgentBridgeTests: XCTestCase {
         )
         XCTAssertTrue(cmd.contains("statusline --wrap 'echo custom'"))
 
-        // Uninstall restores exact byte-for-byte original settings.json
+        // Bug 0.2: Simulate another tool adding a new hook AFTER install — uninstall MUST preserve it!
+        var midObj = try XCTUnwrap(try JSONSerialization.jsonObject(with: try Data(contentsOf: settingsURL)) as? [String: Any])
+        midObj["customHookAddedLater"] = ["enabled": true]
+        try JSONSerialization.data(withJSONObject: midObj, options: [.prettyPrinted, .withoutEscapingSlashes]).write(to: settingsURL)
+
+        // Uninstall restores previous statusLine AND keeps `customHookAddedLater` intact
         try ClaudeStatuslineInstaller.uninstall(settingsURL: settingsURL, backupURL: backupURL)
-        let restored = try Data(contentsOf: settingsURL)
-        XCTAssertEqual(restored, originalBytes)
+        let afterUninstall = try XCTUnwrap(try JSONSerialization.jsonObject(with: try Data(contentsOf: settingsURL)) as? [String: Any])
+        XCTAssertEqual((afterUninstall["statusLine"] as? [String: Any])?["command"] as? String, "echo custom")
+        XCTAssertEqual((afterUninstall["customHookAddedLater"] as? [String: Any])?["enabled"] as? Bool, true)
+
+        // Bug 0.1: Invalid JSON in settings.json MUST throw and leave the file untouched (zero data loss)
+        let brokenBytes = Data("{ invalid json !!!".utf8)
+        try brokenBytes.write(to: settingsURL)
+        XCTAssertThrowsError(try ClaudeStatuslineInstaller.install(
+            settingsURL: settingsURL, backupURL: backupURL, earshotBinaryPath: "/usr/local/bin/earshot", wrapExisting: false
+        ))
+        XCTAssertEqual(try Data(contentsOf: settingsURL), brokenBytes)
+    }
+
+    func testPart0Bugs050609PriorityResetSampleClearAndStaleActiveWork() {
+        // Bug 0.5 priority ordering
+        XCTAssertGreaterThan(UsageWarningEvent.Kind.limited100.priorityRank, UsageWarningEvent.Kind.threshold95.priorityRank)
+        XCTAssertGreaterThan(UsageWarningEvent.Kind.threshold95.priorityRank, UsageWarningEvent.Kind.paceWarning.priorityRank)
+        XCTAssertGreaterThan(UsageWarningEvent.Kind.paceWarning.priorityRank, UsageWarningEvent.Kind.threshold80.priorityRank)
+
+        // Bug 0.6: Changing resets_at clears previous samples so burn rate is never computed across two windows
+        let engine = UsagePaceWarningEngine()
+        let t0 = Date()
+        let r1 = t0.addingTimeInterval(3600)
+        let r2 = t0.addingTimeInterval(5 * 3600)
+        _ = engine.evaluate(provider: "Claude", fiveHour: UsageWindow(usedPercentage: 10, resetsAt: r1), sevenDay: nil, now: t0)
+        _ = engine.evaluate(provider: "Claude", fiveHour: UsageWindow(usedPercentage: 50, resetsAt: r2), sevenDay: nil, now: t0.addingTimeInterval(600))
+        // Because r2 != r1, samples were cleared before adding the 50% sample, so only 1 sample exists -> no bogus prediction
+        XCTAssertNil(engine.predictHit100Time(provider: "Claude", now: t0.addingTimeInterval(600)))
+
+        // Bug 0.9: Stale sessions (> 30m) and stale approvals (> 2h) do NOT keep Mac awake forever
+        let staleSess = AgentSession(id: "s1", agentName: "Claude", repoName: "r", status: .running, updatedAt: t0.addingTimeInterval(-2000))
+        let staleAppr = PendingApproval(sessionID: "s1", agentName: "Claude", repoName: "r", toolName: "Bash", rawCommand: "ls", humanizedSummary: "ls", riskTier: .safe, riskReason: "ok", createdAt: t0.addingTimeInterval(-8000))
+        XCTAssertFalse(ActiveWorkEvaluator.hasFreshActiveWork(sessions: [staleSess], pendingApprovals: [staleAppr], now: t0))
+
+        let freshSess = AgentSession(id: "s2", agentName: "Claude", repoName: "r", status: .running, updatedAt: t0.addingTimeInterval(-60))
+        XCTAssertTrue(ActiveWorkEvaluator.hasFreshActiveWork(sessions: [staleSess, freshSess], pendingApprovals: [], now: t0))
     }
 
     func testU3PacePredictionThresholdsSwitchToCodexAndResetPing() {

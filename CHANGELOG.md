@@ -2,6 +2,12 @@
 
 All notable changes to Earshot (formerly Nothing Pilot) are documented here.
 
+## v1.4.0 — "How Much Is Left": Local Claude & Codex Usage in the Notch (2026-12-09)
+
+- **Local-Only Usage Collection (Zero Network Calls):** Added `earshot statusline` (direct & `--wrap '<cmd>'` mode) for Claude Code and a defensive 64 KB tail watcher for Codex CLI (`~/.codex/sessions`), keeping only rate-limit percentages, reset timestamps, context %, and project basename — never message text.
+- **Notch, Settings & Phone UI:** Dormant pill right side supports **Battery / Usage / Auto** (Auto switches at ≥ 70%, turns red at ≥ 90%); expanded Pilot tab shows the 4-line `USAGE` table with stale/reset labels and `ctx` auto-compact warning at ≥ 85%; phone shows numbers-only usage.
+- **Pace Prediction & Calm Warnings:** 30-min linear burn rate warns once if you'll hit the 5-hour limit before reset, plus once-per-cycle 80%, 95%, 100% (`Switch to Codex` hint if Codex < 50%), optional `"Claude is back"` reset ping, and `earshot usage [--json]` CLI (exit code 2 at ≥ 95%).
+
 ## v1.2.0 — "After the Meeting" (Beta), Session Notes, Away Card & Per-Device Ceilings (2026-12-08)
 
 - **Safety Fixes (1.1.3 / Part S):**

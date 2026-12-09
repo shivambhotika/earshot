@@ -531,8 +531,10 @@ function render(snapshot) {
           ? `<button class="btn" type="button" onclick="window.__pilotLearnSafe('${safeID}')">ALWAYS ALLOW (SAFE)</button>`
           : "";
 
+        const rawTier = String(a.riskTier || "").toLowerCase();
+        const safeTierClass = ["safe", "standard", "moderate", "elevated", "critical"].includes(rawTier) ? rawTier : "critical";
         return `
-          <article class="card ${a.riskTier}" data-approval-id="${safeID}">
+          <article class="card ${safeTierClass}" data-approval-id="${safeID}">
             <div class="card-meta">
               <span class="risk-tag ${a.riskTier}">${escapeHTML(a.riskTier.toUpperCase())}</span>
               ${mcpBadge}

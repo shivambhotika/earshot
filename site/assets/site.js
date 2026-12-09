@@ -1,6 +1,6 @@
-// Nothing Pilot — Public Website Client (zero dependencies, zero cookies, strict CSP safe)
+// Earshot — Public Website Client (zero dependencies, zero cookies, strict CSP safe)
 const SITE = {
-  name: "Nothing Pilot",
+  name: "Earshot",
   shortName: "Pilot",
   domain: "tryearshot.vercel.app",
   owner: "shivambhotika",

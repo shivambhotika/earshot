@@ -7,7 +7,19 @@ public struct NotchGeometry: Equatable, Sendable {
     public let notchHeight: CGFloat
     public let cutoutWidth: CGFloat
 
-    public static func current(for screen: NSScreen? = NSScreen.main ?? NSScreen.screens.first) -> NotchGeometry {
+    /// Bugs 0.7, 0.8 & Part 3.13:
+    /// Deterministic screen selection:
+    /// (1) Built-in display with hardware notch (`safeAreaInsets.top > 0`), else
+    /// (2) Menu-bar screen (`NSScreen.screens.first`), else
+    /// (3) `NSScreen.main`.
+    public static func preferredScreen() -> NSScreen? {
+        if let notchScreen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) {
+            return notchScreen
+        }
+        return NSScreen.screens.first ?? NSScreen.main
+    }
+
+    public static func current(for screen: NSScreen? = NotchGeometry.preferredScreen()) -> NotchGeometry {
         guard let screen else {
             return NotchGeometry(hasHardwareNotch: false, notchHeight: 34, cutoutWidth: 0)
         }
@@ -47,7 +59,7 @@ final class NotchPanel: NSPanel {
 public final class NotchWindowController {
     private let panel: NotchPanel
     private let store: PilotStore
-    private let geometry: NotchGeometry
+    private var geometry: NotchGeometry
     private var outsideClickMonitor: Any?
     private var localKeyMonitor: Any?
     private var lastExpandedAt: Date = .distantPast
@@ -56,7 +68,7 @@ public final class NotchWindowController {
         if geometry.hasHardwareNotch {
             return NSSize(width: geometry.cutoutWidth + 196, height: max(34, geometry.notchHeight))
         }
-        return NSSize(width: 280, height: 34)
+        return NSSize(width: 280, height: 32)
     }
 
     private var expandedSize: NSSize {
@@ -133,6 +145,19 @@ public final class NotchWindowController {
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                let nextGeo = NotchGeometry.current()
+                if nextGeo != self.geometry {
+                    self.geometry = nextGeo
+                    let rebuilt = NotchCockpitView(
+                        store: self.store,
+                        geometry: nextGeo,
+                        expandedWidth: self.expandedSize.width,
+                        onExpandChanged: { [weak self] expanded in
+                            self?.setExpanded(expanded)
+                        }
+                    )
+                    self.panel.contentView = NSHostingView(rootView: rebuilt)
+                }
                 let size = self.store.isExpanded ? self.expandedSize : self.collapsedSize
                 self.positionPanel(size: size, animated: false)
             }
@@ -299,10 +324,17 @@ public final class NotchWindowController {
     }
 
     private func positionPanel(size: NSSize, animated: Bool) {
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        guard let screen = NotchGeometry.preferredScreen() else { return }
         let frame = screen.frame
         let x = frame.midX - (size.width / 2.0)
-        let y = frame.maxY - size.height
+        // Part 3.13: On a non-notch screen (clamshell / external), sit 8 pt below the menu bar.
+        let y: CGFloat
+        if geometry.hasHardwareNotch {
+            y = frame.maxY - size.height
+        } else {
+            let menuBarBottom = screen.visibleFrame.maxY
+            y = menuBarBottom - size.height - 8.0
+        }
         let targetRect = NSRect(x: x, y: y, width: size.width, height: size.height)
         panel.setFrame(targetRect, display: true, animate: animated)
     }
